@@ -33,13 +33,13 @@
 | W12 | 8080／3000／8443 被占用 | M20 | 見 §4 M20 | 重跑 `-Stage Pre` |
 | W14 | `WSL_DIR` 不能用，或發行版已經裝在別處 | M-WSLDIR | 見 §4 M-WSLDIR | 重跑 `-Stage Pre … -WslDir <WSL_DIR>` |
 | P01 | WSL 發行版沒裝好 | INSTALL | 自動：重跑 RUNBOOK 第 2 階段的安裝指令（同一組參數） | `-Stage Post` |
-| P02 | `.wslconfig` 缺少必要設定 | WF4 | 自動：`.\repair-windows.ps1 -Fix WF4`（保留原記憶體值、備份原檔、重啟 WSL） | `-Stage Post` |
+| P02 | `.wslconfig` 缺少必要設定，或開了 `hostAddressLoopback=true` | WF4 | 自動：`.\repair-windows.ps1 -Fix WF4`（保留原記憶體值、備份原檔、重寫成不含 `hostAddressLoopback` 的設定、重啟 WSL） | `-Stage Post` |
 | P03 | WSL 內 systemd 沒開 | WF7 | 自動：`.\repair-windows.ps1 -Fix WF7` | `-Stage Post` |
 | P04 | Hyper-V 防火牆規則缺 | WF2 | 自動（需系統管理員）：`.\repair-windows.ps1 -Fix WF2` | `-Stage Post` |
 | P05 | 登入自動啟動排程缺（warn） | WF3 | 自動（需系統管理員）：`.\repair-windows.ps1 -Fix WF3` | `-Stage Post` |
 | P06 | 入口網站在 WSL 內與 Windows 都連不到 | WF1 | 自動：`.\repair-windows.ps1 -Fix WF1`（啟動 Docker、起齊容器）；仍不行看 WSL 診斷 | `-Stage Post` |
 | P11 | WSL 內正常、Windows 連不到 | WF5 | 自動（需系統管理員）：先確認 `.wslconfig` 有 `networkingMode=mirrored`（WF4），仍不行用 `-Fix WF5`（portproxy 備援） | `-Stage Post` |
-| P07 | 用區網 IP 連不到 | WF2→WF5 | 自動：先 WF2；無效時 `-Auto` 會改試 WF5。最終仍需人從另一台電腦測 | 另一台電腦開 `http://<IP>:8080` |
+| P07 | 入口網站的埠沒有對所有網路介面開放（`docker compose port portal 8080` 不是 `0.0.0.0:…`），或服務沒在跑 | WF1 | 自動：WF1 起齊容器後重跑；綁定仍是 `127.0.0.1` 代表 compose 的埠設定被改過；佈署代理不可改 compose，停下來回報（需要人）。**不要用 `hostAddressLoopback` 讓主機用自己的區網 IP 連進來**：2026-12-24 實機測過，它會讓未治理的對照組容器連到主機的 445 檔案分享 | `-Stage Post`；最後由人用另一台電腦開 `http://<IP>:8080` |
 | P08 | Grafana 連不到 | WF1 | 同 P06 | `-Stage Post` |
 | P09 | WSL 內程式碼比本資料夾舊 | WF6 | 自動：`.\install-windows.ps1 -Update`（保留 .env、紀錄、憑證） | `-Stage Post` |
 | P10 | WSL 內驗收報告讀不到 | WF1 | 自動：WF1 後重跑；仍不行直接在 WSL 執行 `./lab.sh verify` 看錯誤 | `-Stage Post` |

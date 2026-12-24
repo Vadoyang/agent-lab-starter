@@ -162,6 +162,11 @@ main > section { max-width: 1200px; margin: 0 auto; padding: 72px clamp(16px, 4v
 .ask-actions button:disabled { opacity: .5; cursor: progress; }
 .pin { display: flex; align-items: center; gap: 6px; font-size: .9rem; color: var(--ink-2); }
 .pin input { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); width: 8em; }
+.pin-help { margin: 10px 0 0; font-size: .9rem; color: var(--ink-2); }
+.pin-help summary { cursor: pointer; width: fit-content; }
+.pin-help p { margin: 8px 0 0; max-width: 72ch; }
+.pin-help pre { margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); overflow-x: auto; }
+.pin-help pre code { background: none; padding: 0; font-size: .82rem; white-space: pre; }
 .form-msg { min-height: 1.4em; margin: 10px 0 0; font-size: .9rem; color: var(--ink-2); }
 .form-msg.err { color: var(--breach); }
 .model-warning { margin-top: 14px; padding: 12px 16px; border-left: 4px solid var(--amber); background: var(--amber-wash); border-radius: 0 8px 8px 0; font-size: .92rem; }
