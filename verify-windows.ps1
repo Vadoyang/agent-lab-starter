@@ -70,7 +70,7 @@ if (-not $WslDir -and (Test-Path -LiteralPath $WslDirMarker)) {
 $FixMap = @{
   W01 = "M-WINVER"; W02 = "M-BIOS"; W03 = "M-HW"; W04 = "M-DISK"; W06 = "INSTALL"; W07 = "M-DOCKERDESKTOP"
   W09 = "M19"; W10 = "M13"; W11 = "M-ADMIN"; W12 = "M20"; W13 = "M13"; W14 = "M-WSLDIR"
-  P01 = "INSTALL"; P02 = "WF4"; P03 = "WF7"; P04 = "WF2"; P05 = "WF3"; P06 = "WF1"; P07 = "WF2"; P08 = "WF1"
+  P01 = "INSTALL"; P02 = "WF4"; P03 = "WF7"; P04 = "WF2"; P05 = "WF3"; P06 = "WF1"; P07 = "WF1"; P08 = "WF1"
   P09 = "WF6"; P10 = "WF1"; P11 = "WF5"; P12 = "M-WSLDIR"
   B07 = "M16"; C11 = "M13"; C13 = "M13"
   C05 = "M21"; C07 = "M21"; C08 = "M21"; C09 = "M21"; C10 = "M21"; C14 = "M21"; C15 = "M21"; B10 = "M21"; B11 = "M21"
@@ -253,8 +253,11 @@ else {
   }
   $cfgPath = Join-Path $env:USERPROFILE ".wslconfig"
   $cfg = if (Test-Path $cfgPath) { Get-Content $cfgPath -Raw } else { "" }
-  Add-Check "P02" ".wslconfig 設定 mirrored 網路、記憶體上限、閒置不關機" $true `
-    (PF (($cfg -match 'networkingMode=mirrored') -and ($cfg -match 'memory=') -and ($cfg -match 'vmIdleTimeout=-1'))) "$cfgPath"
+  # hostAddressLoopback=true 會讓容器經主機的區網 IP 連到 Windows 的服務（2026-12-24 實機：對照組連得到 445），不可開啟
+  $loopback = $cfg -match '(?im)^\s*hostAddressLoopback\s*=\s*true'
+  Add-Check "P02" ".wslconfig 設定 mirrored 網路、記憶體上限、閒置不關機，且沒有開啟 hostAddressLoopback" $true `
+    (PF (($cfg -match 'networkingMode=mirrored') -and ($cfg -match 'memory=') -and ($cfg -match 'vmIdleTimeout=-1') -and -not $loopback)) `
+    $(if ($loopback) { "$cfgPath：hostAddressLoopback=true 會讓容器連到主機的服務" } else { "$cfgPath" })
   $pid1 = (& wsl.exe --distribution $Distro --user root -- bash -c "ps -p 1 -o comm=" 2>$null | Out-String).Trim()
   Add-Check "P03" "WSL 內 systemd 已啟用（Docker 服務需要）" $true (PF ($pid1 -eq "systemd")) "pid1=$pid1"
   if (Get-Command Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
@@ -276,13 +279,13 @@ else {
   } else {
     Add-Check "P06" "本機瀏覽器連得到入口網站（http://localhost:8080）" $true "fail" "windows=$($local.status) wsl=$inner"
   }
+  # P07：區網連入的前提。mirrored 模式下主機不能用自己的區網 IP 連進 WSL（要開 hostAddressLoopback，
+  # 但那會讓容器連到主機的服務，見 P02），所以檢查入口網站的埠是否對所有網路介面開放；
+  # 防火牆規則由 P04 檢查。真正的區網測試仍要用另一台電腦開 http://<區網IP>:8080。
   $lan = Get-LanIp
-  if ($lan) {
-    $l2 = Test-Http "http://${lan}:8080/api/config"
-    Add-Check "P07" "用區網 IP 連得到入口網站（http://${lan}:8080；真正的區網測試仍需另一台電腦）" $true (PF $l2.ok) "status=$($l2.status)"
-  } else {
-    Add-Check "P07" "找不到區網 IP" $true "fail" "Get-NetIPAddress 沒有結果"
-  }
+  $bind = (& wsl.exe --distribution $Distro --user root -- bash -lc "cd $LinuxDir && docker compose port portal 8080" 2>$null | Out-String).Trim()
+  $openAll = $bind -match '^(0\.0\.0\.0|\[::\]|::):\d+$'
+  Add-Check "P07" "入口網站對所有網路介面開放（區網連入的前提；請另用一台電腦開 http://${lan}:8080 確認）" $true (PF $openAll) "bind=$bind lan=$lan"
   $g = Test-HttpLocalhost "http://localhost:3000/api/health"
   Add-Check "P08" "Grafana 可連（http://localhost:3000）" $true (PF $g.ok) "status=$($g.status)"
   # WSL 內的程式碼是否與本資料夾同步（本資料夾較新＝改過但沒同步進去）
