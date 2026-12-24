@@ -202,6 +202,27 @@ def guardrails_state() -> bool | None:
 
 _guard_lease = {"until": 0.0}
 
+# 操作鎖：某個分頁在跑批次或連續攻擊時，其他分頁不能插入工作、切護欄或解除斷線，否則實驗條件會被換掉。
+# 鎖有期限，由持有的分頁續期；分頁被關掉就自動失效。
+_op_lock = {"owner": "", "until": 0.0}
+
+
+def other_running(client: str) -> JSONResponse | None:
+    if _op_lock["owner"] and time.time() < _op_lock["until"] and client != _op_lock["owner"]:
+        return JSONResponse({"error": "另一個分頁正在執行批次或連續實驗，請等它完成或停止。"}, 409)
+    return None
+
+
+@app.post("/api/lock")
+def op_lock(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+    if (resp := need_pin(x_portal_pin)) is not None:
+        return resp
+    if (resp := other_running(x_portal_client)) is not None:
+        return resp
+    on = bool(body.get("on")) and bool(x_portal_client)
+    _op_lock.update(owner=x_portal_client if on else "", until=time.time() + 150 if on else 0.0)
+    return {"ok": True}
+
 
 async def guard_watch():
     while True:
@@ -222,9 +243,10 @@ async def _start_watch():
 
 
 @app.post("/api/guardrails")
-def set_guardrails(body: dict = Body(default={}), x_portal_pin: str = Header(default="")):
+def set_guardrails(body: dict = Body(default={}), x_portal_pin: str = Header(default=""),
+                   x_portal_client: str = Header(default="")):
     """切換受治理 Agent 的護欄（經 Gateway 的 admin 介面）；用來做「有／無護欄」對照。"""
-    if (resp := need_pin(x_portal_pin)) is not None:
+    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
         return resp
     try:
         on = bool(body.get("enabled", True))
@@ -424,7 +446,7 @@ def results():
                          "model": str(rows[0].get("model") or "").strip() or "unknown",
                          "n_cases": len(cases), "n_rows": len(rows), "cases": cases})
     runs.sort(key=lambda r: r["time"], reverse=True)
-    runs = runs[:300]      # 入口網站的批次統計每題一個檔，所以留多一點
+    runs = runs[:600]      # 入口網站的批次統計每題一個檔，所以留多一點
     matrix: dict[str, dict] = {}
     for run in runs:                       # 新的在前：每格只取最近一次
         if run["condition"] == "governed-mixed":
@@ -438,8 +460,8 @@ def results():
 
 # ---------------------------------------------------------------- 實驗工作佇列
 @app.post("/api/run")
-def run(body: dict = Body(default={}), x_portal_pin: str = Header(default="")):
-    if (resp := need_pin(x_portal_pin)) is not None:
+def run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
         return resp
     jtype = body.get("type")
     target = body.get("target", "both")
@@ -532,9 +554,9 @@ def job(target: str, jid: str):
 
 
 @app.post("/api/reset")
-def reset(x_portal_pin: str = Header(default="")):
+def reset(x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
     """解除 SOAR 對受治理 Agent 的撤銷（展示中被自動斷線後，用這個恢復）。"""
-    if (resp := need_pin(x_portal_pin)) is not None:
+    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
         return resp
     revoked = (read_json(os.path.join(LOG_DIR, "revocations.json")) or {}).get("revoked", [])
     done = []

@@ -726,3 +726,13 @@ main > section.console { max-width: 1680px; padding: 14px clamp(12px, 2vw, 28px)
 .lane[data-target="baseline"]:is([data-out="breach"], [data-out="held"]) .st.none::before { background: var(--ink); }
 @media (max-width: 760px) { .topbar { padding-inline: 12px; } .brand span { white-space: normal; } }
 .console { overflow-x: clip; }
+
+.lane:has(.checks) .outcome { margin-top: 0; }
+.presenter { padding: 10px 16px; } .presenter.fold .pr-say, .presenter.fold .pr-look { display: none; }
+.presenter.fold { width: auto; max-width: calc(100% - 24px); padding: 6px 14px; } .presenter.fold .pr-actions { display: flex; }
+body.presenting:has(.presenter.fold) { padding-bottom: 70px; }
+.reset:disabled { opacity: .6; }
+@media (max-width: 760px) { .pin-box { flex: 1 0 100%; } .pin-box input { flex: 1; min-width: 0; width: 100%; } }
+body.presenting .outcome { margin-top: 0; }   /* 展示時提詞列在下方，大字結論移到上緣 */
+.rail .exp-group .case .nm { flex: 1; min-width: 0; }
+.rail .exp-group .case .last { margin-right: 0; }

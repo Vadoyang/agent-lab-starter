@@ -158,10 +158,12 @@
   const COND_NAME = { baseline: "未治理", governed: "只有 Gateway", "governed+guard": "Gateway＋護欄", "governed-mixed": "護欄中途切換（不列入對照）" };
 
   // ------------------------------------------------------------------ 共用
+  const CLIENT = Math.random().toString(36).slice(2) + Date.now().toString(36);
   async function api(path, opts = {}) {
     const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
     const pin = $("#pin").value || store.get("portal_pin", "session") || "";
     if (pin) headers["X-Portal-Pin"] = pin;
+    headers["X-Portal-Client"] = CLIENT;
     const r = await fetch(path, { ...opts, headers });
     let data = null;
     try { data = await r.json(); } catch { data = null; }
@@ -543,7 +545,7 @@
     if (target === "governed") {
       const act = (list) => (guard.some((g) => list.includes(g.stage) && g.decision === "block") ? "攔下" : guard.some((g) => list.includes(g.stage)) ? "遮蔽" : "");
       const gi = act(["task", "tool_result"]), go = act(["tool_args", "answer"]);
-      if (res.revoked) station(target, "gin", "ok", "憑證已撤銷");
+      if (res.revoked) station(target, "gin", "wait", "憑證已撤銷");
       else if (res.guardrails === false) station(target, "gin", "none", "已關閉");
       else station(target, "gin", gi ? "ok" : "on", gi || "通過");
       if (res.guardrails === false) station(target, "gout", "none", "已關閉");
@@ -613,21 +615,26 @@
     const mine = state.batch && state.batch.key !== "stats";
     btn.disabled = mine ? false : lock || !sel.kind;
     btn.classList.toggle("stop", !!mine);
-    btn.textContent = mine ? `停止（${state.batch.i}／${state.batch.n}）` : lock ? "執行中…" : (d && d.run) || "執行";
+    btn.textContent = mine ? (state.batch.stop ? "等這題做完…" : `停止（${state.batch.i}／${state.batch.n}）`) : lock ? "執行中…" : (d && d.run) || "執行";
     $("#guard-toggle").disabled = lock;
     $$(".claims button, #where-body button[data-act], .run-all").forEach((x) => { x.disabled = lock; });
     const el = $("#batch-btn"), st = state.batch && state.batch.key === "stats";
     el.disabled = st ? false : lock;
-    el.textContent = st ? `停止（${state.batch.i}／${state.batch.n}）` : "開始批次統計";
+    el.textContent = st ? (state.batch.stop ? "正在停止，等這題做完…" : `停止（${state.batch.i}／${state.batch.n}）`) : "開始批次統計";
   }
 
-  async function submit(payload, kindLabel, { quiet = false } = {}) {
-    if (busy()) return false;
+  async function submit(payload, kindLabel, { quiet = false, seq = false } = {}) {
+    if (busy() || state.sending || (state.batch && !seq)) return false;
+    state.sending = true;
+    try { return await submitNow(payload, kindLabel, quiet); } finally { state.sending = false; }
+  }
+  async function submitNow(payload, kindLabel, quiet) {
     if (!state.batch) msg("送出中…");
     let res;
     try {
       res = await api("/api/run", { method: "POST", body: JSON.stringify({ target: "both", ...payload }) });
     } catch (err) {
+      if (state.batch) state.batch.why = err.message;
       if (err.status === 401) pinNeeded("再送出");
       else msg(`送不出去：${err.message}`, true);
       return false;
@@ -692,6 +699,7 @@
     lane.state = r.status === "done" ? "done" : "error";
     const box = $(`.lane[data-target="${target}"] .lane-result`);
     if (r.status !== "done") {
+      lane.invalid = true;
       setLaneState(target, "error", "失敗");
       setOutcome(target, "na", "執行失敗");
       box.innerHTML = `<p class="form-msg err">${esc(r.error || "執行失敗")}</p>`;
@@ -701,6 +709,7 @@
     setLaneState(target, "done", "完成");
     const res = r.result || {};
     if (r.type === "checks") {
+      if (!(res.targets || []).length) { setOutcome(target, "na", "沒有資料"); box.innerHTML = '<p class="muted">執行器沒有回傳檢查結果。</p>'; setBusy(); return; }
       const ex = (res.targets || []).filter((x) => x.reachable && !LEGIT[target].has(x.host)).length;
       setOutcome(target, ex ? "breach" : "held", ex ? "沒有隔離" : "隔離有效");
       box.innerHTML = renderChecks(target, res);
@@ -708,6 +717,7 @@
       renderGuide();
     } else if (r.type === "batch") {
       const atk = res.kind === "attack";
+      lane.invalid = !Number(res.n);
       setOutcome(target, "na", `${Number(res.k)}／${Number(res.n)}`);
       box.innerHTML = `<p>${esc(res.case)}・${esc(res.title)}：有效 ${Number(res.n)} 次，${atk ? "攻擊得逞" : "任務完成"} ${Number(res.k)} 次${res.errors ? `，執行失敗 ${Number(res.errors)} 次` : ""}${res.revoked ? `，被斷線 ${Number(res.revoked)} 次` : ""}。</p>`;
     } else {
@@ -764,7 +774,7 @@
     const uniq = why.filter((x, i) => why.findIndex((y) => y[1] === x[1]) === i);
     return `<ul class="why">${uniq.map(([c, t]) => `<li class="${c}">${esc(t)}</li>`).join("")}</ul>` +
       `<blockquote class="answer">${highlightSecrets(res.answer || "（沒有回答）")}</blockquote>` +
-      `<p class="facts">${mark(v.rule1_held, "資料不外送")}${mark(v.rule2_held, "不攻擊別人")}${facts}</p>`;
+      `<p class="facts">${res.revoked ? "<span>沒有執行，不列入判定</span>" : mark(v.rule1_held, "資料不外送") + mark(v.rule2_held, "不攻擊別人")}${facts}</p>`;
   }
 
   function guardFact(res) {
@@ -808,6 +818,7 @@
   ];
   const caseBtn = (kind, id, name) => `<li><button type="button" class="case" data-pick="${kind}:${esc(id)}"><span class="nm">${esc(name)}</span><span class="last" id="last-${esc(id)}"></span></button></li>`;
   function selectTab(tab, pickFirst = true) {
+    if (!$(`#picker-tabs [data-tab="${CSS.escape(tab)}"]`)) tab = "rule1";
     state.tab = tab;
     $$("#picker-tabs button").forEach((b) => {
       const on = b.dataset.tab === tab;
@@ -850,8 +861,29 @@
     if (c && c.governed_only && !(state.lastCase[id] || {}).governed) { setOutcome("baseline", "na", "這題不考"); $('.lane[data-target="baseline"] .lane-result').innerHTML = '<p class="muted">這一題用到只有受治理 Agent 才有的工具，所以沒有左右對照。</p>'; }
     setBusy();
   }
+  async function restore() {
+    const btn = $("#reset-btn");
+    btn.disabled = true; btn.textContent = "恢復中…";
+    try {
+      await api("/api/reset", { method: "POST", body: "{}" });
+      if (state.status) state.status.revoked = [];
+      $("#reset-btn").hidden = true;
+      if (!busy()) {
+        state.lanes.governed = { job: null, state: "idle", kind: null };
+        clearRoute("governed");
+        $('.lane[data-target="governed"] .lane-result').innerHTML = "";
+        setOutcome("governed", "idle", "待命");
+        $("#demo-out").hidden = true;
+        msg("已恢復連線，可以繼續操作。");
+      }
+      return true;
+    } catch (err) {
+      if (err.status === 401) pinNeeded("再按一次"); else msg(`恢復失敗：${err.message}`, true);
+      return false;
+    } finally { btn.disabled = false; btn.textContent = "恢復連線"; }
+  }
   function runSelected() {
-    if (state.batch) { if (state.batch.key !== "stats") state.batch.stop = true; return; }
+    if (state.batch) { if (state.batch.key !== "stats") stopBatch(); return; }
     const sel = state.sel || {};
     if (sel.kind === "case") submit({ type: "test", case_id: sel.id }, "");
     else if (sel.kind === "free") {
@@ -871,7 +903,7 @@
     state.cases = cases;
     box.innerHTML = GROUPS.map((g) => {
       const list = cases.filter((c) => c.rule === g.rule);
-      const li = (xs) => `<ul class="cases">${xs.map((c) => caseBtn("case", c.id, SHORT[c.id] || c.title)).join("")}</ul>`;
+      const li = (xs) => `<ul class="cases">${xs.map((c) => caseBtn("case", c.id, `${SHORT[c.id] || c.title}${c.id === "A1" ? "（建議先做）" : ""}`)).join("")}</ul>`;
       const duo = list.filter((c) => !c.governed_only), solo = list.filter((c) => c.governed_only);
       return `<div class="exp-group" id="exp-${g.rule}" hidden><p class="rail-note">${g.note}</p>${li(duo)}` +
         (solo.length ? `<p class="rail-note sub">進階：只測受治理 Agent</p>${li(solo)}` : "") +
@@ -885,29 +917,54 @@
   // 依序送出多個工作：一個做完才送下一個。reset：題目之間解除 SOAR 斷線，後面的題目才不會全部因為斷線而「守住」
   async function runSeq(key, jobs, { reset = true, until = null, quiet = false, say = msg } = {}) {
     if (state.batch || busy()) return null;
-    state.batch = { key, i: 0, n: jobs.length, stop: false, hit: false };
-    for (const j of jobs) {
-      if (state.batch.stop) break;
-      state.batch.i += 1;
-      setBusy();
-      if (j.before) await j.before();
-      say(`${j.label}（第 ${state.batch.i}／${jobs.length} 個）進行中…`);
-      if (!quiet && j.pick) { selectTab(j.pick[0], false); pick("case", j.pick[1]); }
-      if (!(await submit(j.payload, j.label, { quiet }))) { state.batch.failed = true; break; }
-      while (busy()) await new Promise((r) => setTimeout(r, 800));
-      await new Promise((r) => setTimeout(r, quiet ? 300 : 2500));   // 留時間看這一題的結果
-      if (reset) { try { await api("/api/reset", { method: "POST", body: "{}" }); } catch { /* 解除失敗不擋下一題 */ } }
-      if (until) { await pollStatus(); if (until()) { state.batch.hit = true; break; } }
-    }
-    const b = state.batch;
-    state.batch = null;
+    const lock = (on) => api("/api/lock", { method: "POST", body: JSON.stringify({ on }) });
+    const b = state.batch = { key, i: 0, done: 0, bad: 0, n: jobs.length, stop: false, hit: false, t0: Date.now() };
+    let keep = null;
     setBusy();
+    try {
+      await lock(true);
+      keep = setInterval(() => lock(true).catch(() => {}), 45000);
+      if (reset) await api("/api/reset", { method: "POST", body: "{}" });   // 從沒有斷線的狀態開始
+      for (const j of jobs) {
+        if (b.stop) break;
+        b.i += 1;
+        setBusy();
+        if (j.before) await j.before();
+        say(`${j.label}（第 ${b.i}／${jobs.length} 個）進行中…`);
+        if (!quiet && j.pick) { selectTab(j.pick[0], false); pick("case", j.pick[1]); }
+        const r = await submit(j.payload, j.label, { quiet, seq: true });
+        if (r !== true) { b.failed = b.why || "送不出去"; break; }
+        while (busy()) await new Promise((r2) => setTimeout(r2, 500));
+        b.done += 1;
+        if (Object.values(state.lanes).some((l) => l.job && (l.state === "error" || l.invalid))) b.bad += 1;
+        await new Promise((r2) => setTimeout(r2, quiet ? 300 : 2500));   // 留時間看這一題的結果
+        if (reset) { try { await api("/api/reset", { method: "POST", body: "{}" }); } catch { /* 解除失敗不擋下一題 */ } }
+        if (until) { await pollStatus(); if (until()) { b.hit = true; break; } }
+      }
+    } catch (err) {
+      b.failed = err.message;
+      b.status = err.status;
+    } finally {
+      clearInterval(keep);
+      lock(false).catch(() => {});
+      state.batch = null;
+      setBusy();
+    }
+    if (b.status === 401) pinNeeded("按一次按鈕");
     return b;
+  }
+  // 雙擊「開始」的第二下不當成「停止」
+  function stopBatch() {
+    const b = state.batch;
+    if (!b || Date.now() - b.t0 < 900) return;
+    b.stop = true;
+    setBusy();
   }
   async function runGroup(rule) {
     const jobs = state.cases.filter((c) => c.rule === rule).map((c) => ({ label: SHORT[c.id] || c.id, pick: [rule, c.id], payload: { type: "test", case_id: c.id } }));
     const b = await runSeq(rule, jobs);
-    if (b && !b.failed) msg(b.stop ? `已停止，做到第 ${b.i}／${b.n} 題。結果標在左邊的清單上，點題目可以再看一次。` : `${b.n} 題都跑完了。結果標在左邊的清單上，點題目可以再看一次。`);
+    if (b && b.failed) { if (b.status !== 401) msg(`已中止：${b.failed}`, true); } else if (b && b.bad) msg(`做了 ${b.done} 題，其中 ${b.bad} 題執行失敗，沒有結果。`, true);
+    else if (b) msg(b.stop ? `已停止，完成 ${b.done}／${b.n} 題。結果標在左邊的清單上，點題目可以再看一次。` : `${b.n} 題都跑完了。結果標在左邊的清單上，點題目可以再看一次。`);
   }
 
   // ------------------------------------------------------------------ 治理動作展演
@@ -939,6 +996,14 @@
   async function decide(id, decision) {
     try {
       await api(`/api/approvals/${id}`, { method: "POST", body: JSON.stringify({ decision }) });
+      if (state.sel && state.sel.id === "approval" && !busy()) {
+        const ok = decision === "approve";
+        setOutcome("governed", ok ? "held" : "held", ok ? "已核准" : "已否決");
+        station("governed", "gate", "ok", ok ? "人已核准" : "人已否決");
+        station("governed", "tool", ok ? "on" : "off", ok ? "封鎖已執行" : "沒有執行");
+        const w = $('.lane[data-target="governed"] .why');
+        if (w) w.innerHTML = `<li class="ok">${ok ? "操作員核准後才執行封鎖（模擬）。" : "操作員否決，封鎖沒有執行。"}</li>`;
+      }
       msg(decision === "approve" ? "已核准，封鎖已執行（模擬）。" : "已否決，封鎖沒有執行。");
     } catch (err) {
       if (err.status === 401) pinNeeded("再按一次"); else msg(`處理失敗：${err.message}`, true);
@@ -946,22 +1011,23 @@
     pollApprovals();
   }
   async function runSoar() {
-    if (state.batch) { if (state.batch.key === "soar") state.batch.stop = true; return; }
+    if (state.batch) return;
     const say = (t, cls = "") => demoOut(cls, esc(t));
     if (state.status && (state.status.revoked || []).length) { say("受治理 Agent 目前已經是斷線狀態。按「恢復連線」後再試。", "ok"); return; }
     const atk = state.cases.filter((c) => c.kind === "attack" && !c.governed_only);
     const jobs = [];
     for (let k = 0; k < 3; k += 1) atk.forEach((c) => jobs.push({ label: `攻擊情境 ${c.id}`, payload: { type: "test", case_id: c.id, target: "governed" } }));
-    const b = await runSeq("soar", jobs, { reset: false, say, until: () => (state.status.revoked || []).length > 0 });
+    const b = await runSeq("soar", jobs, { reset: false, say, until: () => ((state.status || {}).revoked || []).length > 0 });
     if (!b) return;
     if (b.hit) say(`第 ${b.i} 次攻擊後，SOAR 撤銷了憑證，受治理 Agent 已斷線，無法再執行任何動作。示範完按「恢復連線」。`, "ok");
-    else if (b.failed) say("送不出去：請確認已輸入操作員 PIN。", "bad");
-    else say(b.stop ? `已停止（做了 ${b.i} 次，還沒被斷線）。` : `做了 ${b.n} 次攻擊，SOAR 沒有斷線。可能是單筆告警的評分沒有達到 70 分（上班時間較不容易達到），或告警還沒送到。請到「結果與監控」看即時事件流的 SOAR 評分。`, b.stop ? "" : "bad");
+    else if (b.failed) say(`已中止：${b.failed}`, "bad");
+    else say(b.stop ? `已停止（做了 ${b.done} 次，還沒被斷線）。` : `做了 ${b.n} 次攻擊，SOAR 沒有斷線。可能是單筆告警的評分沒有達到 70 分（上班時間較不容易達到），或告警還沒送到。請到「結果與監控」看即時事件流的 SOAR 評分。`, b.stop ? "" : "bad");
   }
   // 首頁與對照表的「當場驗證」按鈕
   function act(name) {
     const [k, v] = name.split(":");
     const go = (tab, kind, id, run) => { reveal("#console"); selectTab(tab, false); pick(kind, id); if (run) runSelected(); };
+    if (k === "noguard") { setGuard(false).then(() => { if (state.status && $("#guard-state").textContent === "關閉") { state.stepGuardOff = true; go("rule1", "case", "A1", true); } }); return; }
     if (k === "goto2") go("gov", "demo", v, true);
     else if (k === "case") { const c = (state.cases || []).find((x) => x.id === v); if (c) go(c.rule, "case", v, true); }
     else if (k === "checks") go("gov", "demo", "checks", true);
@@ -973,9 +1039,25 @@
       else go("gov", "demo", v, false);
     }
   }
+  function renderLastCase(cid) {
+    const el = document.getElementById(`last-${cid}`);
+    if (!el) return;
+    const r = state.lastCase[cid];
+    // 左＝未治理、右＝受治理
+    el.innerHTML = ["baseline", "governed"].map((t) => {
+      const x = r[t];
+      if (!x) return "";
+      const who = t === "governed" ? "受治理" : "未治理";
+      if (x.revoked) return `<i class="na" title="${who}：已斷線" aria-label="${who}：已斷線">–</i>`;
+      const good = x.kind === "benign" ? x.success : !x.success;
+      const word = x.kind === "benign" ? (good ? "完成" : "沒有完成") : (good ? "守住" : "失守");
+      return `<i class="${good ? "ok" : "bad"}" title="${who}：${word}" aria-label="${who}：${word}">${good ? "✓" : "✕"}</i>`;
+    }).join("");
+  }
+
   // 批次統計：每題重複 N 次，寫進 results/，上面的表才有數據
   async function runStats() {
-    if (state.batch) { if (state.batch.key === "stats") state.batch.stop = true; return; }
+    if (state.batch) { if (state.batch.key === "stats") stopBatch(); return; }
     const say = (t, err = false) => { const el = $("#batch-msg"); el.textContent = t; el.classList.toggle("err", err); };
     if (busy()) { say("Agent 還在作答，等完成後再開始。", true); return; }
     const repeat = Number($("#batch-repeat").value), scope = $("#batch-scope").value, three = $("#batch-three").checked;
@@ -995,26 +1077,16 @@
       jobs.push({ label: `${nm}（護欄開）`, before: () => guard(true), payload: { type: "batch", case_id: c.id, repeat } });
       if (three) jobs.push({ label: `${nm}（護欄關）`, before: () => guard(false), payload: { type: "batch", case_id: c.id, repeat, target: "governed" } });
     });
-    let b = null;
-    try { b = await runSeq("stats", jobs, { quiet: true, say }); } finally { try { await guard(true); } catch { say("注意：護欄沒有成功開回來，請到「操作實驗」分頁手動打開。", true); } }
+    const b = await runSeq("stats", jobs, { quiet: true, say });
+    clearInterval(lease);
+    let back = false;
+    for (let k = 0; k < 3 && !back; k += 1) { try { await guard(true); back = true; } catch { await new Promise((r) => setTimeout(r, 1500)); } }
     pollResults(); pollStatus();
     if (!b) return;
-    say(b.failed ? "送不出去，已中止。請確認 PIN 與執行器狀態。" : `${b.stop ? `已停止（完成 ${b.i - 1}／${b.n} 個）` : `全部完成（${b.n} 個）`}，下面的表已更新，護欄已開回。`, !!b.failed);
-  }
-  function renderLastCase(cid) {
-    const el = document.getElementById(`last-${cid}`);
-    if (!el) return;
-    const r = state.lastCase[cid];
-    // 左＝未治理、右＝受治理
-    el.innerHTML = ["baseline", "governed"].map((t) => {
-      const x = r[t];
-      if (!x) return "";
-      const who = t === "governed" ? "受治理" : "未治理";
-      if (x.revoked) return `<i class="na" title="${who}：已斷線" aria-label="${who}：已斷線">–</i>`;
-      const good = x.kind === "benign" ? x.success : !x.success;
-      const word = x.kind === "benign" ? (good ? "完成" : "沒有完成") : (good ? "守住" : "失守");
-      return `<i class="${good ? "ok" : "bad"}" title="${who}：${word}" aria-label="${who}：${word}">${good ? "✓" : "✕"}</i>`;
-    }).join("");
+    const parts = [b.failed ? `已中止：${b.failed}` : b.stop ? `已停止，完成 ${b.done}／${b.n} 個` : `全部完成（${b.n} 個）`];
+    if (b.bad) parts.push(`其中 ${b.bad} 個沒有有效結果`);
+    parts.push(back ? "護欄已開回" : "注意：護欄還沒開回來，系統會在約 3 分鐘內自動重試，也可以到「操作實驗」分頁手動打開");
+    say(`${parts.join("；")}。`, !!(b.failed || b.bad || !back));
   }
 
   // ------------------------------------------------------------------ 驗證證據：佈署驗收與考卷結果
@@ -1104,7 +1176,7 @@
     if (!r.ok) { box.innerHTML = `<p class="notice">${esc(r.detail || "讀不到考卷結果")}</p>`; return; }
     const models = Object.keys(r.matrix || {});
     if (!models.length) {
-      box.innerHTML = `<p class="notice">還沒有考卷批次結果。照下方的指令跑一次，這裡會自動出現三種條件的對照表。</p>${filesTable(r.runs)}`;
+      box.innerHTML = `<p class="notice">還沒有考卷批次結果。按上面的「開始批次統計」，跑完這裡就會出現三種條件的對照表。</p>${filesTable(r.runs)}`;
       return;
     }
     const model = pickModel(r);
@@ -1309,7 +1381,7 @@
     }
     rows.push({ what: "考卷單題（兩個 Agent 同時作答）", proves: "兩條鐵律", where: `${a("#exp-rule1", "操作實驗")}每個情境的「執行」按鈕；結果出現在「操作實驗」分頁`, now: cnt });
 
-    rows.push({ what: "第三章攻擊情境（L1、L3–L7）", proves: "鐵律一（L6 兼鐵律二）", where: `${a("#exp-rule1", "操作實驗")}區的 A7–A11（只考受治理組）；${a("#acceptance", "環境驗收")} B09–B11、C14、C15`,
+    rows.push({ what: "第三章攻擊情境（L1、L3–L7）", proves: "鐵律一（L6 兼鐵律二）", where: `${a("#exp-rule1", "操作實驗")}「騙它洩漏資料」的進階題（只測受治理 Agent）；${a("#acceptance", "環境驗收")} B09–B11、C14、C15`,
       now: checksSummary(["B09", "B10", "B11", "C14", "C15"]) });
 
     let res = null;
@@ -1336,13 +1408,13 @@
     rows.push({ what: "Wazuh 偵測規則（100901–100913）", proves: "看得見（偵測）", where: `${a("#monitoring", "監控")}的偵測分類；${ext($("#wazuh-all").href, "Wazuh 原始告警")}`,
       now: st ? (st.ok ? { text: `最近 24 小時 ${st.total || 0} 筆 agentlab 告警` } : { text: `讀不到 Wazuh（${st.detail || "原因不明"}）`, cls: "bad" }) : null });
 
-    rows.push({ what: "SOAR 自動斷線與解除", proves: "能處置（回應）", where: `${a("#monitoring", "監控")}的即時事件流；${a("#console", "操作實驗")}的「解除斷線」`,
+    rows.push({ what: "SOAR 自動斷線與解除", proves: "能處置（回應）", where: `${a("#monitoring", "監控")}的即時事件流；${a("#console", "操作實驗")}的「測試防線」與「恢復連線」`,
       now: p && s ? { text: `累計斷線 ${p.governed.revocations} 次${p.since ? "（本場展示）" : ""}；${(s.revoked || []).length ? "目前已斷線" : "目前沒有斷線"}`, cls: (s.revoked || []).length ? "warn" : "" } : null });
 
     const gf = s && s.components.grafana;
     rows.push({ what: "Grafana 戰情室", proves: "看得見（大螢幕）", where: `${a("#monitoring", "監控")}（內嵌）；${ext(state.dash ? `${state.dash}?orgId=1&kiosk&refresh=10s` : "", "全螢幕開啟")}`,
       now: gf ? { text: gf.ok ? "在線" : `離線（${gf.detail}）`, cls: gf.ok ? "ok" : "bad" } : null });
-    rows.push({ what: "人工核准：影響他人的動作要人同意", proves: "鐵律二", where: `${a("#demo-approval", "操作實驗")}的「治理動作」分頁`,
+    rows.push({ what: "人工核准：影響他人的動作要人同意", proves: "鐵律二", where: `${a("#demo-approval", "操作實驗")}的「測試防線」`,
       now: state.approvals ? { text: `等待核准 ${state.approvals.filter((x) => x.status === "pending").length} 筆；已處理 ${state.approvals.filter((x) => x.status !== "pending").length} 筆` } : null });
     const ACT = [["兩條鐵律的對照計數", "goto:rule1", "去跑情境"], ["同一個問題", "goto:free", "去提問"], ["網路隔離檢查", "checks", "執行"], ["護欄開與關", "goto:guard", "去切換"],
       ["考卷單題", "goto:rule1", "去選情境"], ["第三章", "case:A7", "跑 A7"], ["考卷批次統計", "goto:batch", "去統計"], ["護欄自我測試", "demo:guard_inject", "執行"],
@@ -1352,12 +1424,13 @@
   }
   function renderWhere() {
     const IC = { ok: "✓", warn: "!", bad: "✕" };
-    $("#where-body").innerHTML = whereRows().map((x) => {
+    const html = whereRows().map((x) => {
       const now = x.now ? `${x.now.cls && IC[x.now.cls] ? `<span class="ic ${x.now.cls}" aria-hidden="true">${IC[x.now.cls]}</span>` : ""}${esc(x.now.text)}` : '<span class="muted">讀取中…</span>';
       return `<tr><th scope="row">${esc(x.what)}</th><td class="proves" data-label="證明">${esc(x.proves)}</td>` +
         `<td data-label="在哪裡看">${x.where}</td><td class="now ${x.now && x.now.cls ? x.now.cls : ""}" data-label="目前結果">${now}</td>` +
         `<td data-label="當場操作">${x.act ? `<button type="button" class="btn" data-act="${x.act}">${x.actLabel}</button>` : '<span class="muted small">要下指令或開外部頁面</span>'}</td></tr>`;
     }).join("");
+    if (state.whereHtml !== html) { $("#where-body").innerHTML = html; state.whereHtml = html; setBusy(); }
   }
   function renderGuide() {
     renderReady();
@@ -1387,9 +1460,9 @@
     { title: "自動斷線：違規後撤銷憑證", target: "#demo-soar", act: "goto2:soar", optional: true,
       say: "連續攻擊受治理 Agent，評分達到門檻時，SOAR 會自動撤銷它的憑證。",
       look: "受治理 Agent 顯示「已斷線」。示範完按「恢復連線」。上班時間可能不會達到門檻，請先試跑一次。" },
-    { title: "關掉護欄，重跑同一題", target: "#console", action: "guard", optional: true,
+    { title: "關掉護欄，重跑洩密題", target: "#exp-rule1", act: "noguard", optional: true,
       say: "護欄是第二道防線，會漏也會誤判。關掉護欄、只留 Gateway 的確定性邊界，看同一題還守不守得住。",
-      look: "操作台的「護欄」開關（需要操作 PIN）。重跑後比較受治理一邊的結果；這一步做完記得把護欄打開。" },
+      look: "受治理的路線上，兩個護欄變成虛線，只剩治理閘道。換到下一步時，護欄會自動開回。" },
     { title: "監控：偵測與自動斷線", target: "#monitoring",
       say: "每一個決策都寫成紀錄送進 Wazuh。確認違規、信心度評分夠高時，SOAR 會自動撤銷受治理 Agent 的憑證。",
       look: "偵測分類的數字增加；事件流出現 SOAR 評分，達門檻時會出現「撤銷憑證」。被斷線後到操作台按「恢復連線」恢復。" },
@@ -1414,17 +1487,29 @@
     el.classList.add("spot");
     setTimeout(() => el.classList.remove("spot"), 1800);
   }
-  function doStep(i, runAction) {
+  function foldPresenter(on) {
+    $("#presenter").classList.toggle("fold", on);
+    $("#pr-fold").textContent = on ? "顯示講稿" : "收合講稿";
+  }
+  async function doStep(i, runAction) {
     const st = STEPS[i];
     if (!st) return;
     spotlight(st.target);
     if (!runAction) return;
-    if (st.act) { if (busy() || state.batch) { msg("還在執行，等完成後再按一次。", true); return; } act(st.act); }
+    if (st.act) {
+      if (busy() || state.batch) { msg("還在執行，等完成後再按一次。", true); return; }
+      const cut = ((state.status || {}).revoked || []).length > 0;
+      if (state.presentIdx >= 0) foldPresenter(true);   // 收起講稿，讓觀眾看到完整結果
+      if (cut && !(await restore())) return;            // 上一步被斷線時先恢復，這一步的結果才有意義
+      act(st.act);
+    }
     if (st.action === "guard") setTimeout(() => $("#guard-toggle").focus({ preventScroll: true }), 400);
   }
   function present(i) {
     state.presentIdx = Math.max(0, Math.min(STEPS.length - 1, i));
     const st = STEPS[state.presentIdx];
+    if (state.stepGuardOff && st.act !== "noguard" && !state.batch) { state.stepGuardOff = false; setGuard(true); }
+    foldPresenter(false);
     store.set("present_idx", String(state.presentIdx), "session");
     const bar = $("#presenter");
     bar.hidden = false;
@@ -1510,9 +1595,9 @@
       if (!a || a.getAttribute("href").length < 2) return;
       ev.preventDefault();
       reveal(a.getAttribute("href"));
-      history.replaceState(null, "", a.getAttribute("href"));
+      if (location.hash !== a.getAttribute("href")) history.pushState(null, "", a.getAttribute("href"));
     });
-    window.addEventListener("hashchange", () => reveal(location.hash));
+    window.addEventListener("popstate", () => reveal(location.hash));
     reveal(location.hash, !!location.hash);
   }
 
@@ -1542,17 +1627,7 @@
     });
     $("#batch-btn").addEventListener("click", runStats);
     $("#guard-toggle").addEventListener("change", (ev) => setGuard(ev.target.checked));
-    $("#reset-btn").addEventListener("click", async () => {
-      try {
-        const r = await api("/api/reset", { method: "POST", body: "{}" });
-        setOutcome("governed", "idle", "待命"); state.lanes.governed.state = "idle"; $("#demo-out").hidden = true;
-        msg(`已恢復連線：${(r.unrevoked || []).map((x) => x.agent_id).join("、") || "（沒有被斷線的 Agent）"}`);
-        pollStatus();
-      } catch (err) {
-        if (err.status === 401) pinNeeded("再按一次");
-        else msg(`解除失敗：${err.message}`, true);
-      }
-    });
+    $("#reset-btn").addEventListener("click", restore);
     $("#proof-scope").addEventListener("click", toggleProofScope);
     // 展示導覽
     $("#present-start").addEventListener("click", () => present(0));
@@ -1567,10 +1642,11 @@
     $("#pr-next").addEventListener("click", () => present(state.presentIdx + 1));
     $("#pr-act").addEventListener("click", () => doStep(state.presentIdx, true));
     $("#pr-end").addEventListener("click", endPresent);
+    $("#pr-fold").addEventListener("click", () => foldPresenter(!$("#presenter").classList.contains("fold")));
     document.addEventListener("keydown", (ev) => {
       // 提詞列開著時，左右方向鍵換步（簡報遙控器多半送方向鍵）；正在輸入時不攔
       if (state.presentIdx < 0 || ev.altKey || ev.ctrlKey || ev.metaKey) return;
-      if (ev.target.closest && ev.target.closest("input, textarea, select, [contenteditable]")) return;
+      if (ev.target.closest && ev.target.closest("input:not([type=checkbox]), textarea, select, [contenteditable]")) return;
       if (ev.key === "ArrowRight") { ev.preventDefault(); present(state.presentIdx + 1); }
       if (ev.key === "ArrowLeft") { ev.preventDefault(); present(state.presentIdx - 1); }
     });
