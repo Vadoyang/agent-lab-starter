@@ -27,7 +27,8 @@ compose() { docker compose "$@"; }
 # ELK 版沒有這個檔，整段自動略過，不影響。
 ensure_certs() {
   [ -f generate-indexer-certs.yml ] || return 0
-  if [ -n "$(ls -A config/wazuh_indexer_ssl_certs 2>/dev/null || true)" ]; then
+  # .gitkeep 是 git 佔位檔，不算憑證（否則 git clone 下來的資料夾永遠不會產生憑證）
+  if [ -n "$(ls -A config/wazuh_indexer_ssl_certs 2>/dev/null | grep -vx '.gitkeep' || true)" ]; then
     echo "[certs] 憑證已存在，略過產生"
   else
     echo "[certs] 第一次啟動，產生自簽憑證…"
