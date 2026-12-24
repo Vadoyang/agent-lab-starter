@@ -1,7 +1,7 @@
-# 佈署步驟（給 Codex 執行）
+# 佈署步驟（給 AI 佈署代理執行：Claude Code、ChatGPT／Codex）
 
 適用：Windows 11 Pro 主機（例如 HPE ML30 Gen11，64 GB 記憶體、無 GPU），模型放在另一台主機（DGX）上的 Ollama。
-工作規則見根目錄 `AGENTS.md`；代碼與修法見 `TROUBLESHOOTING.md`。
+工作規則見根目錄 `AGENTS.md`（Claude Code 另讀 `CLAUDE.md`）；代碼與修法見 `TROUBLESHOOTING.md`。
 
 **原則：遇到失敗不要先停。** 每個階段失敗時先走「自癒迴圈」（第 3 階段的 3B），只有 `AGENTS.md` 列為「要先問」或代碼為 `M*` 的情況才停下來問。
 
@@ -38,7 +38,7 @@ git rev-parse --is-inside-work-tree; git remote get-url origin; git status --sho
 
 建立紀錄檔 `deploy-logs\deploy-log.md`，寫下參數（不含任何密碼）、版本（`git log -1 --oneline`）與開始時間。
 
-**前置條件（使用者負責，你不可登入模型主機）**：模型主機（GB10／DGX）已依 `docs/新手操作手冊_GitHub與ChatGPT佈署_v3.md` 的 B 部分準備好——
+**前置條件（使用者負責，你不可登入模型主機）**：模型主機（GB10／DGX）已依 `docs/新手操作手冊_GitHub與ChatGPT佈署_v4.md` 的 B 部分準備好——
 Ollama 設 `OLLAMA_HOST=0.0.0.0:11434` 與 `OLLAMA_NO_CLOUD=1`、已 `ollama pull <MODEL>`、防火牆只放行這台主機連 11434。
 Ollama 的 API 沒有帳號密碼；`.env` 的 `LLM_API_KEY=ollama` 是佔位字，不要向使用者索取 Ollama 帳密，也不要修改它。
 
@@ -66,7 +66,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\verify-windows.ps1 -Stage 
 
 ## 第 2 階段：安裝
 
-需要系統管理員權限（以系統管理員身分啟動 Codex）。
+需要系統管理員權限：Claude Code 要從「以系統管理員身分執行」的 PowerShell 啟動；Codex 要以系統管理員身分開啟。
+權限不足時照 `AGENTS.md`「沒辦法以系統管理員身分執行時」處理。
 
 ```powershell
 cd <REPO_DIR>
@@ -81,7 +82,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1 -WslDi
 | 結束代碼 | 意思 | 你要做的事 |
 |---|---|---|
 | `0` | 完成 | 進第 3 階段 |
-| `3010` | 剛裝好 WSL，需要重新開機 | **停**：請使用者重新開機，開機登入後以系統管理員身分重開 Codex，貼 PROMPT.md 的「重新開機之後」 |
+| `3010` | 剛裝好 WSL，需要重新開機 | **停**：先寫好 `deploy-log.md`，再請使用者重新開機；開機登入後照 PROMPT.md「二、重新開機之後」重開佈署代理（Claude Code 用 `claude --continue`）並貼上那段 |
 | `2` | 需要人手動完成一步或做決定 | **停**：照輸出最後幾行 `[!]` 的說明請使用者處理——第一次啟動 Ubuntu（有 `WSL_DIR` 時會給一行要在終端機執行的指令，不要從開始功能表開）、`WSL_DIR` 不能用、或 Ubuntu 已經裝在別處（見 `TROUBLESHOOTING.md` M-WSLDIR）；處理完重跑第 2 階段 |
 | `1` | 失敗 | **不要停**：進第 3 階段的 3B 自癒迴圈；修完後重跑同一個安裝指令 |
 
@@ -167,7 +168,7 @@ wsl -d Ubuntu-24.04 -u root -- bash -lc "grep '^PORTAL_PIN=' /root/agent-lab-sta
 
 ## 第 5 階段：把修正送回 GitHub（有修改佈署檔時）
 
-照 `AGENTS.md` 的「把修正送回 GitHub」：檢查只改了允許的檔案 → 開 `codex/fix-…` 分支 → 逐一 `git add` → commit →
+照 `AGENTS.md` 的「把修正送回 GitHub」：檢查只改了允許的檔案 → 開 `deploy/fix-…` 分支 → 逐一 `git add` → commit →
 `git push -u origin <分支>` → `gh pr create`（沒有 `gh` 就給使用者 compare 網址）。不可 push 到 `main`、不可自己合併。
 
 **關卡 5**：PR 已建立（或已給出建立網址），網址寫在第 4 階段回報與 `deploy-log.md`。
@@ -185,6 +186,18 @@ wsl -d Ubuntu-24.04 -u root -- bash -lc "grep '^PORTAL_PIN=' /root/agent-lab-sta
 | 只想看目前狀態 | `.\repair-windows.ps1 -Diagnose`（不修改任何東西） |
 
 ---
+
+## 給使用者：Claude Code 的建議設定
+
+| 設定 | 建議 | 原因 |
+|---|---|---|
+| 安裝 | PowerShell 執行 `irm https://claude.ai/install.ps1 \| iex`（不需系統管理員）；Git for Windows 照手冊 D1 先裝 | 有 Git for Windows 時 Claude Code 才有 Bash 工具；沒有時只用 PowerShell 工具 |
+| 帳號 | 用 Claude 的 Pro／Max／Ultra／Team／Enterprise 帳號，或有預付額度的 Console 帳號登入 | 免費方案不含 Claude Code；Max 方案每月附送的 Console API 額度不涵蓋互動式 Claude Code；Console 帳號按 API 費率計費 |
+| 啟動方式 | 以系統管理員身分開 PowerShell → `cd <REPO_DIR>` → `claude` | 安裝與防火牆修復需要系統管理員權限，Claude Code 執行的指令繼承這個終端機的權限 |
+| 信任資料夾 | 第一次啟動問是否信任 `<REPO_DIR>` 時選信任 | 這是從你自己的 GitHub repo 下載的資料夾；`.claude/settings.json` 的擋下與詢問規則不論是否信任都會套用 |
+| 權限模式 | 用預設的 auto mode，或 Manual（每步都問） | `.claude/settings.json` 的擋下（deny）與每次都問（ask）規則在任何模式都有效；bypassPermissions 已在專案設定停用 |
+| 「Yes, and don't ask again」 | 只用在 `verify-windows.ps1`、`repair-windows.ps1 -Diagnose` 這類檢查指令 | 對 `wsl …`、`docker …` 選「不再詢問」等於讓它在 WSL 裡以 root 做任何事（破壞性動作仍會因 ask 規則再問一次） |
+| 重新開機後 | 同樣以系統管理員身分開 PowerShell，`cd <REPO_DIR>`，執行 `claude --continue` | 接續上次的對話與進度 |
 
 ## 給使用者：Codex 的建議設定
 

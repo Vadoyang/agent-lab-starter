@@ -1,4 +1,5 @@
-# 每個 PR（包括 Codex 送來的修正）自動檢查：語法、get.ps1 編碼，以及 codex/ 分支只改了允許的佈署檔。
+# 每個 PR（包括佈署代理 Claude Code／Codex 送來的修正）自動檢查：語法、get.ps1 編碼，
+# 以及佈署代理的分支（deploy/，舊名 codex/）只改了允許的佈署檔。
 # 結果顯示在 PR 頁面：綠色勾勾＝通過；紅色叉叉＝不要合併，點 Details 看原因。
 name: pr-check
 on:
@@ -37,8 +38,8 @@ jobs:
           }
           if ($bad) { exit 1 }
 
-      - name: codex/ branches may only change deployment files (AGENTS.md)
-        if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/')
+      - name: deploy/ and codex/ branches may only change deployment files (AGENTS.md)
+        if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'deploy/') || startsWith(github.head_ref, 'codex/'))
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
@@ -46,6 +47,6 @@ jobs:
           echo "Changed files:"; cat changed.txt
           allowed='^(install-windows\.ps1|install\.sh|lab\.sh|verify-windows\.ps1|repair-windows\.ps1|get\.ps1|get\.sh|tools/agentlab_doctor\.py|deploy/codex/[^/]+\.md|README\.md|docs/[^/]+\.md)$'
           if grep -Ev "$allowed" changed.txt; then
-            echo "These files are outside the set a codex/ branch may change. Do not merge; see AGENTS.md."
+            echo "These files are outside the set a deployment-agent branch may change. Do not merge; see AGENTS.md."
             exit 1
           fi

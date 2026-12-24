@@ -1,4 +1,4 @@
-# 疑難排解知識庫（給 Codex 與人使用）
+# 疑難排解知識庫（給 AI 佈署代理與人使用：Claude Code、ChatGPT／Codex）
 
 用法：從報告裡拿到代碼，在本檔找到同一個代碼，照「自動」或「手動」欄處理，再用「確認」欄驗證。
 所有修復都要記錄到 `deploy-logs\deploy-log.md`。工作規則（允許、禁止、要先問）見根目錄 `AGENTS.md`。
@@ -29,7 +29,7 @@
 | W09 | 下載來源連不到 | M19 | 見 §4 M19 | 重跑 `-Stage Pre` |
 | W10 | 模型服務連不到 | M13 | 見 §4 M13；可在使用者同意下先佈署平台 | — |
 | W13 | 模型主機連得到，但還沒有 `MODEL` | M13 | 見 §4 M13 第 4 點；可在使用者同意下先佈署平台 | 重跑 `-Stage Pre -LlmUrl … -Model …` |
-| W11 | 非系統管理員（warn） | M-ADMIN | 請使用者以系統管理員身分重開 Codex | — |
+| W11 | 非系統管理員（warn） | M-ADMIN | 請使用者以系統管理員身分重開佈署代理（Claude Code：以系統管理員身分開 PowerShell 再執行 `claude --continue`；Codex：以系統管理員身分重開） | — |
 | W12 | 8080／3000／8443 被占用 | M20 | 見 §4 M20 | 重跑 `-Stage Pre` |
 | W14 | `WSL_DIR` 不能用，或發行版已經裝在別處 | M-WSLDIR | 見 §4 M-WSLDIR | 重跑 `-Stage Pre … -WslDir <WSL_DIR>` |
 | P01 | WSL 發行版沒裝好 | INSTALL | 自動：重跑 RUNBOOK 第 2 階段的安裝指令（同一組參數） | `-Stage Post` |
@@ -147,7 +147,9 @@
 
 ---
 
-## 5. Codex 在 Windows 上的已知狀況
+## 5. 佈署代理在 Windows 上的已知狀況
+
+前七列兩種佈署代理都適用；標明 Claude Code 或 Codex 的列只適用該代理。
 
 | 狀況 | 處理 |
 |---|---|
@@ -158,8 +160,12 @@
 | 剛重開機後全部連不到 | 先登入 Windows（排程工作在登入後啟動 WSL），等 2 分鐘再 `.\repair-windows.ps1 -Auto` |
 | 改了佈署腳本但沒效果 | WSL 跑的是複本：改完一定要 `.\install-windows.ps1 -Update`（P09 會偵測） |
 | `lab.sh` 執行出現 `$'\r': command not found` | CRLF：`python3 tools/agentlab_doctor.py repair F18` |
-| PowerShell 回 740「需要提升權限」 | Codex 部分版本的已知問題。照 `AGENTS.md`「沒辦法以系統管理員身分執行時」用 `Start-Process -Verb RunAs -Wait` 執行，結果從 `deploy-logs\` 讀 |
+| PowerShell 回 740「需要提升權限」 | Codex 部分版本的已知問題；Claude Code 從非系統管理員終端機啟動時也會遇到。照 `AGENTS.md`「沒辦法以系統管理員身分執行時」用 `Start-Process -Verb RunAs -Wait` 執行，結果從 `deploy-logs\` 讀 |
 | 使用者帳號資料夾含中文，Codex 開不起來 | 社群回報的已知問題：設定使用者環境變數 `CODEX_HOME=C:\codex-home`（英文路徑）後重開 Codex，或改用英文名稱的 Windows 帳號 |
+| Claude Code：指令被專案設定擋下（訊息提到 deny 或 permission rule） | `.claude/settings.json` 的擋下規則，對應 `AGENTS.md`「絕對禁止」。不要換寫法再試；停下來把指令與原因回報使用者 |
+| Claude Code：破壞性動作每次都跳出詢問，即使先前選過「不再詢問」 | 正常：`.claude/settings.json` 的 ask 規則（刪除、重裝、重開機、安裝其他軟體）在任何模式都會再問一次；照 `AGENTS.md`「要先問」的說明請使用者決定 |
+| Claude Code：在 Git Bash 執行 `.\verify-windows.ps1` 找不到檔案 | bash 把反斜線吃掉了：改成 `./verify-windows.ps1`，或改用 PowerShell 工具執行 |
+| Claude Code：重開機後接不上進度 | 在 `<REPO_DIR>` 執行 `claude --continue`；仍不行就開新對話，請它先讀 `deploy-logs\deploy-log.md`，再貼 PROMPT.md 的「二」 |
 
 ---
 
@@ -170,7 +176,7 @@
 | `Cannot download the kit` | 沒網路、公司 proxy 擋下、repo 不是公開、分支名稱打錯 | 瀏覽器開 `https://github.com/<owner>/<repo>` 確認看得到；`-Ref` 確認分支或 tag 存在；有 proxy 時先在瀏覽器測 `https://github.com` |
 | 貼上指令後出現一堆紅字 `The term 'param' is not recognized`（param 前面有看不見的字元） | `get.ps1` 被存成含 BOM 的 UTF-8 | 維護者檢查 `get.ps1` 開頭是否有 BOM（位元組 EF BB BF），改存成無 BOM、純 ASCII 後送 PR |
 | 一行指令開了新視窗後又關掉 | 使用者在 UAC 視窗按了「否」 | 重貼一次，按「是」；或直接用「終端機（系統管理員）」貼 |
-| `git pull failed` | 維護用資料夾有未提交的改動或不在 `main` | `git status` 看是什麼；是 Codex 上次的修正就先完成第 5 階段 PR；不可直接丟棄改動，要先問 |
+| `git pull failed` | 維護用資料夾有未提交的改動或不在 `main` | `git status` 看是什麼；是佈署代理上次的修正就先完成第 5 階段 PR；不可直接丟棄改動，要先問 |
 | `git push` 跳出 GitHub 登入視窗 | 第一次推送，Git Credential Manager 要授權 | 需要人：請使用者在瀏覽器登入並按「Authorize」 |
 | `git push` 被拒（403） | 登入的 GitHub 帳號沒有這個 repo 的寫入權限 | 需要人：請 repo 擁有者把該帳號加為 Collaborator，或改由擁有者的帳號推送 |
 | `gh: command not found` 或 `gh auth status` 失敗 | 沒裝 GitHub CLI 或未登入 | 不需要它也能完成：改給使用者 compare 網址建立 PR |
