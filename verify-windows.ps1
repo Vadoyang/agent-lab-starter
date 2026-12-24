@@ -116,6 +116,13 @@ function Test-Http($url) {
     return @{ ok = ($r.StatusCode -lt 400); status = $r.StatusCode }
   } catch { return @{ ok = $false; status = $_.Exception.Message } }
 }
+function Test-HttpLocalhost($url) {
+  # 像瀏覽器一樣同時試 IPv6 與 IPv4。WSL mirrored 模式不支援 ::1，Windows PowerShell 5.1 的 Invoke-WebRequest
+  # 會先卡在 ::1 約 21 秒才改試 IPv4 而誤判連不到。網址、10 秒上限、狀態碼 < 400 的條件與 Test-Http 相同。
+  $out = (& curl.exe -s -L -o NUL -m 10 -w '%{http_code} exit=%{exitcode}' $url | Out-String).Trim()
+  $code = 0; [void][int]::TryParse(($out -split ' ')[0], [ref]$code)
+  return @{ ok = ($LASTEXITCODE -eq 0 -and $code -ge 200 -and $code -lt 400); status = $(if ($code) { $code } else { "連不到（curl $out）" }) }
+}
 # ---- WSL 虛擬磁碟位置：與 install-windows.ps1 相同的判斷 ----
 function Get-NormPath([string]$p) {
   $f = [IO.Path]::GetFullPath($p)
@@ -259,7 +266,7 @@ else {
   }
   $task = Get-ScheduledTask -TaskName "AgentLab-WSL-Autostart" -ErrorAction SilentlyContinue
   Add-Check "P05" "登入後自動啟動的排程工作已建立" $false $(if ($task) { "pass" } else { "warn" }) "task=$([bool]$task)"
-  $local = Test-Http "http://localhost:8080/api/config"
+  $local = Test-HttpLocalhost "http://localhost:8080/api/config"
   # 同時從 WSL 內部測：內部通、Windows 不通＝網路轉送問題（WF5）；內部也不通＝服務問題（WF1）
   $inner = (& wsl.exe --distribution $Distro --user root -- bash -c "curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/config" 2>$null | Out-String).Trim()
   if ($local.ok) {
@@ -276,7 +283,7 @@ else {
   } else {
     Add-Check "P07" "找不到區網 IP" $true "fail" "Get-NetIPAddress 沒有結果"
   }
-  $g = Test-Http "http://localhost:3000/api/health"
+  $g = Test-HttpLocalhost "http://localhost:3000/api/health"
   Add-Check "P08" "Grafana 可連（http://localhost:3000）" $true (PF $g.ok) "status=$($g.status)"
   # WSL 內的程式碼是否與本資料夾同步（本資料夾較新＝改過但沒同步進去）
   $src = Get-SourceStamp
