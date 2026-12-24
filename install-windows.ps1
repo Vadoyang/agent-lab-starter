@@ -175,6 +175,21 @@ function Stop-ForHuman($lines) {
   try { Stop-Transcript | Out-Null } catch { }
   exit 2
 }
+function Install-PinShortcut {
+  # 桌面捷徑「AgentLab 操作 PIN」：操作員雙擊就看到 PIN（並複製到剪貼簿），不用開 PowerShell 查 .env
+  try {
+    $script = Join-Path $PSScriptRoot "show-portal-pin.ps1"
+    if (-not (Test-Path $script)) { return }
+    $desktop = [Environment]::GetFolderPath("Desktop")
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desktop "AgentLab 操作 PIN.lnk"))
+    $lnk.TargetPath = "powershell.exe"
+    $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Distro $Distro -LinuxDir $LinuxDir"
+    $lnk.WorkingDirectory = $PSScriptRoot
+    $lnk.Description = "顯示入口網站網址與操作員 PIN（AI Agent 治理藍隊實驗環境）"
+    $lnk.Save()
+    Ok "已在桌面建立捷徑「AgentLab 操作 PIN」：操作員雙擊就會顯示 PIN。"
+  } catch { Warn "建立桌面捷徑「AgentLab 操作 PIN」失敗（不影響環境）：$($_.Exception.Message)" }
+}
 
 # =============================================================================
 Step "第 1 步：檢查 Windows 版本"
@@ -391,6 +406,7 @@ if ($Update) {
   Step "套用更新（./lab.sh update）"
   & wsl.exe --distribution $Distro --user root -- bash -lc "cd $LinuxDir && ./lab.sh update"
   if ($LASTEXITCODE -ne 0) { Die "./lab.sh update 失敗。" }
+  Install-PinShortcut
   Ok "已套用。接著請執行 .\verify-windows.ps1 -Stage Post 驗收。"
   try { Stop-Transcript | Out-Null } catch { }
   exit 0
@@ -435,7 +451,8 @@ Write-Host "  Wazuh                   https://localhost:8443（自簽憑證）"
 Write-Host ""
 $base = Get-DistroBasePath $Distro
 if ($base) { Info "WSL 虛擬磁碟（Docker 映像與資料）：$base" }
-Info "操作 PIN 與帳密見上方 install.sh 的完成畫面，或在 WSL 裡看 $LinuxDir/.env。"
+Install-PinShortcut
+Info "操作 PIN：雙擊桌面的「AgentLab 操作 PIN」（上方 install.sh 的完成畫面也有）。帳密見上方完成畫面。"
 Info "日常管理：wsl -d $Distro -u root，然後 cd $LinuxDir; ./lab.sh status"
 Info "完整紀錄：$Transcript"
 try { Stop-Transcript | Out-Null } catch { }

@@ -136,7 +136,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\verify-windows.ps1 -Stage 
 報告檔：deploy-report-pre.json、deploy-report-post.json、deploy-logs\repair-windows-latest.json、deploy-logs\deploy-log.md
 
 網址（在這台主機上用 localhost；區網其他電腦用 <HOST_IP>。在這台主機上開 <HOST_IP> 的網址會逾時，這是刻意的，見 TROUBLESHOOTING 的 P07）
-  入口網站  http://localhost:8080 ／ http://<HOST_IP>:8080   操作 PIN：<PORTAL_PIN>
+  入口網站  http://localhost:8080 ／ http://<HOST_IP>:8080   操作 PIN：<PORTAL_PIN>（之後隨時可雙擊主機桌面的「AgentLab 操作 PIN」查看）
   Grafana   http://localhost:3000 ／ http://<HOST_IP>:3000
   Wazuh     https://localhost:8443 ／ https://<HOST_IP>:8443（自簽憑證）
 

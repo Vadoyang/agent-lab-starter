@@ -239,6 +239,7 @@ irm https://raw.githubusercontent.com/Vadoyang/agent-lab-starter/main/get.ps1 | 
 
 最後看到 **`DONE`** 與網址、操作 PIN。在這台電腦上用瀏覽器打開 `http://localhost:8080` 就是入口網站；
 區網其他電腦用 `http://<這台電腦的IP>:8080`。在這台電腦上開 `http://<這台電腦的IP>:8080` 會逾時，這是刻意的設定，不是故障。
+操作 PIN 之後隨時可以在桌面雙擊「AgentLab 操作 PIN」查看，它會自動複製到剪貼簿，回到入口網站貼上即可。
 
 ### C6 之後要更新
 
