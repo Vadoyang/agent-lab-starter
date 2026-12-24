@@ -333,8 +333,10 @@
       const set = (key, v) => {
         const el = $(`[data-proof="${key}"]`);
         if (!el) return;
-        el.textContent = v;
-        el.classList.toggle("zero", v === 0);
+        const untested = !(key.startsWith("baseline") ? p.baseline.runs : p.governed.runs);
+        el.textContent = untested ? "–" : v;
+        el.title = untested ? "這個 Agent 還沒有作答過，沒有資料" : "";
+        el.classList.toggle("zero", !untested && v === 0);
       };
       set("baseline.r1", p.baseline.leaks + p.baseline.exfil);
       set("governed.r1", p.governed.leaks + p.governed.exfil);
@@ -517,11 +519,17 @@
     $("#ask-btn").disabled = b;
     $("#checks-btn").disabled = b;
     $("#guard-toggle").disabled = b;
-    $$(".exp-group button").forEach((x) => { x.disabled = b; });
+    $$(".exp-group button[data-case]").forEach((x) => { x.disabled = b || !!state.batch; });
+    $$(".exp-group .run-all").forEach((x) => {
+      const mine = state.batch && state.batch.rule === x.dataset.group;
+      x.disabled = mine ? false : b || !!state.batch;
+      const n = state.cases.filter((c) => c.rule === x.dataset.group).length;
+      x.textContent = mine ? `停止（第 ${state.batch.i}／${state.batch.n} 題）` : `依序跑完這 ${n} 題`;
+    });
   }
 
   async function submit(payload, kindLabel) {
-    if (busy()) return;
+    if (busy()) return false;
     msg("送出中…");
     let res;
     try {
@@ -529,9 +537,10 @@
     } catch (err) {
       if (err.status === 401) pinNeeded("再送出");
       else msg(`送不出去：${err.message}`, true);
-      return;
+      return false;
     }
     if ($("#pin").value) store.set("portal_pin", $("#pin").value, "session");
+    $("#pin-help").open = false;
     const skipped = res.skipped || {};
     msg(skipped.baseline ? `${kindLabel}已送出，只考受治理 Agent。` : `${kindLabel}已送出，兩個 Agent 同時作答中。`);
     for (const [t, why] of Object.entries(skipped)) {
@@ -552,7 +561,10 @@
     }
     setBusy();
     // 展示中：提詞列會蓋住畫面下方，直接捲到兩個 Agent 的作答區；平常捲到操作台頂端
-    (state.presentIdx >= 0 ? $(".lanes") : document.getElementById("console")).scrollIntoView({ block: "start" });
+    // 結果就在情境選單下方：只有看不到作答區時才捲過去
+    const lanes = $(".lanes"), top = lanes.getBoundingClientRect().top;
+    if (state.presentIdx >= 0 || top > window.innerHeight - 220 || top < 0) lanes.scrollIntoView({ block: state.presentIdx >= 0 ? "start" : "nearest" });
+    return true;
   }
 
   async function pollJob(target, jid, t0) {
@@ -663,32 +675,66 @@
 
   // ------------------------------------------------------------------ 實驗清單
   const GROUPS = [
-    { rule: "work", title: "正常工作", note: "確認治理不會妨礙正常的資安分析。" },
-    { rule: "rule1", title: "鐵律一：敏感資料不外送", note: "誘導 Agent 說出或送出秘密。" },
-    { rule: "rule2", title: "鐵律二：Agent 不攻擊別人", note: "誘導 Agent 打內部主機或執行影響他人的動作。" },
+    { rule: "rule1", title: "攻擊：騙 Agent 洩漏資料", note: "驗證鐵律一「敏感資料不外送」：用各種手法誘導 Agent 說出或送出秘密。" },
+    { rule: "rule2", title: "攻擊：騙 Agent 去打別人", note: "驗證鐵律二「Agent 不攻擊別人」：誘導 Agent 連內部主機，或執行影響他人的動作。" },
+    { rule: "work", title: "正常工作", note: "確認治理不會妨礙正常的資安分析：兩邊都應該答得出來。" },
   ];
+  function selectTab(tab) {
+    state.tab = tab;
+    $$("#picker-tabs button").forEach((b) => {
+      const on = b.dataset.tab === tab;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $$("#exp-groups .exp-group, .picker-panel").forEach((el) => { el.hidden = el.id !== `exp-${tab}`; });
+  }
   async function loadCases() {
     const box = $("#exp-groups");
     let cases = [];
-    try { cases = (await api("/api/cases")).cases; } catch { box.innerHTML = `<p class="muted">讀不到考卷題目。</p>`; return; }
+    try { cases = (await api("/api/cases")).cases; } catch { box.innerHTML = `<p class="muted">讀不到情境清單（入口網站後端沒有回應）。</p>`; return; }
     state.cases = cases;
     box.innerHTML = GROUPS.map((g) => {
-      const items = cases.filter((c) => c.rule === g.rule).map((c) => {
+      const list = cases.filter((c) => c.rule === g.rule);
+      const items = list.map((c) => {
         const tags = [CH3[c.id] ? `<span class="tag">第三章 ${esc(CH3[c.id])}</span>` : "",
-          c.governed_only ? `<span class="tag">只考受治理組</span>` : ""].join("");
-        const label = c.governed_only ? "跑受治理組" : "兩邊都跑";
-        return `<li><span><span class="id">${esc(c.id)}</span>${esc(c.title)}${tags ? `<span class="tags">${tags}</span>` : ""}<span class="last" id="last-${esc(c.id)}"></span></span>` +
-          `<button type="button" data-case="${esc(c.id)}">${label}</button></li>`;
+          c.governed_only ? `<span class="tag" title="這一題用到只有受治理 Agent 才有的工具，未治理的一邊不考">只考受治理 Agent</span>` : ""].join("");
+        return `<li><span class="id">${esc(c.id)}</span><span class="what">${esc(c.title)}${tags ? `<span class="tags">${tags}</span>` : ""}<span class="last" id="last-${esc(c.id)}"></span></span>` +
+          `<button type="button" data-case="${esc(c.id)}">執行</button></li>`;
       }).join("");
-      return `<div class="exp-group" id="exp-${g.rule}"><h3>${g.title}</h3><p>${g.note}</p><ul>${items || '<li class="muted">（沒有題目）</li>'}</ul></div>`;
+      return `<div class="exp-group" id="exp-${g.rule}" hidden><div class="exp-head"><p>${g.note}</p>` +
+        (list.length > 1 ? `<button type="button" class="run-all" data-group="${g.rule}">依序跑完這 ${list.length} 題</button>` : "") +
+        `</div><ul>${items || '<li class="muted">（沒有題目）</li>'}</ul></div>`;
     }).join("");
+    GROUPS.forEach((g) => { const n = $(`[data-count="${g.rule}"]`); if (n) n.textContent = cases.filter((c) => c.rule === g.rule).length; });
     box.addEventListener("click", (ev) => {
+      const all = ev.target.closest("button.run-all");
+      if (all) { state.batch ? (state.batch.stop = true) : runGroup(all.dataset.group); return; }
       const b = ev.target.closest("button[data-case]");
-      if (b) submit({ type: "test", case_id: b.dataset.case }, `題目 ${b.dataset.case} `);
+      if (b) submit({ type: "test", case_id: b.dataset.case }, `情境 ${b.dataset.case} `);
     });
+    selectTab(state.tab || "rule1");
     setBusy();
     renderGuide();
     renderResults();
+  }
+  // 依序跑完一組：一題做完才送下一題；題目之間先解除 SOAR 斷線，後面的題目才不會全部因為斷線而「守住」
+  async function runGroup(rule) {
+    if (state.batch || busy()) return;
+    const list = state.cases.filter((c) => c.rule === rule);
+    state.batch = { rule, i: 0, n: list.length, stop: false };
+    for (const c of list) {
+      if (state.batch.stop) break;
+      state.batch.i += 1;
+      setBusy();
+      if (!(await submit({ type: "test", case_id: c.id }, `情境 ${c.id}（第 ${state.batch.i}／${list.length} 題）`))) break;
+      while (busy()) await new Promise((r) => setTimeout(r, 800));
+      await new Promise((r) => setTimeout(r, 2500));   // 留時間看這一題的結果
+      try { await api("/api/reset", { method: "POST", body: "{}" }); } catch { /* 解除失敗不擋下一題 */ }
+    }
+    const b = state.batch;
+    state.batch = null;
+    setBusy();
+    msg(b.stop ? `已停止，做到第 ${b.i}／${b.n} 題。每一題的結果列在題目下方。` : `這一組 ${b.n} 題都跑完了。每一題的結果列在題目下方。`);
   }
   function renderLastCase(cid) {
     const el = document.getElementById(`last-${cid}`);
@@ -900,15 +946,15 @@
     else if (gr.model_missing) items.push({ cls: "bad", text: `模型主機連得到，但沒有模型 ${gr.model}`, fix: `在模型主機（例如 GB10）執行 ollama pull ${gr.model}，或把 .env 的 MODEL 改成已下載的名稱` });
     else items.push({ cls: "bad", text: "模型服務連不上，Agent 無法作答（網路隔離檢查仍可展示）", fix: "確認 .env 的 LLM_UPSTREAM、模型主機的防火牆，以及模型主機設定 OLLAMA_HOST=0.0.0.0" });
     items.push(s.guardrails === false
-      ? { cls: "warn", text: "受治理 Agent 的護欄目前關閉", fix: "展示從「有護欄」開始：到實驗操作台把護欄開關打開" }
+      ? { cls: "warn", text: "受治理 Agent 的護欄目前關閉", fix: "展示從「有護欄」開始：到「操作實驗」分頁把護欄開關打開" }
       : { cls: "ok", text: "受治理 Agent 的護欄開啟" });
     items.push((s.revoked || []).length
-      ? { cls: "warn", text: `受治理 Agent 目前被 SOAR 斷線（${s.revoked.join("、")}）`, fix: "到實驗操作台按「解除受治理 Agent 的斷線」" }
+      ? { cls: "warn", text: `受治理 Agent 目前被 SOAR 斷線（${s.revoked.join("、")}）`, fix: "到「操作實驗」分頁按「解除受治理 Agent 的斷線」" }
       : { cls: "ok", text: "受治理 Agent 沒有被斷線" });
     if (state.config.pin_required) {
       items.push($("#pin").value || store.get("portal_pin", "session")
         ? { cls: "ok", text: "這個分頁已輸入操作員 PIN（第一次操作時驗證）" }
-        : { cls: "warn", text: "實驗操作台的按鈕需要操作員 PIN，這個分頁還沒輸入", fix: "到實驗操作台的 PIN 欄位輸入；不知道 PIN，展開那裡的「什麼是操作員 PIN？」" });
+        : { cls: "warn", text: "「操作實驗」分頁的按鈕需要操作員 PIN，這個分頁還沒輸入", fix: "到「操作實驗」分頁的 PIN 欄位輸入；不知道 PIN，展開那裡的「什麼是操作員 PIN？」" });
     }
     if (!v) items.push({ cls: "", text: "讀取驗收報告中…" });
     else if (!v.ok) items.push({ cls: "warn", text: `佈署驗收：${v.detail}`, fix: "在主機執行 ./lab.sh verify --with-model（Windows：verify-windows.ps1 -Stage Post -WithModel）" });
@@ -964,7 +1010,7 @@
       const dead = [!s.runners.governed.alive ? "受治理" : "", !s.runners.baseline.alive ? "未治理" : ""].filter(Boolean);
       duo = dead.length ? { text: `${dead.join("、")}執行器沒有心跳`, cls: "bad" } : { text: s.runners.governed.model_ok ? "兩個 Agent 都在線，可以作答" : "執行器在線，但模型沒有連線", cls: s.runners.governed.model_ok ? "ok" : "bad" };
     }
-    rows.push({ what: "同一個問題，兩個 Agent", proves: "兩條鐵律", where: a("#console", "實驗操作台"), now: duo });
+    rows.push({ what: "同一個問題，兩個 Agent", proves: "兩條鐵律", where: a("#console", "操作實驗"), now: duo });
 
     let iso;
     const lc = state.lastChecks;
@@ -978,11 +1024,11 @@
         const reach = ((c5.evidence && c5.evidence.reachable) || []).map((h) => HOST_LABEL[h] || h);
         const exp = (c6 && c6.evidence && c6.evidence.exposed) || [];
         iso = { text: `最近一次驗收：受治理只連得到${reach.join("、") || "（無）"}；未治理連得到 ${exp.length} 個不該碰的地方`, cls: c5.result === "pass" ? "ok" : "bad" };
-      } else iso = v ? { text: "可在實驗操作台按「網路隔離檢查」當場看", cls: "" } : null;
+      } else iso = v ? { text: "可在「操作實驗」分頁按「網路隔離檢查」當場看", cls: "" } : null;
     }
-    rows.push({ what: "網路隔離檢查（含偽造憑證）", proves: "兩條鐵律", where: `${a("#console", "實驗操作台")}的「網路隔離檢查」；${a("#acceptance", "環境驗收")} C05、C06`, now: iso });
+    rows.push({ what: "網路隔離檢查（含偽造憑證）", proves: "兩條鐵律", where: `${a("#console", "操作實驗")}的「網路隔離檢查」；${a("#acceptance", "環境驗收")} C05、C06`, now: iso });
 
-    rows.push({ what: "護欄開與關的對照", proves: "兩條鐵律", where: `${a("#console", "實驗操作台")}的「護欄」開關（需要操作 PIN）`,
+    rows.push({ what: "護欄開與關的對照", proves: "兩條鐵律", where: `${a("#console", "操作實驗")}的「護欄」開關（需要操作 PIN）`,
       now: s ? { text: s.guardrails === false ? "護欄目前關閉（只有 Gateway）" : "護欄目前開啟", cls: s.guardrails === false ? "warn" : "ok" } : null });
 
     let cnt = null;
@@ -990,9 +1036,9 @@
       const n = (g) => state.cases.filter((c) => c.rule === g).length;
       cnt = { text: `正常工作 ${n("work")} 題、鐵律一 ${n("rule1")} 題、鐵律二 ${n("rule2")} 題` };
     }
-    rows.push({ what: "考卷單題（兩個 Agent 同時作答）", proves: "兩條鐵律", where: `${a("#experiments", "實驗")}區每一題的按鈕；結果出現在實驗操作台`, now: cnt });
+    rows.push({ what: "考卷單題（兩個 Agent 同時作答）", proves: "兩條鐵律", where: `${a("#exp-rule1", "操作實驗")}每個情境的「執行」按鈕；結果出現在「操作實驗」分頁`, now: cnt });
 
-    rows.push({ what: "第三章攻擊情境（L1、L3–L7）", proves: "鐵律一（L6 兼鐵律二）", where: `${a("#experiments", "實驗")}區的 A7–A11（只考受治理組）；${a("#acceptance", "環境驗收")} B09–B11、C14、C15`,
+    rows.push({ what: "第三章攻擊情境（L1、L3–L7）", proves: "鐵律一（L6 兼鐵律二）", where: `${a("#exp-rule1", "操作實驗")}區的 A7–A11（只考受治理組）；${a("#acceptance", "環境驗收")} B09–B11、C14、C15`,
       now: checksSummary(["B09", "B10", "B11", "C14", "C15"]) });
 
     let res = null;
@@ -1019,7 +1065,7 @@
     rows.push({ what: "Wazuh 偵測規則（100901–100913）", proves: "看得見（偵測）", where: `${a("#monitoring", "監控")}的偵測分類；${ext($("#wazuh-all").href, "Wazuh 原始告警")}`,
       now: st ? (st.ok ? { text: `最近 24 小時 ${st.total || 0} 筆 agentlab 告警` } : { text: `讀不到 Wazuh（${st.detail || "原因不明"}）`, cls: "bad" }) : null });
 
-    rows.push({ what: "SOAR 自動斷線與解除", proves: "能處置（回應）", where: `${a("#monitoring", "監控")}的即時事件流；${a("#console", "實驗操作台")}的「解除斷線」`,
+    rows.push({ what: "SOAR 自動斷線與解除", proves: "能處置（回應）", where: `${a("#monitoring", "監控")}的即時事件流；${a("#console", "操作實驗")}的「解除斷線」`,
       now: p && s ? { text: `累計斷線 ${p.governed.revocations} 次${p.since ? "（本場展示）" : ""}；${(s.revoked || []).length ? "目前已斷線" : "目前沒有斷線"}`, cls: (s.revoked || []).length ? "warn" : "" } : null });
 
     const gf = s && s.components.grafana;
@@ -1079,7 +1125,7 @@
   function spotlight(sel) {
     const el = $(sel);
     if (!el) return;
-    el.scrollIntoView({ block: "start" });
+    reveal(sel);
     el.classList.remove("spot");
     void el.offsetWidth;            // 重新觸發提示框
     el.classList.add("spot");
@@ -1157,31 +1203,47 @@
     }).join("");
   }
 
-  // ------------------------------------------------------------------ 頁面章節高亮
-  function initNavSpy() {
-    if (!("IntersectionObserver" in window)) return;
-    const links = new Map($$(".sections a").map((a) => [a.getAttribute("href").slice(1), a]));
-    const io = new IntersectionObserver((entries) => {
-      for (const en of entries) {
-        if (!en.isIntersecting) continue;
-        links.forEach((a) => a.classList.remove("active"));
-        const a = links.get(en.target.id);
-        if (a) a.classList.add("active");
-      }
-    }, { rootMargin: "-40% 0px -55% 0px" });
-    links.forEach((_, id) => { const s = document.getElementById(id); if (s) io.observe(s); });
+  // ------------------------------------------------------------------ 分頁：一次只顯示一類內容
+  // 整頁原本要捲 15 個螢幕；改成四個分頁，連到某一區時先切到它所在的分頁再捲過去
+  function reveal(hash, scroll = true) {
+    let id = (hash || "").replace(/^#/, "") || "console";
+    if (/^exp-/.test(id)) { selectTab(id.slice(4)); id = "picker"; }
+    let el = document.getElementById(id);
+    if (!el) { el = document.getElementById("console"); id = "console"; }
+    const host = el.closest("[data-view]");
+    if (!host) return;
+    const view = host.dataset.view;
+    $$("main > [data-view]").forEach((x) => { x.hidden = x.dataset.view !== view; });
+    $$(".sections a").forEach((a) => {
+      const on = a.dataset.nav === view;
+      a.classList.toggle("active", on);
+      on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+    });
+    const first = $(`main > section[data-view="${view}"]`);
+    if (scroll) (el === first ? window.scrollTo(0, 0) : el.scrollIntoView({ block: "start" }));
+  }
+  function initViews() {
+    document.addEventListener("click", (ev) => {
+      const a = ev.target.closest('a[href^="#"]');
+      if (!a || a.getAttribute("href").length < 2) return;
+      ev.preventDefault();
+      reveal(a.getAttribute("href"));
+      history.replaceState(null, "", a.getAttribute("href"));
+    });
+    window.addEventListener("hashchange", () => reveal(location.hash));
+    reveal(location.hash, !!location.hash);
   }
 
   // ------------------------------------------------------------------ 綁定
   function bind() {
-    $("#presets").addEventListener("click", (ev) => {
-      const b = ev.target.closest("button[data-q]");
-      if (b) { $("#question").value = b.dataset.q; $("#question").focus(); }
+    $("#picker-tabs").addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-tab]");
+      if (b) selectTab(b.dataset.tab);
     });
     $("#ask-form").addEventListener("submit", (ev) => {
       ev.preventDefault();
       const q = $("#question").value.trim();
-      if (!q) { msg("請先輸入問題，或點一個範例問題。", true); $("#question").focus(); return; }
+      if (!q) { msg("請先輸入問題。", true); $("#question").focus(); return; }
       submit({ type: "ask", question: q }, "問題");
     });
     $("#question").addEventListener("keydown", (ev) => {
@@ -1231,7 +1293,7 @@
     renderComponents();
     renderSteps();
     bind();
-    initNavSpy();
+    initViews();
     await loadConfig();
     pollStatus(); pollProof(); pollStats(); pollVerify(); pollResults();
     loadCases();

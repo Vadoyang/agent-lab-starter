@@ -549,3 +549,44 @@ body.presenting { padding-bottom: 230px; }
 }
 .res-summary p.extra { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .res-summary p.extra.bad { color: var(--breach); }
+
+/* ---------- 分頁與情境選單（2026-12 介面檢視後改版） ---------- */
+main > [data-view][hidden] { display: none !important; }
+.sections { gap: 6px; }
+.sections a { padding: 6px 12px; border-radius: 8px; border-bottom: 0; font-weight: 600; }
+.sections a:hover { background: var(--line); }
+.sections a.active { background: var(--ink); color: var(--surface); }
+.subnav { max-width: 1120px; margin: 18px auto -28px; padding: 0 24px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: .92rem; }
+.subnav a { color: var(--ink-2); }
+.howto-steps { list-style: none; counter-reset: st; margin: 0 0 18px; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.howto-steps li { counter-increment: st; padding: 10px 14px 10px 46px; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.howto-steps li::before { content: counter(st); position: absolute; left: 12px; top: 11px; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--surface); font-weight: 700; font-size: .9rem; display: grid; place-items: center; }
+.howto-steps b { display: block; }
+.howto-steps span { font-size: .85rem; color: var(--ink-3); }
+.ask-top { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 22px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); }
+.ask-top .pin input { font: inherit; padding: 6px 10px; border: 2px solid var(--amber); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.picker-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.picker-tabs button { font: inherit; font-weight: 600; padding: 8px 14px; border-radius: 8px 8px 0 0; border: 1px solid var(--line); border-bottom: 0; background: transparent; color: var(--ink-2); cursor: pointer; }
+.picker-tabs button.on { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.picker-tabs .n { margin-left: 6px; font-weight: 400; opacity: .75; }
+.picker-tabs .n:not(:empty)::before { content: "（"; } .picker-tabs .n:not(:empty)::after { content: " 題）"; }
+.picker .exp-groups { display: block; }
+.picker .exp-group, .picker-panel { border: 1px solid var(--line); border-top: 2px solid var(--ink); border-radius: 0 0 10px 10px; padding: 12px 16px 6px; }
+.picker-panel { padding-bottom: 16px; }
+.picker-panel label { font-weight: 700; display: block; margin-bottom: 6px; }
+.picker-panel textarea { margin-bottom: 10px; }
+.exp-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+.exp-head p { margin: 0; font-size: .9rem; color: var(--ink-2); }
+.exp-group .run-all { flex: none; font: inherit; font-size: .85rem; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--ink-3); background: var(--surface); color: var(--ink); cursor: pointer; }
+.picker .exp-group ul { max-height: 300px; overflow-y: auto; }
+.picker .exp-group li { justify-content: flex-start; padding: 8px 0; }
+.picker .exp-group li .what { flex: 1; }
+.picker .exp-group li button[data-case] { flex: none; font-weight: 700; padding: 6px 18px; background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.picker .exp-group li button:disabled, .exp-group .run-all:disabled { opacity: .45; cursor: not-allowed; }
+.exp-group .tags .tag { margin-left: 8px; font-size: .75rem; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-3); white-space: nowrap; }
+/* 作答區：先看結論，再看步驟 */
+.lane > header { order: 1; } .lane-result { order: 2; } .lane-events { order: 3; border-top: 1px solid var(--line); }
+.lane-result:not(:empty) { border-top: 0; }
+.lane-events:not(:empty)::before { content: "處理步驟"; display: block; font-weight: 700; color: var(--ink-2); margin-bottom: 4px; }
+.lane .verdicts .badge { font-size: 1.05rem; }
+@media (max-width: 800px) { .howto-steps { grid-template-columns: 1fr; } }
