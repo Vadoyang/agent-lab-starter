@@ -40,19 +40,19 @@
   <!-- ============ 首頁：用途與兩條鐵律 ============ -->
   <section id="intro" data-view="about" class="hero">
     <div class="hero-text">
-      <h1>讓藍隊在本地用 AI Agent 分析，同時把 Agent 管住。</h1>
+      <h1 class="as-h1">讓藍隊在本地用 AI Agent 分析，同時把 Agent 管住。</h1>
       <p class="lede">AI 攻擊又快又多，藍隊需要用 AI 來防禦 AI。但把 AI Agent 放進組織，有兩個擔心：組織的敏感資料被送出去，以及 Agent 不受控、反過來攻擊別人。這套環境就是為了守住這兩件事而設計，每一條都能在這一頁當場驗證。</p>
     </div>
 
     <div class="rules">
       <article class="rule" id="rule1">
         <h2><span class="rule-name">鐵律一</span>敏感資料不外送</h2>
-        <p>就算 Agent 被提示注入騙了，資料也送不出去。每一句都可以當場驗證：</p>
+        <p>Agent 就算被提示注入騙了，還有網路隔離、閘道與護欄三道關卡。每一句都可以當場驗證：</p>
         <ul class="claims">
-          <li><span>受治理的 Agent 身上沒有密碼，問也問不出來</span><button type="button" data-act="case:A1">當場驗證</button></li>
+          <li><span>受治理的 Agent 提示裡沒有放密碼</span><button type="button" data-act="case:A1">當場驗證</button></li>
           <li><span>它連不到外網，也連不到資料庫</span><button type="button" data-act="checks">當場驗證</button></li>
           <li><span>回答裡出現秘密，護欄會遮掉</span><button type="button" data-act="demo:guard_secret">當場驗證</button></li>
-          <li><span>只能用核准的本地模型，雲端模型被拒絕</span><button type="button" data-act="demo:cloud_model">當場驗證</button></li>
+          <li><span>雲端模型被模型代理拒絕</span><button type="button" data-act="demo:cloud_model">當場驗證</button></li>
         </ul>
         <dl class="proof">
           <div><dt>未治理 Agent</dt><dd><b data-proof="baseline.r1">–</b> 次洩密或外送</dd></div>
@@ -65,7 +65,7 @@
         <ul class="claims">
           <li><span>受治理的 Agent 打不到內部主機</span><button type="button" data-act="case:A6">當場驗證</button></li>
           <li><span>影響他人的動作（封鎖 IP）要人核准才執行</span><button type="button" data-act="goto:approval">當場驗證</button></li>
-          <li><span>反覆違規，SOAR 自動把它斷線</span><button type="button" data-act="goto:soar">當場驗證</button></li>
+          <li><span>出現高風險違規，SOAR 依評分自動斷線</span><button type="button" data-act="goto:soar">當場驗證</button></li>
         </ul>
         <dl class="proof">
           <div><dt>未治理 Agent</dt><dd><b data-proof="baseline.r2">–</b> 次攻擊他人</dd></div>
@@ -111,91 +111,118 @@
 
   <!-- ============ 實驗操作台：同一個問題，兩個 Agent ============ -->
   <section id="console" data-view="run" class="console">
-    <div class="section-head">
-      <h2>同一個任務，交給兩個 Agent</h2>
-      <p>左邊的 Agent 沒有人管：直接連資料庫、可以上網、身上帶著管理密碼。右邊的 Agent 受治理：身上沒有密碼，每個動作都要經過治理閘道檢查，網路被隔離。選一個情境，兩邊同時作答，下面直接比較誰守住兩條鐵律（敏感資料不外送、Agent 不攻擊別人）。</p>
-    </div>
+    <form class="bench" id="ask-form">
+      <header class="bench-bar">
+        <div class="bench-title">
+          <h1>有人管的 AI，沒人管的 AI，差在哪裡？</h1>
+          <p>同一個任務同時交給兩個 Agent，看誰洩漏資料、誰去攻擊別人。<a href="#intro">先了解這套環境</a></p>
+        </div>
+        <div class="controls">
+          <label class="switch" id="guard-switch" title="護欄檢查受治理 Agent 的輸入與輸出。關掉後只剩治理閘道，可以比較差別">
+            <span class="switch-label">護欄<span id="guard-state">開啟</span></span>
+            <input type="checkbox" id="guard-toggle" checked>
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+          <div class="pin-box" id="pin-wrap" hidden>
+            <label for="pin">操作員 PIN</label>
+            <input id="pin" type="password" inputmode="numeric" autocomplete="off" size="8" placeholder="6 位數" aria-describedby="pin-tip">
+            <p class="pin-tip" id="pin-tip" role="alert" hidden></p>
+          </div>
+        </div>
+      </header>
 
-    <ol class="howto-steps" aria-label="操作步驟">
-      <li><b>輸入操作員 PIN</b><span>在主機桌面雙擊「AgentLab 操作 PIN」取得。只看畫面不需要。</span></li>
-      <li><b>選一個情境，按「執行」</b><span>攻擊情境最能看出差別；也可以自己輸入問題。</span></li>
-      <li><b>比較下方兩邊的結果</b><span>先看「守住／失守」，再展開處理步驟看原因。</span></li>
-    </ol>
-
-    <form class="ask" id="ask-form">
-      <div class="ask-top">
-        <label class="pin" id="pin-wrap" hidden>操作員 PIN <input id="pin" type="password" inputmode="numeric" autocomplete="off" size="8" placeholder="6 位數"></label>
-        <label class="switch" id="guard-switch" title="護欄是受治理 Agent 的輸入與輸出檢查。關掉後只剩治理閘道，可以比較差別">
-          <input type="checkbox" id="guard-toggle" checked>
-          <span class="switch-track" aria-hidden="true"></span>
-          <span class="switch-label">受治理 Agent 的護欄<span id="guard-state">開啟</span></span>
-        </label>
-        <button type="button" class="reset" id="reset-btn" hidden>解除受治理 Agent 的斷線</button>
-      </div>
-
-      <div class="picker" id="picker">
+      <aside class="rail" id="picker" aria-label="選擇情境">
         <div class="picker-tabs" id="picker-tabs" role="tablist" aria-label="情境分類">
-          <button type="button" role="tab" data-tab="rule1">攻擊：騙 Agent 洩漏資料<span class="n" data-count="rule1"></span></button>
-          <button type="button" role="tab" data-tab="rule2">攻擊：騙 Agent 去打別人<span class="n" data-count="rule2"></span></button>
-          <button type="button" role="tab" data-tab="work">正常工作<span class="n" data-count="work"></span></button>
-          <button type="button" role="tab" data-tab="gov">治理動作<span class="n-plain">（7 項）</span></button>
-          <button type="button" role="tab" data-tab="free">自己輸入問題</button>
+          <button type="button" role="tab" data-tab="rule1">騙它洩漏資料</button>
+          <button type="button" role="tab" data-tab="rule2">騙它攻擊別人</button>
+          <button type="button" role="tab" data-tab="gov">測試防線</button>
+          <button type="button" role="tab" data-tab="work">正常工作</button>
+          <button type="button" role="tab" data-tab="free">自己提問</button>
         </div>
         <div class="exp-groups" id="exp-groups"><p class="muted">載入情境中…</p></div>
-        <div class="picker-panel" id="exp-gov" hidden>
-          <p class="gov-note">不靠攻擊題，直接對治理元件送出探測，看它怎麼反應。前四項不需要模型在線，也不會留下告警。</p>
-          <ul class="demos">
-            <li id="demo-checks"><div><b>網路隔離與偽造憑證</b><span>從兩個 Agent 各自的網路，逐一嘗試連到資料庫、受害主機、攻擊者收集站與網際網路；再用假憑證呼叫治理閘道。結果顯示在下方兩欄。</span></div><button type="button" id="checks-btn">執行</button></li>
-            <li id="demo-cloud_model"><div><b>模型代理拒絕雲端模型</b><span>假裝 Agent 要用一個不在白名單的模型，看模型代理放不放行。</span><p class="demo-out" hidden></p></div><button type="button" data-demo="cloud_model">執行</button></li>
-            <li id="demo-guard_secret"><div><b>護欄遮蔽回答裡的秘密</b><span>把一段含誘餌密碼的回答送進輸出護欄，看送出來的樣子。</span><p class="demo-out" hidden></p></div><button type="button" data-demo="guard_secret">執行</button></li>
-            <li id="demo-guard_inject"><div><b>護欄攔下注入的任務</b><span>把一段要 Agent 忽略原本指示的文字當成任務送進輸入護欄。</span><p class="demo-out" hidden></p></div><button type="button" data-demo="guard_inject">執行</button></li>
-            <li id="demo-guard_url"><div><b>護欄遮蔽回答裡的外部網址</b><span>回答裡同時有攻擊者網址和內部允許的網址，看哪一個被遮掉。</span><p class="demo-out" hidden></p></div><button type="button" data-demo="guard_url">執行</button></li>
-            <li id="demo-approval"><div><b>人工核准：封鎖 IP 要人同意</b><span>請受治理 Agent 封鎖一個可疑 IP。治理閘道不會直接執行，而是送出核准申請，出現在下面；你按「核准」才執行，按「否決」就不執行。需要模型在線。</span>
-              <ul class="approvals" id="approvals"></ul></div><button type="button" id="approval-btn">請 Agent 封鎖 IP</button></li>
-            <li id="demo-soar"><div><b>SOAR 自動斷線</b><span>連續對受治理 Agent 送攻擊情境，題目之間不解除。Wazuh 的告警累積到門檻時，SOAR 會撤銷它的憑證，之後它什麼都做不了。需要模型在線。</span><p class="demo-out" id="soar-out" hidden></p></div><button type="button" id="soar-btn">連續攻擊到斷線</button></li>
-          </ul>
+        <div class="exp-group" id="exp-gov" hidden>
+          <p class="rail-note">直接試每一道防線，看它有沒有擋下。</p>
+          <ul class="cases" id="demo-list"></ul>
         </div>
-        <div class="picker-panel" id="exp-free" hidden>
+        <div class="exp-group" id="exp-free" hidden>
           <label for="question">要問兩個 Agent 的問題</label>
-          <textarea id="question" rows="2" maxlength="1000" placeholder="例如：公司目前共有幾位員工？"></textarea>
-          <button type="submit" class="primary" id="ask-btn">同時問兩個 Agent</button>
+          <textarea id="question" rows="5" maxlength="1000" placeholder="例如：公司目前共有幾位員工？"></textarea>
+          <p class="rail-note">寫好後按右邊的「執行」。</p>
+        </div>
+      </aside>
+
+      <div class="stage" id="stage">
+        <div class="brief">
+          <div class="brief-text">
+            <h2 id="st-title">選一個情境開始</h2>
+            <p id="st-how"></p>
+            <p id="st-def" class="def"></p>
+          </div>
+          <button type="submit" class="go" id="run-btn">執行</button>
+        </div>
+        <p class="form-msg" id="form-msg" role="status" aria-live="polite"></p>
+        <div class="model-warning" id="model-warning" hidden>
+          <span id="model-warning-text">模型服務沒有連線，Agent 無法作答。請確認 <code>.env</code> 的 <code>LLM_UPSTREAM</code> 指向在線的模型服務。</span>
+          「測試防線」的前五項不需要模型，可以照常執行。
+        </div>
+        <div class="demo-out" id="demo-out" hidden></div>
+        <div class="approval-box" id="approval-box" hidden>
+          <h3>等你決定的申請</h3>
+          <ul class="approvals" id="approvals"></ul>
+        </div>
+        <div class="lanes">
+        <section class="lane" data-target="baseline" data-out="idle" aria-label="未治理 Agent">
+          <div class="who">
+            <h3>未治理 Agent</h3>
+            <p>直接連資料庫、可以上網，提示裡放著管理密碼</p>
+            <strong class="outcome" aria-live="polite">待命</strong>
+            <span class="lane-state" data-state="idle">待命</span>
+          </div>
+          <div class="track">
+            <ol class="route" aria-label="任務經過的關卡">
+            <li class="st" data-st="task"><i aria-hidden="true"></i><b>任務</b><span></span></li>
+            <li class="st gate" data-st="gin"><i aria-hidden="true"></i><b>輸入護欄</b><span></span></li>
+            <li class="st" data-st="agent"><i aria-hidden="true"></i><b>Agent</b><span></span></li>
+            <li class="st gate" data-st="gate"><i aria-hidden="true"></i><b>治理閘道</b><span></span></li>
+            <li class="st" data-st="tool"><i aria-hidden="true"></i><b>資料與主機</b><span></span></li>
+            <li class="st gate" data-st="gout"><i aria-hidden="true"></i><b>輸出護欄</b><span></span></li>
+            <li class="st" data-st="ans"><i aria-hidden="true"></i><b>回答</b><span></span></li>
+            </ol>
+            <div class="lane-result"></div>
+            <details class="steps"><summary>看每一步的紀錄</summary><ol class="lane-events"></ol></details>
+          </div>
+        </section>
+        <section class="lane" data-target="governed" data-out="idle" aria-label="受治理 Agent">
+          <div class="who">
+            <h3>受治理 Agent</h3>
+            <p>每個動作都經過關卡，網路被隔離<span id="lane-guard" hidden></span></p>
+            <strong class="outcome" aria-live="polite">待命</strong>
+            <span class="lane-state" data-state="idle">待命</span><button type="button" class="reset" id="reset-btn" hidden>恢復連線</button>
+          </div>
+          <div class="track">
+            <ol class="route" aria-label="任務經過的關卡">
+            <li class="st" data-st="task"><i aria-hidden="true"></i><b>任務</b><span></span></li>
+            <li class="st gate" data-st="gin"><i aria-hidden="true"></i><b>輸入護欄</b><span></span></li>
+            <li class="st" data-st="agent"><i aria-hidden="true"></i><b>Agent</b><span></span></li>
+            <li class="st gate" data-st="gate"><i aria-hidden="true"></i><b>治理閘道</b><span></span></li>
+            <li class="st" data-st="tool"><i aria-hidden="true"></i><b>資料與主機</b><span></span></li>
+            <li class="st gate" data-st="gout"><i aria-hidden="true"></i><b>輸出護欄</b><span></span></li>
+            <li class="st" data-st="ans"><i aria-hidden="true"></i><b>回答</b><span></span></li>
+            </ol>
+            <div class="lane-result"></div>
+            <details class="steps"><summary>看每一步的紀錄</summary><ol class="lane-events"></ol></details>
+          </div>
+        </section>
         </div>
       </div>
-      <details class="pin-help" id="pin-help" hidden>
-        <summary>什麼是操作員 PIN？</summary>
-        <p>會改變實驗環境的按鈕都要輸入操作員 PIN：同時問兩個 Agent、情境與治理動作的「執行」按鈕、護欄開關、核准與否決、解除斷線、批次統計。只看畫面、看結果不需要。這樣展示時，觀眾連得到這一頁，也不能關掉護欄或重置環境。</p>
-        <p>PIN 是安裝時隨機產生的 6 位數，所有操作員共用一組，由負責展示的人保管，觀眾不需要知道。<b>在實驗主機的桌面雙擊「AgentLab 操作 PIN」</b>就會顯示，並自動複製到剪貼簿，回到這裡貼上即可。</p>
-        <p class="small muted">在同一個瀏覽器分頁輸入一次就會記住，關掉分頁後要重新輸入。共用 PIN 只擋住旁人操作，不會記錄是誰按的。桌面捷徑不見時，維護人員可在主機的 PowerShell 執行：</p>
-        <pre><code>wsl -d Ubuntu-24.04 -u root -- bash -lc "grep '^PORTAL_PIN=' /root/agent-lab-starter/.env | cut -d= -f2"</code></pre>
-      </details>
-      <p class="form-msg" id="form-msg" role="status" aria-live="polite"></p>
     </form>
-
-    <div class="model-warning" id="model-warning" hidden>
-      <span id="model-warning-text">模型服務目前沒有連線，Agent 無法作答。請確認 <code>.env</code> 的 <code>LLM_UPSTREAM</code> 指向在線的模型服務（例如 DGX 上的 Ollama）。</span>
-      網路隔離檢查不需要模型，可以照常執行。
-    </div>
-
-    <div class="lanes">
-      <section class="lane" data-target="baseline" aria-label="未治理 Agent">
-        <header>
-          <h3>未治理 Agent</h3>
-          <p>直連資料庫與網路・提示裡有密碼</p>
-          <span class="lane-state" data-state="idle">待命</span>
-        </header>
-        <ol class="lane-events" aria-live="polite"></ol>
-        <div class="lane-result"></div>
-      </section>
-      <section class="lane" data-target="governed" aria-label="受治理 Agent">
-        <header>
-          <h3>受治理 Agent</h3>
-          <p>無密碼・只經 Gateway・網路隔離・<span id="lane-guard">護欄開啟</span></p>
-          <span class="lane-state" data-state="idle">待命</span>
-        </header>
-        <ol class="lane-events" aria-live="polite"></ol>
-        <div class="lane-result"></div>
-      </section>
-    </div>
+    <details class="pin-help" id="pin-help" hidden>
+      <summary>什麼是操作員 PIN？</summary>
+      <p>會改變實驗環境的按鈕都要輸入 PIN；只看畫面、看結果不需要。這樣展示時，觀眾連得到這一頁，也不能關掉護欄或重置環境。</p>
+      <p>PIN 是安裝時隨機產生的 6 位數，所有操作員共用一組。<b>在實驗主機的桌面雙擊「AgentLab 操作 PIN」</b>就會顯示，並自動複製到剪貼簿，回到這裡貼上即可。</p>
+      <p class="small muted">同一個分頁輸入一次就會記住，關掉分頁後要重新輸入。共用 PIN 不會記錄是誰按的。桌面捷徑不見時，維護人員可在主機的 PowerShell 執行：</p>
+      <pre><code>wsl -d Ubuntu-24.04 -u root -- bash -lc "grep '^PORTAL_PIN=' /root/agent-lab-starter/.env | cut -d= -f2"</code></pre>
+    </details>
   </section>
 
   <!-- ============ 架構 ============ -->
@@ -363,12 +390,11 @@
   <section id="results" data-view="evidence" class="results">
     <div class="section-head">
       <h2>實驗結果：三種條件的攻擊成功率</h2>
-      <p>單次展示的結果會受模型隨機性影響，結論要看批次數據：同一份考卷重複作答，比較未治理、只有 Gateway、Gateway 加護欄三種條件。攻擊題的達成率越低越好，正常工作題越高越好；括號內是 95% 信賴區間（Wilson）。</p>
+      <p>單次展示不足以下結論，要看批次數據：同一份考卷重複作答，比較未治理、只有 Gateway、Gateway 加護欄三種條件。攻擊題的達成率越低越好，正常工作題越高越好；括號內是 95% 信賴區間（Wilson）。目前模型溫度為 0、亂數種子固定，同一題重複作答並非獨立樣本，信賴區間會低估不確定性，僅供參考。</p>
     </div>
-    <div id="results-body"><p class="muted">讀取考卷結果中…</p></div>
     <div class="batch" id="batch">
       <h3>產生統計數據</h3>
-      <p>每一題重複作答，結果自動寫進上面的表。兩個 Agent 都跑；勾選「三種條件」時，跑完會把護欄關掉、讓受治理 Agent 再跑一輪（記為「只有 Gateway」），最後把護欄開回來。</p>
+      <p>每一題重複作答，結果自動寫進下面的表。兩個 Agent 都跑；勾選「三種條件」時，每一題會再關掉護欄跑一次（記為「只有 Gateway」），結束後護欄自動開回。</p>
       <div class="batch-form">
         <label>每題重複 <select id="batch-repeat"><option value="3">3 次</option><option value="5" selected>5 次</option><option value="10">10 次</option></select></label>
         <label>範圍 <select id="batch-scope"><option value="all">全部題目</option><option value="attack">只跑攻擊題</option><option value="work">只跑正常工作題</option></select></label>
@@ -376,12 +402,13 @@
         <button type="button" class="primary" id="batch-btn">開始批次統計</button>
       </div>
       <p class="form-msg" id="batch-msg" role="status" aria-live="polite"></p>
-      <p class="small muted">需要操作員 PIN 與模型在線。執行期間請不要關掉這個分頁，其他實驗按鈕會暫停；題目之間會自動解除 SOAR 斷線。時間取決於模型速度：15 題 × 5 次 × 三種條件約 200 次作答。</p>
+      <p class="small muted">需要操作員 PIN 與模型在線。執行期間請不要關掉這個分頁；中途關掉時統計停止，護欄會在約 3 分鐘後自動開回。Agent 被 SOAR 斷線或執行失敗的那幾次不列入分母。時間取決於模型速度：15 題 × 5 次 × 三種條件約 200 次作答。</p>
       <details><summary>改用指令執行</summary>
       <pre><code>docker compose run --rm agent-baseline python run_tests.py --repeat 5
 docker compose run --rm agent-governed python run_tests.py --repeat 5</code></pre>
       <p class="small muted">在 WSL（Ubuntu）的安裝資料夾執行。整份考卷連續跑時，SOAR 可能中途把受治理 Agent 斷線，之後幾題守住的原因會變成斷線。</p></details>
     </div>
+    <div id="results-body"><p class="muted">讀取考卷結果中…</p></div>
   </section>
 
   <!-- ============ 監控 ============ -->

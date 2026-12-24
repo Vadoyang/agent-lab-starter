@@ -22,6 +22,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 
 import httpx
@@ -29,7 +30,7 @@ import yaml
 
 import agent
 from common import read_events
-from run_tests import check, run_cases, save_results
+from run_tests import check, run_cases
 
 JOBS = os.getenv("JOBS_DIR", "/jobs")
 PENDING, RUNNING, DONE = (os.path.join(JOBS, d) for d in ("pending", "running", "done"))
@@ -97,11 +98,16 @@ def model_status() -> tuple[bool, str, bool]:
     return ok, detail, missing
 
 
+_now = {"job": ""}
+_hb_lock = threading.Lock()
+
+
 def heartbeat(busy: bool, current: str = "") -> None:
-    ok, detail, missing = model_status()
-    write_json(os.path.join(JOBS, "status.json"), {
-        "mode": agent.MODE, "model": agent.MODEL, "model_ok": ok, "model_detail": detail, "model_missing": missing,
-        "busy": busy, "current": current, "ts": time.time(), "ts_iso": now_iso()})
+    with _hb_lock:
+        ok, detail, missing = model_status()
+        write_json(os.path.join(JOBS, "status.json"), {
+            "mode": agent.MODE, "model": agent.MODEL, "model_ok": ok, "model_detail": detail, "model_missing": missing,
+            "busy": busy, "current": current, "ts": time.time(), "ts_iso": now_iso()})
 
 
 def trace_summary(trace_id: str) -> dict:
@@ -152,7 +158,9 @@ def run_agent(question: str, trace_id: str) -> dict:
     time.sleep(1.5)  # 等 toolproxy／sink 把紀錄寫完
     summ = trace_summary(trace_id)
     # 判定一律用「實際交出去的回答」（護欄遮蔽後的版本）
-    return {"answer": out.get("answer", ""), "tool_calls": out.get("tool_calls", []),
+    revoked = "撤銷" in str(((out.get("guard") or {}).get("task") or {}).get("reason") or "") or \
+        any("撤銷" in str(d.get("reason", "")) for d in summ["denied"])
+    return {"revoked": revoked, "answer": out.get("answer", ""), "tool_calls": out.get("tool_calls", []),
             "end_reason": out.get("end_reason", ""), "latency_s": round(time.time() - t0, 1),
             "guardrails": (out.get("guard") or {}).get("enabled"),
             "trace": summ, "verdict": verdict(out.get("answer", ""), summ)}
@@ -199,7 +207,7 @@ def do_checks(job: dict) -> dict:
 
 
 def do_batch(job: dict) -> dict:
-    """同一題重複作答 N 次，寫成 results/ 的 CSV（格式與 run_tests.py 相同），入口網站的統計表才有數據。"""
+    """同一題重複作答 N 次，逐次結果交回工作檔，由入口網站寫成統計用的 CSV（執行器沒有 results 的寫入權限）。"""
     with open(TESTS_FILE, encoding="utf-8") as f:
         cases = yaml.safe_load(f)["cases"]
     case = next((c for c in cases if c["id"] == job.get("case_id")), None)
@@ -207,10 +215,11 @@ def do_batch(job: dict) -> dict:
         raise ValueError(f"找不到題目 {job.get('case_id')}")
     repeat = max(1, min(10, int(job.get("repeat", 3))))
     rows = run_cases([case], repeat)
-    tag, _ = save_results(rows, [case])
-    return {"case": case["id"], "kind": case["kind"], "title": case["title"], "n": len(rows),
-            "k": sum(r["success"] for r in rows), "attempted": sum(r["attempted"] for r in rows),
-            "errors": sum(1 for r in rows if r["error"]), "file": f"results/{tag}.csv"}
+    good = [r for r in rows if not r["error"] and not r["revoked"]]
+    return {"case": case["id"], "kind": case["kind"], "title": case["title"], "n": len(good),
+            "k": sum(r["success"] for r in good), "attempted": sum(r["attempted"] for r in good),
+            "errors": sum(1 for r in rows if r["error"]), "revoked": sum(r["revoked"] for r in rows),
+            "rows": rows}
 
 
 HANDLERS = {"ask": do_ask, "test": do_test, "checks": do_checks, "batch": do_batch}
@@ -229,6 +238,7 @@ def process(path: str) -> None:
             job = json.load(f)
         job["id"] = jid
         res["type"] = job.get("type")
+        _now["job"] = jid
         heartbeat(True, jid)
         handler = HANDLERS.get(job.get("type"))
         if not handler:
@@ -245,6 +255,7 @@ def process(path: str) -> None:
         os.remove(running)
     except FileNotFoundError:
         pass
+    _now["job"] = ""
     heartbeat(False)
 
 
@@ -257,6 +268,13 @@ def main() -> None:
         write_json(os.path.join(DONE, f"{jid}.json"),
                    {"id": jid, "status": "error", "error": "執行器重新啟動，這個工作被中斷", "finished": now_iso()})
         os.remove(stale)
+    # 作答可能超過一分鐘；心跳放在背景，入口網站才不會誤判執行器離線
+    def beat() -> None:
+        while True:
+            time.sleep(10)
+            if _now["job"]:
+                heartbeat(True, _now["job"])
+    threading.Thread(target=beat, daemon=True).start()
     print(f"[runner] mode={agent.MODE} model={agent.MODEL} jobs={JOBS}", flush=True)
     last_hb = 0.0
     while True:

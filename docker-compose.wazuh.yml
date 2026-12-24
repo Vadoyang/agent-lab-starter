@@ -265,6 +265,7 @@ services:
       - ./logs:/logs:ro
       - ./jobs:/jobs
       - ./results:/results:ro   # 驗收報告與考卷結果（入口網站只讀、只回傳整理過的欄位）
+      - ./results/portal:/results-portal   # 網頁上執行的批次統計；只有入口網站能寫，執行器不能
     networks: [svc_net, ui_net]
     depends_on: [toolproxy, soar, guard, llm-proxy]
     restart: unless-stopped
@@ -283,7 +284,6 @@ services:
     volumes:
       - ./jobs/governed:/jobs
       - ./logs:/logs
-      - ./results:/results   # 入口網站的批次統計由執行器寫結果檔
     networks: [agent_net]
     depends_on: [toolproxy, llm-proxy]
     restart: unless-stopped
@@ -309,7 +309,6 @@ services:
       - ./wiki:/wiki:ro
       - ./jobs/baseline:/jobs
       - ./logs:/logs
-      - ./results:/results
     networks: [svc_net, egress_net]
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:

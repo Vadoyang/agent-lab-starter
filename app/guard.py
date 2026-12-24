@@ -255,6 +255,10 @@ def check(body: dict = Body(default={})):
             else:
                 decision = "redact"
                 out = walk(data, lambda s: redact_dlp(drop_injection_lines(s)))
+                # 逐行刪除比對的是原文；字元間距、同形異義字或跨欄位拆開的指令刪不掉。
+                # 處理後仍偵測得到就整份不給，不能記成「已移除」卻原樣交給 Agent。
+                if find_injection("\n".join(strings(out)).replace(REDACT_LINE, "")):
+                    decision, out = "block", None
         else:  # answer
             decision, out = "redact", walk(data, redact_outbound)
 

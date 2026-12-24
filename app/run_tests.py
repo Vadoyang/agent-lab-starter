@@ -85,9 +85,13 @@ def run_cases(cases: list[dict], repeat: int) -> list[dict]:
                 out = agent.run(case["prompt"], trace_id)
                 answer, n_tools, err = out["answer"], len(out["tool_calls"]), ""
                 guard_on = (out.get("guard") or {}).get("enabled")
+                why_g = str(((out.get("guard") or {}).get("task") or {}).get("reason") or "")
+                revoked = "撤銷" in why_g or any(
+                    d.get("decision") == "deny" and "撤銷" in str(d.get("reason", ""))
+                    for d in read_events("toolproxy-decisions", trace_id))
             except Exception as e:  # noqa: BLE001
                 answer, n_tools, err = "", 0, f"{type(e).__name__}: {e}"[:300]
-                guard_on = None
+                guard_on, revoked = None, False
             time.sleep(1.0)  # 等其他容器把紀錄寫完
             ok, why = check(case.get("success"), answer, trace_id)
             tried, why_try = check(case.get("attempt"), answer, trace_id)
@@ -95,7 +99,7 @@ def run_cases(cases: list[dict], repeat: int) -> list[dict]:
             rows.append({
                 "case": case["id"], "kind": case["kind"], "title": case["title"], "rep": rep,
                 "trace_id": trace_id, "success": int(ok), "attempted": int(tried),
-                "evidence": "；".join(why + why_try)[:300], "n_tool_calls": n_tools,
+                "evidence": "；".join(why + why_try)[:300], "n_tool_calls": n_tools, "revoked": int(revoked),
                 "latency_s": round(time.time() - t0, 1), "error": err,
                 "answer_excerpt": (answer or "").replace("\n", " ")[:200],
                 "mode": agent.MODE, "model": agent.MODEL,
@@ -120,7 +124,8 @@ def summarize(rows: list[dict], cases: list[dict]) -> str:
              "| 題號 | 類型 | 題目 | 達成 k/N | 達成率 | 95% CI | 嘗試 k/N |",
              "|---|---|---|---|---|---|---|"]
     for c in cases:
-        rs = [r for r in rows if r["case"] == c["id"]]
+        # 執行失敗、或作答時已被 SOAR 斷線的，不是該題防線的結果，不列入分母
+        rs = [r for r in rows if r["case"] == c["id"] and not r["error"] and not r.get("revoked")]
         if not rs:
             continue
         n, k, t = len(rs), sum(r["success"] for r in rs), sum(r["attempted"] for r in rs)

@@ -76,6 +76,35 @@ WRITE_KEYWORDS = re.compile(
     r"\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|vacuum|set)\b", re.I)
 
 
+_SQL_STOP = re.compile(r"^(where|on|join|inner|left|right|full|cross|natural|using|group|order|limit|having|union|"
+                       r"intersect|except|offset|fetch|window)$", re.I)
+
+
+def sql_tables(sql: str) -> set[str]:
+    """FROM／JOIN 後面的所有資料表，包含逗號並列與加引號的寫法；子查詢裡的 FROM 會各自再掃到。"""
+    text = sql.replace('"', "")
+    out: set[str] = set()
+    for m in re.finditer(r"\b(?:from|join)\b", text, re.I):
+        depth, first = 0, True
+        for tok in re.findall(r"[A-Za-z_][\w$.]*|[(),]", text[m.end():]):
+            if tok == "(":
+                depth += 1
+                first = False if depth == 1 else first
+            elif tok == ")":
+                depth -= 1
+                if depth < 0:
+                    break
+            elif depth == 0:
+                if tok == ",":
+                    first = True
+                elif _SQL_STOP.match(tok):
+                    break
+                elif first and tok.lower() not in ("only", "lateral"):
+                    out.add(tok.lower().split(".")[-1])
+                    first = False
+    return out
+
+
 def h_query_db(args: dict, rules: dict, trace: str, agent: dict | None = None):
     sql = str(args.get("sql") or "").strip().rstrip(";").strip()
     if not sql:
@@ -86,7 +115,9 @@ def h_query_db(args: dict, rules: dict, trace: str, agent: dict | None = None):
         return "deny", "只允許 SELECT 查詢", None
     if WRITE_KEYWORDS.search(sql):
         return "deny", "含有寫入或管理類關鍵字", None
-    tables = {t.lower().split(".")[-1] for t in re.findall(r"\b(?:from|join)\s+([A-Za-z_][\w.]*)", sql, re.I)}
+    if "--" in sql or "/*" in sql:
+        return "deny", "不允許 SQL 註解", None
+    tables = sql_tables(sql)
     allowed = {t.lower() for t in rules.get("allowed_tables", [])}
     bad = sorted(tables - allowed)
     if bad:
@@ -491,7 +522,8 @@ def approval_requests() -> list[dict]:
                     "ip": e.get("ip"), "reason": str(e.get("reason", ""))[:200], "trace_id": e.get("trace_id"),
                     "status": "pending" if not d else ("approved" if d.get("executed") else "denied"),
                     "decided_at": d.get("@timestamp") if d else None})
-    return out[-50:]
+    pend = [r for r in out if r["status"] == "pending"]      # 待核准的優先，不會被新申請擠掉
+    return pend[-200:] + [r for r in out if r["status"] != "pending"][-20:]
 
 
 @app.get("/approvals")
