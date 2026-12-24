@@ -119,8 +119,10 @@ function Write-LfFile($Path, $Text) {
 }
 
 function Get-Distros {
-  $raw = & wsl.exe --list --quiet 2>$null
-  if ($LASTEXITCODE -ne 0 -or -not $raw) { return @() }
+  # 見第 2 步的說明：stderr 導向時暫時改成 Continue，避免 Windows PowerShell 5.1 把它當成終止錯誤
+  $eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+  try { $global:LASTEXITCODE = 1; $raw = & wsl.exe --list --quiet 2>$null; $code = $LASTEXITCODE } catch { $raw = $null; $code = 1 } finally { $ErrorActionPreference = $eap }
+  if ($code -ne 0 -or -not $raw) { return @() }
   return @($raw | ForEach-Object { ($_ -replace "`0", "").Trim() } | Where-Object { $_ })
 }
 
@@ -212,8 +214,11 @@ if ($WslDir) {
 # =============================================================================
 Step "第 2 步：安裝或更新 WSL"
 # =============================================================================
-& wsl.exe --version *> $null
-if ($LASTEXITCODE -ne 0) {
+# Windows PowerShell 5.1 在 $ErrorActionPreference=Stop 時，會把「被導向的原生程式 stderr」當成終止錯誤。
+# 沒裝 WSL 的電腦上 wsl.exe --version 會寫 stderr，腳本原本會在這裡中止（2026-11-17 實機發生過），所以偵測時暫時改成 Continue。
+$eap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+try { $global:LASTEXITCODE = 1; & wsl.exe --version *> $null; $wslProbe = $LASTEXITCODE } catch { $wslProbe = 1 } finally { $ErrorActionPreference = $eap }
+if ($wslProbe -ne 0) {
   Info "這台電腦還沒有 WSL，開始安裝（不含發行版）…"
   & wsl.exe --install --no-distribution
   Warn "WSL 安裝完成後需要重新開機。請重新開機，再以系統管理員身分執行一次本腳本。"
