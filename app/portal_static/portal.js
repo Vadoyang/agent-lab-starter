@@ -223,9 +223,24 @@
     $("#wazuh-all").href = wazuhDiscover("rule.groups:agentlab");
     if (state.config.pin_required) {
       $("#pin-wrap").hidden = false;
+      $("#pin-help").hidden = false;
       $("#pin").value = store.get("portal_pin", "session") || "";
-      $("#pin").addEventListener("change", () => store.set("portal_pin", $("#pin").value, "session"));
+      $("#pin").addEventListener("change", () => { store.set("portal_pin", $("#pin").value, "session"); renderGuide(); });
     }
+  }
+  // 操作員 PIN 缺少或不正確（HTTP 401）：說清楚是哪一種，沒填時展開「什麼是操作員 PIN？」
+  function pinNeeded(retry) {
+    const wrong = !!$("#pin").value;
+    // 錯的 PIN 不留著：清掉欄位與分頁記憶，展示前檢查才會正確顯示「還沒輸入」
+    if (wrong) { $("#pin").value = ""; store.del("portal_pin", "session"); }
+    msg(wrong
+      ? `操作員 PIN 不正確，請確認後${retry}。`
+      : `這個動作會改變實驗環境，需要操作員 PIN：請在 PIN 欄位輸入後${retry}。不知道 PIN？看下方「什麼是操作員 PIN？」。`, true);
+    $("#pin-wrap").hidden = false;
+    $("#pin-help").hidden = false;
+    if (!wrong) $("#pin-help").open = true;
+    $("#pin").focus();
+    renderGuide();
   }
 
   // ------------------------------------------------------------------ 健康狀態
@@ -304,7 +319,7 @@
       pollStatus();
     } catch (err) {
       t.checked = !on;
-      if (err.status === 401) { msg("需要操作員 PIN，請輸入後再切換一次。", true); $("#pin-wrap").hidden = false; $("#pin").focus(); }
+      if (err.status === 401) pinNeeded("再切換一次");
       else msg(`切換失敗：${err.message}`, true);
     } finally { t.disabled = busy(); }
   }
@@ -512,7 +527,7 @@
     try {
       res = await api("/api/run", { method: "POST", body: JSON.stringify({ target: "both", ...payload }) });
     } catch (err) {
-      if (err.status === 401) { msg("需要操作員 PIN，請在右側輸入後再送出。", true); $("#pin-wrap").hidden = false; $("#pin").focus(); }
+      if (err.status === 401) pinNeeded("再送出");
       else msg(`送不出去：${err.message}`, true);
       return;
     }
@@ -890,6 +905,11 @@
     items.push((s.revoked || []).length
       ? { cls: "warn", text: `受治理 Agent 目前被 SOAR 斷線（${s.revoked.join("、")}）`, fix: "到實驗操作台按「解除受治理 Agent 的斷線」" }
       : { cls: "ok", text: "受治理 Agent 沒有被斷線" });
+    if (state.config.pin_required) {
+      items.push($("#pin").value || store.get("portal_pin", "session")
+        ? { cls: "ok", text: "這個分頁已輸入操作員 PIN（第一次操作時驗證）" }
+        : { cls: "warn", text: "實驗操作台的按鈕需要操作員 PIN，這個分頁還沒輸入", fix: "到實驗操作台的 PIN 欄位輸入；不知道 PIN，展開那裡的「什麼是操作員 PIN？」" });
+    }
     if (!v) items.push({ cls: "", text: "讀取驗收報告中…" });
     else if (!v.ok) items.push({ cls: "warn", text: `佈署驗收：${v.detail}`, fix: "在主機執行 ./lab.sh verify --with-model（Windows：verify-windows.ps1 -Stage Post -WithModel）" });
     else if (v.overall === "PASS") {
@@ -1175,7 +1195,7 @@
         msg(`已解除斷線：${(r.unrevoked || []).map((x) => x.agent_id).join("、") || "（沒有被斷線的 Agent）"}`);
         pollStatus();
       } catch (err) {
-        if (err.status === 401) { msg("需要操作員 PIN，請輸入後再按一次。", true); $("#pin-wrap").hidden = false; $("#pin").focus(); }
+        if (err.status === 401) pinNeeded("再按一次");
         else msg(`解除失敗：${err.message}`, true);
       }
     });

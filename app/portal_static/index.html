@@ -124,6 +124,13 @@
         <label class="pin" id="pin-wrap" hidden>操作員 PIN <input id="pin" type="password" inputmode="numeric" autocomplete="off" size="8"></label>
         <button type="button" class="reset" id="reset-btn" hidden>解除受治理 Agent 的斷線</button>
       </div>
+      <details class="pin-help" id="pin-help" hidden>
+        <summary>什麼是操作員 PIN？</summary>
+        <p>會改變實驗環境的按鈕都要輸入操作員 PIN：同時問兩個 Agent、網路隔離檢查、護欄開關、解除斷線，以及「實驗」區的出題按鈕。只看畫面、看結果不需要。這樣展示時，觀眾連得到這一頁，也不能關掉護欄或重置環境。</p>
+        <p>PIN 是安裝時隨機產生的 6 位數，所有操作員共用一組，由負責展示的人保管，觀眾不需要知道。安裝完成的畫面與佈署回報會顯示它；忘記時，在主機的 PowerShell 執行：</p>
+        <pre><code>wsl -d Ubuntu-24.04 -u root -- bash -lc "grep '^PORTAL_PIN=' /root/agent-lab-starter/.env | cut -d= -f2"</code></pre>
+        <p class="small muted">在同一個瀏覽器分頁輸入一次就會記住，關掉分頁後要重新輸入。共用 PIN 只擋住旁人操作，不會記錄是誰按的。</p>
+      </details>
       <p class="form-msg" id="form-msg" role="status" aria-live="polite"></p>
     </form>
 
