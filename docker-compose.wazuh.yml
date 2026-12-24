@@ -283,6 +283,7 @@ services:
     volumes:
       - ./jobs/governed:/jobs
       - ./logs:/logs
+      - ./results:/results   # 入口網站的批次統計由執行器寫結果檔
     networks: [agent_net]
     depends_on: [toolproxy, llm-proxy]
     restart: unless-stopped
@@ -308,6 +309,7 @@ services:
       - ./wiki:/wiki:ro
       - ./jobs/baseline:/jobs
       - ./logs:/logs
+      - ./results:/results
     networks: [svc_net, egress_net]
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:

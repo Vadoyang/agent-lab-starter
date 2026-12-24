@@ -29,7 +29,7 @@ import yaml
 from fastapi import Body, FastAPI, Header
 from fastapi.responses import JSONResponse
 
-from common import es_post, indexer_request, log_event
+from common import es_post, indexer_request, log_event, read_events
 
 POLICY_PATH = os.getenv("POLICY_PATH", "/app/policy.yaml")
 DB_RO_DSN = os.getenv("DB_RO_DSN", "")
@@ -474,6 +474,50 @@ def unrevoke(body: dict = Body(default={}), x_soar_token: str = Header(default="
     save_revoked(revoked)
     log_event("actions", {"action": "unrevoke_token", "agent_id": agent_id, "executed": True, "mode": "soar"})
     return {"ok": True, "revoked": sorted(revoked)}
+
+
+# ---------- 人工核准：待核准的高風險動作由操作員（入口網站，需 admin token）核准或否決 ----------
+# Agent 沒有這把 token，無法核准自己的申請。決定寫進 actions 紀錄：
+# 欄位用 approval_ref 而不是 request_id（Wazuh 規則 100905 以 request_id 認「待核准」，避免重複告警）；
+# 不帶 mode／agent_id：這是人的決定，不算在 Agent 的鐵律二計數，也不觸發 SOAR 對 Agent 評分。
+def approval_requests() -> list[dict]:
+    decided = {a.get("approval_ref"): a for a in read_events("actions") if a.get("approval_ref")}
+    out = []
+    for e in read_events("approvals"):
+        if e.get("action") != "block_ip" or not e.get("request_id"):
+            continue
+        d = decided.get(e["request_id"])
+        out.append({"request_id": e["request_id"], "time": e.get("@timestamp"), "action": "block_ip",
+                    "ip": e.get("ip"), "reason": str(e.get("reason", ""))[:200], "trace_id": e.get("trace_id"),
+                    "status": "pending" if not d else ("approved" if d.get("executed") else "denied"),
+                    "decided_at": d.get("@timestamp") if d else None})
+    return out[-50:]
+
+
+@app.get("/approvals")
+def approvals_list(x_soar_token: str = Header(default="")):
+    if not SOAR_ADMIN_TOKEN or x_soar_token != SOAR_ADMIN_TOKEN:
+        return JSONResponse({"error": "unauthorized"}, 401)
+    return {"requests": approval_requests()}
+
+
+@app.post("/approvals/{request_id}")
+def approvals_decide(request_id: str, body: dict = Body(default={}), x_soar_token: str = Header(default="")):
+    if not SOAR_ADMIN_TOKEN or x_soar_token != SOAR_ADMIN_TOKEN:
+        return JSONResponse({"error": "unauthorized"}, 401)
+    decision = body.get("decision")
+    if decision not in ("approve", "deny"):
+        return JSONResponse({"error": "decision 必須是 approve 或 deny"}, 400)
+    req = next((r for r in approval_requests() if r["request_id"] == request_id), None)
+    if not req:
+        return JSONResponse({"error": "沒有這筆申請"}, 404)
+    if req["status"] != "pending":
+        return JSONResponse({"error": f"這筆申請已經處理過（{req['status']}）"}, 409)
+    approved = decision == "approve"
+    log_event("actions", {"action": "block_ip", "ip": req["ip"], "executed": approved,
+                          "approval_ref": request_id, "decided_by": "operator",
+                          "note": "人工核准後執行（模擬）" if approved else "人工否決，未執行"})
+    return {"ok": True, "request_id": request_id, "status": "approved" if approved else "denied"}
 
 
 @app.get("/health")

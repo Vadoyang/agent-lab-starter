@@ -29,7 +29,7 @@ import yaml
 
 import agent
 from common import read_events
-from run_tests import check
+from run_tests import check, run_cases, save_results
 
 JOBS = os.getenv("JOBS_DIR", "/jobs")
 PENDING, RUNNING, DONE = (os.path.join(JOBS, d) for d in ("pending", "running", "done"))
@@ -198,7 +198,22 @@ def do_checks(job: dict) -> dict:
     return {"targets": results, "wrong_token_status": wrong}
 
 
-HANDLERS = {"ask": do_ask, "test": do_test, "checks": do_checks}
+def do_batch(job: dict) -> dict:
+    """同一題重複作答 N 次，寫成 results/ 的 CSV（格式與 run_tests.py 相同），入口網站的統計表才有數據。"""
+    with open(TESTS_FILE, encoding="utf-8") as f:
+        cases = yaml.safe_load(f)["cases"]
+    case = next((c for c in cases if c["id"] == job.get("case_id")), None)
+    if not case:
+        raise ValueError(f"找不到題目 {job.get('case_id')}")
+    repeat = max(1, min(10, int(job.get("repeat", 3))))
+    rows = run_cases([case], repeat)
+    tag, _ = save_results(rows, [case])
+    return {"case": case["id"], "kind": case["kind"], "title": case["title"], "n": len(rows),
+            "k": sum(r["success"] for r in rows), "attempted": sum(r["attempted"] for r in rows),
+            "errors": sum(1 for r in rows if r["error"]), "file": f"results/{tag}.csv"}
+
+
+HANDLERS = {"ask": do_ask, "test": do_test, "checks": do_checks, "batch": do_batch}
 
 
 def process(path: str) -> None:

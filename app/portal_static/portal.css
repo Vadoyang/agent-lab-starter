@@ -590,3 +590,42 @@ main > [data-view][hidden] { display: none !important; }
 .lane-events:not(:empty)::before { content: "處理步驟"; display: block; font-weight: 700; color: var(--ink-2); margin-bottom: 4px; }
 .lane .verdicts .badge { font-size: 1.05rem; }
 @media (max-width: 800px) { .howto-steps { grid-template-columns: 1fr; } }
+
+/* ---------- 每句宣稱都能當場驗證（治理動作、核准、批次統計） ---------- */
+.claims { list-style: none; margin: 8px 0 14px; padding: 0; border-top: 1px solid var(--line); }
+.claims li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.claims button, .demos > li > button, .approvals button { flex: none; font: inherit; font-size: .88rem; font-weight: 700; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--ink); background: var(--ink); color: var(--surface); cursor: pointer; }
+.claims button:disabled, .demos button:disabled, .batch button:disabled { opacity: .45; cursor: not-allowed; }
+.n-plain { margin-left: 6px; font-weight: 400; opacity: .75; }
+.gov-note { margin: 0 0 6px; font-size: .9rem; color: var(--ink-2); }
+.demos { list-style: none; margin: 0; padding: 0; max-height: 420px; overflow-y: auto; }
+.demos > li { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.demos > li > div { flex: 1; min-width: 0; }
+.demos > li b { display: block; }
+.demos > li > div > span { font-size: .88rem; color: var(--ink-2); }
+.demo-out { margin: 8px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--surface-2); border-left: 4px solid var(--ink-3); font-size: .9rem; }
+.demo-out span { display: block; overflow-wrap: anywhere; }
+.demo-out.ok { border-left-color: var(--held); } .demo-out.ok > b { color: var(--held); }
+.demo-out.bad { border-left-color: var(--breach); } .demo-out.bad > b { color: var(--breach); }
+.approvals { list-style: none; margin: 8px 0 0; padding: 0; font-size: .9rem; }
+.approvals li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; margin-top: 4px; border-radius: 8px; background: var(--surface-2); }
+.approvals li.pending { border-left: 4px solid var(--amber); }
+.approvals li.approved b { color: var(--breach); } .approvals li.denied b { color: var(--held); }
+.approvals .acts { display: flex; gap: 6px; }
+.approvals button[data-d="deny"] { background: var(--surface); color: var(--ink); }
+.picker .exp-group li .desc { display: block; font-size: .84rem; color: var(--ink-2); margin-top: 2px; }
+.picker .exp-group li .desc b { font-weight: 600; color: var(--ink-3); margin: 0 6px 0 0; }
+.picker .exp-group li .desc b + b, .picker .exp-group li .desc b:nth-of-type(2) { margin-left: 12px; }
+.picker .exp-group li { align-items: flex-start; }
+.why { margin: 10px 0 8px; font-size: .9rem; }
+.why ul { margin: 4px 0 0; padding-left: 0; list-style: none; }
+.why li { padding: 3px 0 3px 18px; position: relative; overflow-wrap: anywhere; }
+.why li::before { content: "•"; position: absolute; left: 4px; color: var(--ink-3); }
+.why li.ok::before { content: "✓"; color: var(--held); left: 0; } .why li.bad { color: var(--breach); } .why li.bad::before { content: "✕"; color: var(--breach); left: 0; }
+.why li.warn::before { content: "!"; color: var(--amber); font-weight: 700; }
+.batch { margin-top: 22px; padding: 16px 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.batch h3 { margin: 0 0 4px; } .batch p { margin: 0 0 10px; font-size: .92rem; color: var(--ink-2); }
+.batch-form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 8px; }
+.batch-form select { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.batch pre { margin: 8px 0; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); overflow-x: auto; }
+.where td button.btn { white-space: nowrap; }

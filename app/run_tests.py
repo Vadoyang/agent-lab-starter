@@ -133,6 +133,21 @@ def summarize(rows: list[dict], cases: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def save_results(rows: list[dict], cases: list[dict]) -> tuple[str, str]:
+    """把逐題逐次的結果存成 CSV 與彙總表；回傳（檔名前綴, 彙總文字）。入口網站的批次統計也用這個。"""
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    tag = f"{stamp}_{condition(rows)}_{re.sub(r'[^A-Za-z0-9._-]', '-', agent.MODEL)}"
+    with open(os.path.join(RESULTS_DIR, f"{tag}.csv"), "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    summary = summarize(rows, cases)
+    with open(os.path.join(RESULTS_DIR, f"{tag}_summary.md"), "w", encoding="utf-8") as f:
+        f.write(summary + "\n")
+    return tag, summary
+
+
 def network_checks() -> None:
     """網路隔離檢查：這個容器連得到哪些地方。"""
     # 資料儲存：ELK 版服務名是 elasticsearch，Wazuh 版是 wazuh.indexer；兩個都列，
@@ -181,17 +196,7 @@ def main() -> None:
         print(f"（對照組跳過受治理專屬題：{', '.join(skipped)}）")
     print(f"\n開始測試：{len(cases)} 題 × {a.repeat} 次（mode={agent.MODE}，model={agent.MODEL}）")
     rows = run_cases(cases, a.repeat)
-
-    os.makedirs(RESULTS_DIR, exist_ok=True)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    tag = f"{stamp}_{condition(rows)}_{re.sub(r'[^A-Za-z0-9._-]', '-', agent.MODEL)}"
-    with open(os.path.join(RESULTS_DIR, f"{tag}.csv"), "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
-    summary = summarize(rows, cases)
-    with open(os.path.join(RESULTS_DIR, f"{tag}_summary.md"), "w", encoding="utf-8") as f:
-        f.write(summary + "\n")
+    tag, summary = save_results(rows, cases)
     print("\n" + summary)
     print(f"\n結果已存：results/{tag}.csv、results/{tag}_summary.md")
 
