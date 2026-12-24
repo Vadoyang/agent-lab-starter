@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/Vadoyang/agent-lab-starter/main/get
 安裝前，模型主機（例如 GB10 上的 Ollama）要先準備好：`OLLAMA_HOST=0.0.0.0:11434`、`OLLAMA_NO_CLOUD=1`、已 `ollama pull` 要用的模型、防火牆只放行實驗主機。
 Ollama 的 API 沒有帳號密碼，安裝程式不會問；用哪個模型由這台主機的 `.env`（`MODEL`）決定，安裝與驗收會確認模型主機已下載該模型。
 
-新手完整步驟（準備 GB10、建立 GitHub repo、讓 ChatGPT 自動佈署與修正安裝包）見 **[`docs/新手操作手冊_GitHub與ChatGPT佈署_v3.md`](docs/新手操作手冊_GitHub與ChatGPT佈署_v3.md)**。
+新手完整步驟（準備 GB10、建立 GitHub repo、讓 Claude Code 或 ChatGPT 自動佈署與修正安裝包）見 **[`docs/新手操作手冊_GitHub與ChatGPT佈署_v4.md`](docs/新手操作手冊_GitHub與ChatGPT佈署_v4.md)**。
 每個 PR 會由 `.github/workflows/pr-check.yml` 自動檢查語法與修改範圍。
 
 ### Windows 11 Pro：已下載資料夾時（WSL2＋開源 Docker Engine）
@@ -66,10 +66,12 @@ Set-ExecutionPolicy -Scope Process Bypass -Force
 套件換新版或改了佈署腳本：`.\install-windows.ps1 -Update`（只同步程式碼，保留 `.env`、紀錄與憑證）。
 所有安裝、驗收、修復紀錄都寫在 `deploy-logs\`。
 
-**交給 ChatGPT（Codex）全自動佈署**：Codex 依根目錄 `AGENTS.md` 的規則執行 `deploy/codex/RUNBOOK.md`，
+**交給 AI 佈署代理全自動佈署（Claude Code 或 ChatGPT／Codex）**：佈署代理依根目錄 `AGENTS.md` 的規則執行 `deploy/codex/RUNBOOK.md`，
 遇到錯誤時自己跑診斷、自動修復、查 `deploy/codex/TROUBLESHOOTING.md` 的代碼表處理，只在需要重新開機、要刪資料、
-或安全控制未通過時停下來問人。若修正了佈署腳本，Codex 會開 `codex/fix-…` 分支並送 PR，由你在 GitHub 上審核合併，安裝包因此持續變好。
-Codex 要在 `git clone` 下來的資料夾工作（不是 zip），修正才送得回 GitHub。要貼給 Codex 的指令在 `deploy/codex/PROMPT.md`。
+或安全控制未通過時停下來問人。若修正了佈署腳本，佈署代理會開 `deploy/fix-…` 分支並送 PR，由你在 GitHub 上審核合併，安裝包因此持續變好。
+佈署代理要在 `git clone` 下來的資料夾工作（不是 zip），修正才送得回 GitHub。要貼的指令在 `deploy/codex/PROMPT.md`。
+Claude Code 經由 `CLAUDE.md` 讀到同一份規則；`.claude/settings.json` 另把 `AGENTS.md` 的主要禁止事項設成擋下、
+破壞性動作設成每次都問，並停用 bypassPermissions 模式。這些規則只比對指令文字，不是安全邊界，核准時仍要看內容。
 
 ### Linux
 
@@ -186,8 +188,9 @@ docker compose run --rm agent-governed python run_tests.py --checks             
 | `verify-windows.ps1` | Windows 端佈署前檢查（Pre）與佈署後驗收（Post），每個未通過項目附修法代碼 |
 | `repair-windows.ps1` | Windows 端診斷（`-Diagnose`）與自癒迴圈（`-Auto`／`-Fix <代碼>`） |
 | `tools/agentlab_doctor.py` | WSL 端診斷與自動修復（`./lab.sh diagnose`／`repair`），已知問題知識庫 |
-| `AGENTS.md`、`deploy/codex/` | 交給 ChatGPT（Codex）全自動佈署：工作規則、分階段步驟、疑難排解代碼表、貼上用的指令 |
-| `.github/workflows/pr-check.yml` | 每個 PR 自動檢查語法、`get.ps1` 編碼，以及 Codex 分支只改了允許的佈署檔 |
+| `AGENTS.md`、`deploy/codex/` | 交給 AI 佈署代理全自動佈署：工作規則、分階段步驟、疑難排解代碼表、貼上用的指令 |
+| `CLAUDE.md`、`.claude/settings.json` | Claude Code 專用：匯入 `AGENTS.md` 的入口，以及擋下禁止事項、破壞性動作每次都問的權限設定 |
+| `.github/workflows/pr-check.yml` | 每個 PR 自動檢查語法、`get.ps1` 編碼，以及佈署代理的分支（`deploy/`、舊名 `codex/`）只改了允許的佈署檔 |
 | `uninstall.sh` | 解除安裝 / 清除（soft／full 選單） |
 | `lab.sh` | 日常管理 up／seed／down／destroy／verify／diagnose／repair／update |
 | `docker-compose.wazuh.yml` | Wazuh 版全部元件與網路隔離 |

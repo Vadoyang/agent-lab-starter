@@ -1,5 +1,7 @@
 # 新手操作手冊：把安裝包放上 GitHub，讓 ChatGPT 自動佈署並修正
 
+> 本版已由 [`新手操作手冊_GitHub與ChatGPT佈署_v4.md`](新手操作手冊_GitHub與ChatGPT佈署_v4.md) 取代（佈署代理新增 Claude Code，修正分支改名 `deploy/fix-…`），請改看 v4。
+
 版本 v3（2026-11-13）。本手冊由 Claude 起草，請在第一次實際操作後依實況修正。
 
 v3 變更：實驗主機的安裝包與 WSL 虛擬磁碟改放 D 槽——D2 下載位置改為 `D:\agentlab\agent-lab-starter`；D7 新增參數 `WSL_DIR`（Docker 映像與 Wazuh、資料庫的資料所在的虛擬磁碟放 `D:\agentlab\wsl`）；D8 新增「Ubuntu 已經裝在 C 槽」的處理；E、G 部分同步修改。

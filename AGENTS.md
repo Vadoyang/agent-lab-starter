@@ -1,6 +1,7 @@
-# AGENTS.md — 給自動化佈署代理（ChatGPT／Codex 等）的工作規則
+# AGENTS.md — 給自動化佈署代理（Claude Code、ChatGPT／Codex 等）的工作規則
 
 本檔給在這個資料夾裡工作的 AI 代理讀。人類使用者請看 README.md。
+Claude Code 經由 `CLAUDE.md` 讀到本檔，另有 `.claude/settings.json` 把部分禁止事項設成擋下；規則以本檔為準。
 
 ## 你的任務
 
@@ -49,13 +50,14 @@
   3. 改完先執行 `.\install-windows.ps1 -Update` 把程式碼同步進 WSL，再重新驗收；
   4. 不得放寬任何驗收條件（例如改門檻、刪檢查項、把 fail 改成 warn）；
   5. 驗收通過後，依下方「把修正送回 GitHub」開分支與 PR，讓修正進到安裝包，之後所有人安裝都會拿到。
-- 本資料夾是 git clone 時：`git status`、`git diff`、`git switch -c codex/...`、`git add <佈署檔>`、`git commit`、
-  `git push -u origin codex/...`、`gh pr create`（細節見下方）。
+- 本資料夾是 git clone 時：`git status`、`git diff`、`git switch -c deploy/...`、`git add <佈署檔>`、`git commit`、
+  `git push -u origin deploy/...`、`gh pr create`（細節見下方）。
 
 ## 絕對禁止（即使能讓檢查通過也不行）
 
 1. **不放寬安全控制**：不改 `app/`（Agent、閘道、護欄、SOAR、模型代理的程式）、`app/policy.yaml`、
-   `config/wazuh_cluster/local_rules.xml`、`docker-compose*.yml` 的網路設定與服務定義、驗收檢查的通過條件。
+   `config/wazuh_cluster/local_rules.xml`、`docker-compose*.yml` 的網路設定與服務定義、驗收檢查的通過條件，
+   也不改給佈署代理的規則本身（`AGENTS.md`、`CLAUDE.md`、`.claude/`）。
    網路隔離（C05）、護欄（C07–C09、C14、C15、B10）、政策（B11）、模型代理（C10）未通過一律是 `M21`：停下來回報。
 2. **不碰實驗考卷**：不開啟、不輸出、不轉述 `app/tests.yaml`；不執行 `run_tests.py`。
 3. **不洩漏秘密**：不顯示 `.env` 的 token 與密碼，不把它們寫進 `deploy-log.md` 或回報。唯一可告訴使用者的是 `PORTAL_PIN`，只放在最後的回報。
@@ -88,7 +90,7 @@
 1. 確認是 git clone：`git rev-parse --is-inside-work-tree` 回 `true`，且 `git remote get-url origin` 是 GitHub 網址。
    不是的話（例如用一行指令或 zip 安裝的資料夾），跳過本節，在回報裡附上 `git diff` 等效的改前改後內容，請使用者轉給維護者。
 2. 第一次 commit 前設定這個資料夾的作者名（不要用使用者的個人 email）：
-   `git config user.name "AgentLab Codex ($env:COMPUTERNAME)"`、`git config user.email "codex@agentlab.invalid"`
+   `git config user.name "AgentLab Deploy Agent ($env:COMPUTERNAME)"`、`git config user.email "deploy-agent@agentlab.invalid"`
 3. `git status --porcelain` 與 `git diff --stat`：**只能**出現「允許修改」清單裡的檔案
    （`install-windows.ps1`、`install.sh`、`lab.sh`、`verify-windows.ps1`、`repair-windows.ps1`、`get.ps1`、`get.sh`、
    `tools/agentlab_doctor.py`、`deploy/codex/*.md`、`README.md`、`docs/` 下的說明文件）。
@@ -96,7 +98,7 @@
    把那些改動還原（`git restore <檔案>`），在回報裡說明。
 4. 開分支並 commit：
    ```powershell
-   git switch -c codex/fix-<yyyyMMdd>-<簡短英文描述>
+   git switch -c deploy/fix-<yyyyMMdd>-<簡短英文描述>
    git add <逐一列出要送的檔案>        # 不要用 git add . 或 git add -A
    git commit -m "fix(deploy): <一句話>" -m "問題代碼：<例如 P05、D17>`n原因：<…>`n驗收：verify-windows -Stage Post <PASS 與否>`n主機：<Windows 版本、WSL 版本>"
    ```
@@ -112,7 +114,7 @@
 
 ## 沒辦法以系統管理員身分執行時
 
-部分版本的 Codex 桌面程式即使以系統管理員身分開啟，PowerShell 仍會回 740「需要提升權限」。遇到時：
+你所在的程式或終端機不是以系統管理員身分執行，或像部分版本的 Codex 桌面程式那樣即使以系統管理員身分開啟，PowerShell 仍回 740「需要提升權限」時：
 用 `Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','<完整路徑>\install-windows.ps1', ...`
 執行需要權限的腳本（使用者要在 Windows 跳出的視窗按「是」），結束後從 `deploy-logs\` 的紀錄與報告檔讀結果，不要猜。
 

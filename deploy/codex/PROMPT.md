@@ -1,12 +1,17 @@
-# 貼給 ChatGPT（Codex）的指令
+# 貼給 AI 佈署代理（Claude Code 或 ChatGPT／Codex）的指令
 
-完整的新手步驟（準備 GB10、裝 Git、下載、開 Codex、按核准）見 `docs/新手操作手冊_GitHub與ChatGPT佈署_v3.md`。這裡只放要貼的文字。
+完整的新手步驟（準備 GB10、裝 Git、下載、開啟佈署代理、按核准）見 `docs/新手操作手冊_GitHub與ChatGPT佈署_v4.md`。這裡只放要貼的文字。
+下面的指令兩種佈署代理通用；文中的「你」指佈署代理。
 
 開始前，模型主機（GB10）要先照手冊 B 部分準備好：對外監聽、關閉雲端、已下載模型、防火牆只放行實驗主機。`MODEL` 要和 GB10 上 `ollama list` 顯示的名稱一字不差。
 
 使用前：
-1. 用 `git clone` 把套件下載到 Windows 主機，例如 `D:\agentlab\agent-lab-starter`（放 C 槽也可以；不要用 zip，否則 Codex 的修正送不回 GitHub）。
-2. 以系統管理員身分開啟 ChatGPT（Codex）桌面程式，「Add new project」選這個資料夾，輸入框下方選「Ask for approval」。
+1. 用 `git clone` 把套件下載到 Windows 主機，例如 `D:\agentlab\agent-lab-starter`（放 C 槽也可以；不要用 zip，否則佈署代理的修正送不回 GitHub）。
+   已經下載過的話，在那個資料夾執行 `git pull` 取得最新版。
+2. 開啟佈署代理（擇一）：
+   - **Claude Code**：用系統管理員身分開 PowerShell，`cd` 到這個資料夾，執行 `claude`。第一次會問是否信任這個資料夾，選信任。
+   - **ChatGPT（Codex）**：以系統管理員身分開啟 Codex（開始功能表找不到 Codex 時，開 ChatGPT 桌面程式，從左上角切到 Codex），
+     把專案設成這個資料夾，權限選「Ask for approval」（中文介面為「要求核准」）。
 3. 把方框裡的 `<…>` 換成實際值，整段貼上。
 
 ## 一、第一次佈署
@@ -35,14 +40,16 @@
 - 只有這些情況停下來問我：需要重新開機、需要我手動操作、要刪除資料或環境、代碼是 M 開頭、安全控制項目（M21）未通過。
 - 可以修正佈署腳本的錯誤，但不可以放寬任何安全控制或驗收條件；每個修改都寫進 deploy-logs\deploy-log.md（改了什麼、為什麼），
   改完先執行 install-windows.ps1 -Update 再驗收。
-- 驗收通過後，若有修改佈署檔，照 RUNBOOK 第 5 階段開 codex/fix-… 分支並建立 PR；不可以 push 到 main，不可以自己合併。
+- 驗收通過後，若有修改佈署檔，照 RUNBOOK 第 5 階段開 deploy/fix-… 分支並建立 PR；不可以 push 到 main，不可以自己合併。
 - 不要顯示 .env 裡的 token 與密碼；最後只回報操作 PIN。
 - 最後依 RUNBOOK 第 4 階段的格式回報，包含「自動排除過的問題」、「我修改過的佈署腳本」與 PR 網址。
 ```
 
 ## 二、重新開機之後
 
-安裝 WSL 後要求重新開機（結束代碼 3010）時，重開機、登入後以系統管理員身分重開 Codex，打開同一個專案，貼這段：
+安裝 WSL 後要求重新開機（結束代碼 3010）時，重開機、登入後：
+- **Claude Code**：用系統管理員身分開 PowerShell，`cd` 到同一個資料夾，執行 `claude --continue`（接續上次的對話），再貼這段。
+- **ChatGPT（Codex）**：以系統管理員身分重開 Codex，打開同一個專案，再貼這段。
 
 ```text
 我已經重新開機。請重新讀 AGENTS.md、deploy/codex/RUNBOOK.md、deploy/codex/TROUBLESHOOTING.md，
@@ -68,7 +75,7 @@ GitHub 上的安裝包有新版（我剛合併了 PR／維護者更新了）。�
 不要重新安裝、不要重新產生 .env。
 ```
 
-## 五、別人用一行指令安裝失敗，請 Codex 修安裝包
+## 五、別人用一行指令安裝失敗，請佈署代理修安裝包
 
 別人回報失敗時，請他把 `C:\agentlab\agent-lab-starter\deploy-logs\` 整個資料夾壓縮傳給你，解壓到 `REPO_DIR\deploy-logs\incoming-<日期>\`，再貼：
 

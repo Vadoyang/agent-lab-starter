@@ -27,3 +27,7 @@ app/zz-test-ca.crt
 
 # get.ps1／get.sh 記錄下載版本
 .source.json
+
+# Claude Code 在各台主機的本機設定（按「不再詢問」會寫入）；共用的規則在 .claude/settings.json
+.claude/settings.local.json
+CLAUDE.local.md
