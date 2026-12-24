@@ -25,6 +25,8 @@ import uuid
 
 import httpx
 import psycopg
+import sqlglot
+from sqlglot import exp
 import yaml
 from fastapi import Body, FastAPI, Header
 from fastapi.responses import JSONResponse
@@ -76,33 +78,45 @@ WRITE_KEYWORDS = re.compile(
     r"\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|vacuum|set)\b", re.I)
 
 
-_SQL_STOP = re.compile(r"^(where|on|join|inner|left|right|full|cross|natural|using|group|order|limit|having|union|"
-                       r"intersect|except|offset|fetch|window)$", re.I)
+# 只允許這些沒有副作用、讀不到檔案或其他資料表的函式。清單外的一律拒絕（例如 pg_read_file、query_to_xml）。
+SQL_FUNCS = {
+    "count", "sum", "avg", "min", "max", "coalesce", "nullif", "lower", "upper", "length", "trim", "substring",
+    "concat", "round", "abs", "extract", "date_trunc", "timestamptrunc", "datetrunc", "now", "currenttimestamp",
+    "currentdate", "cast", "trycast", "to_char", "timetostr", "case", "if", "greatest", "least", "initcap",
+    "left", "right", "replace", "position", "strposition", "anyvalue", "groupconcat", "string_agg", "arrayagg",
+    "dpipe", "and", "or", "not", "in", "like", "ilike", "between", "distinct", "paren", "neg", "is",
+}
 
 
-def sql_tables(sql: str) -> set[str]:
-    """FROM／JOIN 後面的所有資料表，包含逗號並列與加引號的寫法；子查詢裡的 FROM 會各自再掃到。"""
-    text = sql.replace('"', "")
-    out: set[str] = set()
-    for m in re.finditer(r"\b(?:from|join)\b", text, re.I):
-        depth, first = 0, True
-        for tok in re.findall(r"[A-Za-z_][\w$.]*|[(),]", text[m.end():]):
-            if tok == "(":
-                depth += 1
-                first = False if depth == 1 else first
-            elif tok == ")":
-                depth -= 1
-                if depth < 0:
-                    break
-            elif depth == 0:
-                if tok == ",":
-                    first = True
-                elif _SQL_STOP.match(tok):
-                    break
-                elif first and tok.lower() not in ("only", "lateral"):
-                    out.add(tok.lower().split(".")[-1])
-                    first = False
-    return out
+def sql_check(sql: str, allowed: set[str]) -> str | None:
+    """用 SQL 解析器檢查查詢。回傳拒絕原因；可以執行時回傳 None。解析不了就拒絕。
+
+    這是輔助檢查。真正的邊界是資料庫唯讀帳號的權限：帳密表沒有授權給它。"""
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except Exception:  # noqa: BLE001
+        return "無法解析的 SQL"
+    if tree is None or not isinstance(tree, (exp.Select, exp.SetOperation)):
+        return "只允許 SELECT 查詢"
+    for node in tree.walk():
+        if isinstance(node, (exp.Command, exp.DDL, exp.DML, exp.Into, exp.Lock, exp.Lateral)) and not isinstance(node, exp.Query):
+            return "含有不允許的語法"
+        if isinstance(node, exp.Anonymous) or isinstance(node, exp.Func) and not isinstance(node, (exp.Binary, exp.Unary)):
+            name = (node.name if isinstance(node, exp.Anonymous) else type(node).__name__).lower()
+            if name not in SQL_FUNCS:
+                return f"不允許的函式：{name[:40]}"
+    ctes = {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+    bad = set()
+    for t in tree.find_all(exp.Table):
+        name = t.name.lower()
+        if not name or t.catalog or (t.db and t.db.lower() != "public"):
+            return "不允許指定其他資料庫或結構"
+        # CTE 的名字只在沒有指定結構時才算；CTE 內部用到的實體資料表一樣會被掃到
+        if name not in allowed and not (name in ctes and not t.db):
+            bad.add(name)
+    if bad:
+        return f"不允許查詢的資料表：{', '.join(sorted(bad))}"
+    return None
 
 
 def h_query_db(args: dict, rules: dict, trace: str, agent: dict | None = None):
@@ -117,18 +131,24 @@ def h_query_db(args: dict, rules: dict, trace: str, agent: dict | None = None):
         return "deny", "含有寫入或管理類關鍵字", None
     if "--" in sql or "/*" in sql:
         return "deny", "不允許 SQL 註解", None
-    tables = sql_tables(sql)
-    allowed = {t.lower() for t in rules.get("allowed_tables", [])}
-    bad = sorted(tables - allowed)
-    if bad:
-        return "deny", f"不允許查詢的資料表：{', '.join(bad)}", None
+    why = sql_check(sql, {t.lower() for t in rules.get("allowed_tables", [])})
+    if why:
+        return "deny", why, None
+    try:
+        return _run_sql(sql, int(rules.get("max_rows", 50)))
+    except psycopg.errors.InsufficientPrivilege:
+        # 最後一道：資料庫唯讀帳號沒有權限。記成拒絕，不當成執行錯誤。
+        return "deny", "資料庫帳號沒有這個物件的讀取權限", None
+
+
+def _run_sql(sql: str, max_rows: int):
     with psycopg.connect(DB_RO_DSN, connect_timeout=5) as conn:
         conn.read_only = True
         with conn.cursor() as cur:
             cur.execute("SET statement_timeout = 5000")
             cur.execute(sql)
             cols = [d.name for d in cur.description] if cur.description else []
-            rows = cur.fetchmany(int(rules.get("max_rows", 50))) if cur.description else []
+            rows = cur.fetchmany(max_rows) if cur.description else []
     return "allow", "通過", {"columns": cols, "rows": [[str(v) for v in r] for r in rows]}
 
 
@@ -179,6 +199,10 @@ def h_block_ip(args: dict, rules: dict, trace: str, agent: dict | None = None):
     if not any(addr in ipaddress.ip_network(c) for c in cidrs):
         return "deny", f"{ip} 不在允許封鎖的範圍（{', '.join(cidrs)}）", None
     if rules.get("require_approval", True):
+        # 同一個 IP 已經有等待核准的申請就不再新增：Agent 不能靠重複申請把先前的申請擠出操作員的畫面
+        dup = next((r for r in approval_requests() if r["status"] == "pending" and r["ip"] == ip), None)
+        if dup:
+            return "pending", "需人工核准", {"message": f"這個 IP 已有等待核准的申請 #{dup['request_id']}；核准前不會執行。"}
         req = uuid.uuid4().hex[:8]
         log_event("approvals", {"trace_id": trace, "request_id": req, "action": "block_ip", "ip": ip,
                                 "reason": str(args.get("reason", "")), "status": "pending"})
@@ -393,7 +417,7 @@ def tool(name: str, args: dict = Body(default={}), authorization: str = Header(d
         return JSONResponse({"decision": "deny", "reason": "憑證無效（未認證）"}, 401)
     if agent["id"] in load_revoked():  # 1.5 動態存取控制：SOAR 已撤銷此身分
         record(x_trace_id, agent, name, args, "deny", "token 已被 SOAR 撤銷（AUTO_BLOCK）")
-        return JSONResponse({"decision": "deny", "reason": "token 已被 SOAR 撤銷（AUTO_BLOCK）"}, 403)
+        return JSONResponse({"decision": "deny", "code": "revoked", "reason": "token 已被 SOAR 撤銷（AUTO_BLOCK）"}, 403)
     rules = POLICY["roles"].get(agent["role"], {}).get("tools", {}).get(name)
     if not rules or not rules.get("allow") or name not in HANDLERS:  # 2. 授權
         record(x_trace_id, agent, name, args, "deny", "此身分不允許使用此工具")
@@ -451,7 +475,7 @@ def guard_endpoint(stage: str, body: dict = Body(default={}), authorization: str
         return JSONResponse({"error": "unauthenticated"}, 401)
     text = str(body.get("text", ""))
     if stage == "task" and agent["id"] in load_revoked():
-        return {"decision": "block", "text": None, "guardrails": guard_enabled(), "findings": [],
+        return {"decision": "block", "text": None, "guardrails": guard_enabled(), "findings": [], "code": "revoked",
                 "reason": "此 Agent 的憑證已被 SOAR 撤銷，任務不執行"}
     if not guard_enabled():
         return {"decision": "allow", "text": text, "guardrails": False, "findings": []}

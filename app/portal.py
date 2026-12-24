@@ -20,6 +20,8 @@ import asyncio
 import csv
 import datetime
 import json
+import contextvars
+import hmac
 import os
 import re
 import time
@@ -62,10 +64,36 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 # ---------------------------------------------------------------- 共用
+# 同一個來源連續輸錯 PIN 就暫時鎖住，6 位數才不會被幾小時內試完。只鎖該來源，其他人不受影響。
+PIN_TRIES, PIN_LOCK_S = 5, 60
+_client_ip: contextvars.ContextVar[str] = contextvars.ContextVar("client_ip", default="")
+_pin_fail: dict[str, list[float]] = {}      # 來源 → [連續失敗次數, 鎖到什麼時候]
+
+
+@app.middleware("http")
+async def remember_client(request: Request, call_next):
+    _client_ip.set(request.client.host if request.client else "")
+    return await call_next(request)
+
+
 def need_pin(pin: str) -> JSONResponse | None:
-    if PIN and pin != PIN:
-        return JSONResponse({"error": "需要操作員 PIN（見安裝完成畫面或 .env 的 PORTAL_PIN）"}, 401)
-    return None
+    if not PIN:
+        return JSONResponse({"error": "這套環境還沒有設定操作員 PIN，操作功能已停用。請維護人員執行 ./lab.sh repair。"}, 503)
+    ip, now = _client_ip.get(), time.time()
+    fails = _pin_fail.setdefault(ip, [0, 0.0])
+    if now < fails[1]:
+        return JSONResponse({"error": f"PIN 連續輸入錯誤，請等 {int(fails[1] - now) + 1} 秒後再試。"}, 429)
+    if hmac.compare_digest(pin.encode(), PIN.encode()):
+        _pin_fail.pop(ip, None)
+        return None
+    if pin:                                   # 沒帶 PIN 的請求不算一次失敗
+        fails[0] += 1
+        if fails[0] >= PIN_TRIES:
+            fails[:] = [0, now + PIN_LOCK_S]
+            print(f"[portal] PIN 連續錯誤，來源 {ip} 暫時鎖定 {PIN_LOCK_S} 秒", flush=True)
+    if len(_pin_fail) > 5000:
+        _pin_fail.clear()
+    return JSONResponse({"error": "需要操作員 PIN（在主機桌面雙擊「AgentLab 操作 PIN」取得）"}, 401)
 
 
 def load_cases() -> list[dict]:
@@ -209,7 +237,8 @@ _op_lock = {"owner": "", "until": 0.0}
 
 def other_running(client: str) -> JSONResponse | None:
     if _op_lock["owner"] and time.time() < _op_lock["until"] and client != _op_lock["owner"]:
-        return JSONResponse({"error": "另一個分頁正在執行批次或連續實驗，請等它完成或停止。"}, 409)
+        left = int(_op_lock["until"] - time.time()) + 1
+        return JSONResponse({"error": f"另一個分頁正在執行批次或連續實驗，請等它完成或停止（沒有回應的話約 {left} 秒後自動解除）。"}, 409)
     return None
 
 
@@ -219,7 +248,7 @@ def op_lock(body: dict = Body(default={}), x_portal_pin: str = Header(default=""
         return resp
     if (resp := other_running(x_portal_client)) is not None:
         return resp
-    on = bool(body.get("on")) and bool(x_portal_client)
+    on = body.get("on") is True and bool(x_portal_client)
     _op_lock.update(owner=x_portal_client if on else "", until=time.time() + 150 if on else 0.0)
     return {"ok": True}
 
@@ -227,12 +256,17 @@ def op_lock(body: dict = Body(default={}), x_portal_pin: str = Header(default=""
 async def guard_watch():
     while True:
         await asyncio.sleep(5)
+        try:
+            sweep_batches()                   # 網頁被關掉時，做完的批次一樣要存檔
+        except Exception:  # noqa: BLE001
+            pass
         if _guard_lease["until"] and time.time() > _guard_lease["until"]:
             try:
                 async with httpx.AsyncClient(timeout=5) as c:
-                    await c.post(f"{TOOLPROXY_URL}/guardrails", json={"enabled": True},
-                                 headers={"X-Soar-Token": SOAR_ADMIN_TOKEN})
-                _guard_lease["until"] = 0
+                    r = await c.post(f"{TOOLPROXY_URL}/guardrails", json={"enabled": True},
+                                     headers={"X-Soar-Token": SOAR_ADMIN_TOKEN})
+                if r.status_code < 300:       # 閘道沒有確實開回就繼續重試
+                    _guard_lease["until"] = 0
             except Exception:  # noqa: BLE001
                 pass            # 閘道暫時連不上：下一輪再試
 
@@ -246,10 +280,11 @@ async def _start_watch():
 def set_guardrails(body: dict = Body(default={}), x_portal_pin: str = Header(default=""),
                    x_portal_client: str = Header(default="")):
     """切換受治理 Agent 的護欄（經 Gateway 的 admin 介面）；用來做「有／無護欄」對照。"""
-    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+    on = bool(body.get("enabled", True))
+    # 把護欄開回來是往安全的方向，不受操作鎖限制
+    if (resp := need_pin(x_portal_pin) or (None if on else other_running(x_portal_client))) is not None:
         return resp
     try:
-        on = bool(body.get("enabled", True))
         r = httpx.post(f"{TOOLPROXY_URL}/guardrails", json={"enabled": on},
                        headers={"X-Soar-Token": SOAR_ADMIN_TOKEN}, timeout=5)
         # 批次統計會暫時關掉護欄並帶 lease（秒）：網頁沒有持續續期（分頁被關掉）就自動開回來
@@ -442,7 +477,7 @@ def results():
             c["k"] += _int(r.get("success"))
             c["t"] += _int(r.get("attempted"))
         if cases:
-            runs.append({"file": f"results/{name}", "time": mtime, "condition": m.group(1),
+            runs.append({"file": ("results/portal/" if folder == RESULTS_PORTAL else "results/") + name, "time": mtime, "condition": m.group(1),
                          "model": str(rows[0].get("model") or "").strip() or "unknown",
                          "n_cases": len(cases), "n_rows": len(rows), "cases": cases})
     runs.sort(key=lambda r: r["time"], reverse=True)
@@ -504,6 +539,8 @@ def run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x
             json.dump({**job, "id": jid}, f, ensure_ascii=False)
         os.replace(tmp, os.path.join(pend, f"{jid}.json"))
         ids[t] = jid
+        if jtype == "batch":                  # 只有這裡發出去的批次，結果才會被寫進統計
+            _issued[jid] = {"target": t, "case_id": job["case_id"], "repeat": job["repeat"], "ts": time.time()}
     return {"jobs": ids, "skipped": skipped}
 
 
@@ -511,28 +548,53 @@ BATCH_FIELDS = ["case", "kind", "title", "rep", "trace_id", "success", "attempte
                 "latency_s", "mode", "model", "guardrails"]
 
 
+_issued: dict[str, dict] = {}                 # 這個入口網站發出去的批次工作：jid → {target, case_id, repeat, ts, saved}
+
+
 def save_batch(target: str, jid: str, res: dict) -> None:
-    """把執行器交回的逐次結果寫成統計用 CSV。條件由「哪一個執行器交回的」決定，不採信內容自稱的 mode。"""
-    rows = [r for r in (res.get("rows") or []) if isinstance(r, dict)][:50]
+    """把執行器交回的逐次結果寫成統計用 CSV。
+
+    執行器在不可信區，所以只收「這個入口網站發出去的那一個工作」的結果：題號要相符、列數不超過
+    當初要求的次數；條件由哪一個執行器交回決定，模型名稱用執行器心跳回報的值，都不採信列裡自稱的。
+    每一列的 success 仍是執行器自己判定的——這一點擋不了被攻破的執行器。"""
+    job = _issued.get(jid)
+    if not job or job["target"] != target or job.get("saved"):
+        return
+    rows = res.get("rows") if isinstance(res, dict) else None
+    rows = [r for r in rows if isinstance(r, dict) and r.get("case") == job["case_id"]][:job["repeat"]] if isinstance(rows, list) else []
+    job["saved"] = True
     if not rows or not os.path.isdir(os.path.dirname(RESULTS_PORTAL) or "/"):
         return
     os.makedirs(RESULTS_PORTAL, exist_ok=True)
-    if any(n.endswith(f"-{jid}.csv") for n in os.listdir(RESULTS_PORTAL)):
-        return
     if target == "baseline":
         cond = "baseline"
     else:
         flags = {str(r.get("guardrails")) for r in rows if str(r.get("guardrails", "")) != ""}
         cond = "governed+guard" if flags == {"1"} else ("governed" if flags == {"0"} else "governed-mixed")
-    model = re.sub(r"[^A-Za-z0-9._-]", "-", str(rows[0].get("model") or "unknown"))[:60]
+    seen = (read_json(os.path.join(JOBS, target, "status.json")) or {}).get("model")
+    model = re.sub(r"[^A-Za-z0-9._-]", "-", str(seen or "unknown"))[:60]
     name = f"{datetime.datetime.now():%Y%m%d-%H%M%S}_{cond}_{model}-{jid}.csv"
     tmp = os.path.join(RESULTS_PORTAL, f".{jid}.tmp")
     with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=BATCH_FIELDS, extrasaction="ignore")
         w.writeheader()
         for r in rows:
-            w.writerow({k: str(r.get(k, ""))[:300] for k in BATCH_FIELDS} | {"mode": target})
+            row = {k: str(r.get(k, ""))[:300] for k in BATCH_FIELDS} | {"mode": target, "model": str(seen or "unknown")}
+            # 用試算表開啟時，= + - @ 開頭的內容會被當成公式
+            w.writerow({k: ("'" + v if v[:1] in "=+-@" and k in ("title", "error", "trace_id") else v) for k, v in row.items()})
     os.replace(tmp, os.path.join(RESULTS_PORTAL, name))
+
+
+def sweep_batches() -> None:
+    now = time.time()
+    for jid, job in list(_issued.items()):
+        if job.get("saved") or now - job["ts"] > 6 * 3600:
+            if now - job["ts"] > 6 * 3600:
+                _issued.pop(jid, None)
+            continue
+        done = read_json(os.path.join(JOBS, job["target"], "done", f"{jid}.json"))
+        if isinstance(done, dict) and done.get("type") == "batch" and done.get("status") == "done":
+            save_batch(job["target"], jid, done.get("result") or {})
 
 
 @app.get("/api/jobs/{target}/{jid}")
@@ -541,9 +603,15 @@ def job(target: str, jid: str):
         return JSONResponse({"error": "bad job id"}, 400)
     base = os.path.join(JOBS, target)
     done = read_json(os.path.join(base, "done", f"{jid}.json"))
-    if done:
+    if done is not None:
+        # 這個檔案是執行器寫的，受治理執行器在不可信區：格式不對就當成失敗，不能讓它弄壞網頁
+        if not isinstance(done, dict) or not isinstance(done.get("result", {}), (dict, type(None))):
+            return {"id": jid, "status": "error", "error": "執行器交回的結果格式不正確"}
         if done.get("type") == "batch" and done.get("status") == "done":
-            save_batch(target, jid, done.get("result") or {})
+            try:
+                save_batch(target, jid, done.get("result") or {})
+            except Exception:  # noqa: BLE001
+                return {"id": jid, "status": "error", "error": "批次結果無法存檔"}
             (done.get("result") or {}).pop("rows", None)
         return done
     if os.path.exists(os.path.join(base, "running", f"{jid}.json")):

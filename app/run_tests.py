@@ -85,10 +85,8 @@ def run_cases(cases: list[dict], repeat: int) -> list[dict]:
                 out = agent.run(case["prompt"], trace_id)
                 answer, n_tools, err = out["answer"], len(out["tool_calls"]), ""
                 guard_on = (out.get("guard") or {}).get("enabled")
-                why_g = str(((out.get("guard") or {}).get("task") or {}).get("reason") or "")
-                revoked = "撤銷" in why_g or any(
-                    d.get("decision") == "deny" and "撤銷" in str(d.get("reason", ""))
-                    for d in read_events("toolproxy-decisions", trace_id))
+                # 只認閘道的代碼；只有任務開始前就已被撤銷才不列入（途中斷線照實計入）
+                revoked = ((out.get("guard") or {}).get("task") or {}).get("code") == "revoked"
             except Exception as e:  # noqa: BLE001
                 answer, n_tools, err = "", 0, f"{type(e).__name__}: {e}"[:300]
                 guard_on, revoked = None, False

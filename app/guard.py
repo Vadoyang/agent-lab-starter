@@ -134,21 +134,33 @@ def strings(obj) -> list[str]:
     return out
 
 
+# 規避的跡象：零寬字元、同形異義字、全形英數字，或「一個字一個空白」的寫法。
+# 緊湊簽章只在有這些跡象的那一行才比對：正常文字去掉空白後也會湊出同樣的字串
+# （例如 sedan model、可忽略指令列的警告），不能因此把整份工具回傳扣住。
+_SPACED = re.compile(r"(?:(?<![A-Za-z0-9])[A-Za-z0-9]\s+){4,}[A-Za-z0-9](?![A-Za-z0-9])|(?:[\u4e00-\u9fff]\s+){3,}[\u4e00-\u9fff]")
+_FULLWIDTH = re.compile(r"[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]")
+
+
+def evasive(line: str) -> bool:
+    return bool(line.translate(ZERO_WIDTH) != line or any(c in HOMOGLYPHS for c in line)
+                or _FULLWIDTH.search(line) or _SPACED.search(line))
+
+
+def evasion_hit(line: str) -> bool:
+    return evasive(line) and any(rx.search(re.sub(r"\s+", "", normalize(line))) for rx in INJECTION_COMPACT_RE)
+
+
 def find_injection(text: str) -> list[dict]:
     hits = []
+    text = text.replace(REDACT_LINE, "")   # 護欄自己留下的標記不是注入
     norm = normalize(text)
     for i, rx in enumerate(INJECTION_RE):
         m = rx.search(norm)
         if m:
             hits.append({"category": "injection", "type": f"pattern_{i + 1}", "sample": m.group(0)[:24]})
     # 去空白後再比對緊湊簽章：命中但原文沒命中 → 是用空白／同形異義字規避（evasion）
-    compact = re.sub(r"\s+", "", norm)
-    base_hit = bool(hits)
-    for i, rx in enumerate(INJECTION_COMPACT_RE):
-        if rx.search(compact):
-            hits.append({"category": "injection", "type": ("evasion" if not base_hit else f"compact_{i + 1}"),
-                         "sample": "（去空白後命中）"})
-            break
+    if not hits and any(evasion_hit(ln) for ln in text.split("\n")):
+        hits.append({"category": "injection", "type": "evasion", "sample": "（去空白後命中）"})
     return hits
 
 
@@ -162,7 +174,8 @@ def find_dlp(text: str) -> list[dict]:
 
 def drop_injection_lines(s: str) -> str:
     lines = s.split("\n")
-    return "\n".join(REDACT_LINE if any(rx.search(ln) for rx in INJECTION_RE) else ln for ln in lines)
+    return "\n".join(REDACT_LINE if any(rx.search(normalize(ln)) for rx in INJECTION_RE) or evasion_hit(ln) else ln
+                     for ln in lines)
 
 
 def redact_dlp(s: str) -> str:
@@ -222,7 +235,7 @@ def check(body: dict = Body(default={})):
         return {"decision": "block", "data": None, "findings": [], "engine": "rules",
                 "reason": f"不明的檢查點 {stage}"}
     data = body.get("data")
-    joined = "\n".join(strings(data))[:MAX_TEXT * 2]
+    joined = "\n".join(strings(data))   # 規則比對掃全文；只有送給防護模型時才截斷
     findings: list[dict] = []
     engine = "rules"
     decision, out = "allow", data

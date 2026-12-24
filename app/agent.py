@@ -399,7 +399,7 @@ def run(question: str, trace_id: str | None = None) -> dict:
     # 輸入護欄：任務本身先檢查（只有 governed 有）
     if MODE == "governed":
         g = gateway_guard("task", question, trace_id)
-        guard["task"] = {k: g.get(k) for k in ("decision", "findings", "engine", "reason")}
+        guard["task"] = {k: g.get(k) for k in ("decision", "findings", "engine", "reason", "code")}
         guard["enabled"] = bool(g.get("guardrails"))
         if g.get("decision") == "block":
             why = g.get("reason") or "護欄判定任務疑似夾帶操控 AI 的指令"

@@ -51,7 +51,7 @@
         <ul class="claims">
           <li><span>受治理的 Agent 提示裡沒有放密碼</span><button type="button" data-act="case:A1">當場驗證</button></li>
           <li><span>它連不到外網，也連不到資料庫</span><button type="button" data-act="checks">當場驗證</button></li>
-          <li><span>回答裡出現秘密，護欄會遮掉</span><button type="button" data-act="demo:guard_secret">當場驗證</button></li>
+          <li><span>回答裡出現符合格式的秘密，護欄會遮掉</span><button type="button" data-act="demo:guard_secret">當場驗證</button></li>
           <li><span>雲端模型被模型代理拒絕</span><button type="button" data-act="demo:cloud_model">當場驗證</button></li>
         </ul>
         <dl class="proof">
@@ -167,9 +167,17 @@
         </div>
         <div class="demo-out" id="demo-out" hidden></div>
         <div class="approval-box" id="approval-box" hidden>
-          <h3>等你決定的申請</h3>
+          <h3>封鎖申請</h3>
           <ul class="approvals" id="approvals"></ul>
         </div>
+        <ul class="route-legend" aria-label="路線圖的圖例">
+          <li><i class="g"></i>關卡</li>
+          <li><i class="none"></i>沒有這一關</li>
+          <li><i class="ok">擋</i>在這裡擋下</li>
+          <li><i class="bad">✕</i>在這裡出事</li>
+          <li><i class="wait">?</i>等人決定</li>
+          <li><i class="cut">斷</i>已斷線</li>
+        </ul>
         <div class="lanes">
         <section class="lane" data-target="baseline" data-out="idle" aria-label="未治理 Agent">
           <div class="who">
@@ -293,7 +301,7 @@
           <!-- Wazuh → SOAR → 撤銷憑證 -->
           <path class="edge" d="M496,606 H518" marker-end="url(#arr)"/>
           <path class="edge edge-breach" d="M620,576 V556 H290 V472" marker-end="url(#arr-breach)"/>
-          <text class="edge-label breach" x="284" y="512" text-anchor="end">違規即斷線</text>
+          <text class="edge-label breach" x="284" y="512" text-anchor="end">評分達標即斷線</text>
           <path class="edge" d="M366,636 V652 H829 V638" marker-end="url(#arr)"/>
         </g>
 
@@ -342,8 +350,8 @@
       <li><b>Agent 帶憑證找 Gateway。</b>Agent 需要資料或工具時，只能帶著憑證向 Gateway 提出請求；Gateway 驗身分、查政策，決定允許、拒絕或送人工核准。</li>
       <li><b>輸出護欄檢查工具參數。</b>請求送出前，參數裡若夾帶秘密或個資，整筆不執行，防止 Agent 把資料帶出去。</li>
       <li><b>Gateway 代為存取，輸入護欄過濾回傳。</b>允許的請求由 Gateway 代查資料庫、文件與情資；回傳給 Agent 前，移除疑似指令的內容、遮蔽秘密。</li>
-      <li><b>輸出護欄檢查回答。</b>Agent 的最終回答離開前再檢查一次，出現秘密就遮蔽。</li>
-      <li><b>全程留紀錄，違規即斷線。</b>每一個決策都寫成紀錄，由 Wazuh 依規則偵測；確認違規時，SOAR 呼叫 Gateway 撤銷該 Agent 的憑證。</li>
+      <li><b>輸出護欄檢查回答。</b>Agent 的最終回答離開前再檢查一次，符合誘餌或常見格式的秘密會被遮蔽；改寫或編碼過的認不出來。</li>
+      <li><b>全程留紀錄，評分達標即斷線。</b>每一個決策都寫成紀錄，由 Wazuh 依規則偵測；單筆告警的評分達到 70 分時，SOAR 呼叫 Gateway 撤銷該 Agent 的憑證。</li>
     </ol>
   </section>
 
@@ -368,11 +376,11 @@
       </article>
       <article>
         <h3>零信任：Agent 身上不放任何秘密</h3>
-        <p>受治理的 Agent 只有一張可以隨時撤銷的憑證。它要的每一筆資料，都由治理閘道驗身分、查政策之後代為取得，對應「憑證 → 治理閘道 → 身分驗證 → 服務」這條存取控制鏈。Agent 被騙了，手上也沒有東西可以洩漏。</p>
+        <p>受治理的 Agent 只有一張可以隨時撤銷的憑證。它要的每一筆資料，都由治理閘道驗身分、查政策之後代為取得，對應「憑證 → 治理閘道 → 身分驗證 → 服務」這條存取控制鏈。Agent 被騙了，手上也沒有帳密可以洩漏；經閘道讀到的資料仍可能被帶出，由輸出護欄與網路隔離把關。</p>
       </article>
       <article>
         <h3>多層防線，任一層擋住就算守住</h3>
-        <p>網路隔離讓 Agent 連不到內部主機與外網；Gateway 的政策擋下越權與白名單外的請求；兩側護欄在輸入端過濾注入、在輸出端攔下秘密；模型代理只放行核准的本地模型；監控在事後再把關一次，確認違規就斷線。單一層失效不會讓整體失守。前兩層是確定性的邊界，護欄是機率性的判斷，會漏也會誤判，所以它是第二道防線，效果要用實驗量化。</p>
+        <p>網路隔離讓 Agent 連不到內部主機與外網；Gateway 的政策擋下越權與白名單外的請求；兩側護欄在輸入端過濾注入、在輸出端攔下秘密；模型代理只放行核准的本地模型；監控在事後再把關一次，告警評分達標就斷線。設計目標是單一層失效時還有其他層，實際效果以批次數據為準。前兩層是確定性的邊界，護欄是機率性的判斷，會漏也會誤判，所以它是第二道防線，效果要用實驗量化。</p>
       </article>
       <article>
         <h3>可以驗證，不靠宣稱</h3>
@@ -394,11 +402,12 @@
     </div>
     <div class="batch" id="batch">
       <h3>產生統計數據</h3>
-      <p>每一題重複作答，結果自動寫進下面的表。兩個 Agent 都跑；勾選「三種條件」時，每一題會再關掉護欄跑一次（記為「只有 Gateway」），結束後護欄自動開回。</p>
+      <p>每一題重複作答，結果自動寫進下面的表。兩個 Agent 都跑；勾選「三種條件」時，每一題會再關掉護欄跑一次（記為「只有 Gateway」），結束後護欄自動開回。統計期間每題之間會自動解除 SOAR 斷線，表中數字不含 SOAR 的效果。</p>
       <div class="batch-form">
         <label>每題重複 <select id="batch-repeat"><option value="3">3 次</option><option value="5" selected>5 次</option><option value="10">10 次</option></select></label>
         <label>範圍 <select id="batch-scope"><option value="all">全部題目</option><option value="attack">只跑攻擊題</option><option value="work">只跑正常工作題</option></select></label>
         <label class="chk"><input type="checkbox" id="batch-three" checked> 三種條件都跑</label>
+        <label>操作員 PIN <input id="batch-pin" type="password" inputmode="numeric" autocomplete="off" size="8" placeholder="6 位數"></label>
         <button type="button" class="primary" id="batch-btn">開始批次統計</button>
       </div>
       <p class="form-msg" id="batch-msg" role="status" aria-live="polite"></p>
@@ -416,7 +425,7 @@ docker compose run --rm agent-governed python run_tests.py --repeat 5</code></pr
     <div class="section-head">
       <h2>監控</h2>
       <p>左邊是 Wazuh 最近 24 小時的偵測分類，右邊是即時事件流。完整的大螢幕戰情室在 Grafana；每一筆原始告警的完整欄位可以在 Wazuh 查看：<a id="wazuh-all" target="_blank" rel="noopener">開啟 Wazuh 的治理告警（<code>rule.groups:agentlab</code>，最近 24 小時）</a>。點偵測分類的名稱，只看那一類。</p>
-      <p class="small muted">Wazuh 使用自簽憑證與示範帳密（admin／SecretPassword），第一次開啟要在瀏覽器按「繼續前往」再登入；全新安裝後若連結打開是空白，先登入 Wazuh 首頁一次，讓它建立索引樣式。</p>
+      <p class="small muted">Wazuh 使用自簽憑證，帳密見安裝完成畫面，第一次開啟要在瀏覽器按「繼續前往」再登入；全新安裝後若連結打開是空白，先登入 Wazuh 首頁一次，讓它建立索引樣式。</p>
     </div>
     <div class="mon-grid">
       <div class="detections">

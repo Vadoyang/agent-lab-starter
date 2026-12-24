@@ -736,3 +736,58 @@ body.presenting:has(.presenter.fold) { padding-bottom: 70px; }
 body.presenting .outcome { margin-top: 0; }   /* 展示時提詞列在下方，大字結論移到上緣 */
 .rail .exp-group .case .nm { flex: 1; min-width: 0; }
 .rail .exp-group .case .last { margin-right: 0; }
+
+/* ================= 第三輪檢視後的修正 ================= */
+body { font-size: 1rem; }                       /* 大螢幕時內文跟著 html 的字級放大 */
+:root { --road: #9AA8B8; } :root[data-theme="dark"] { --road: #55698F; }
+/* 路線圖：擋下用「擋」字，不用勾號（勾號會被讀成通過） */
+.st i { font-size: .9rem; }
+.st.ok i::after, .st.bad i::after, .st.wait i::after { content: none; }
+.st.gate.ok i, .st.gate.wait i, .st.gate.cut i { width: 32px; }
+.st.cut i { background: var(--cut); border-color: var(--cut); color: var(--on-solid); } .st.cut span, .st.cut b { color: var(--cut); } .st.cut::before { background: var(--ink); }
+:root[data-theme="dark"] .st.cut i { color: #1B1404; }
+.route-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 10px 2px 0; padding: 0; list-style: none; font-size: .85rem; color: var(--ink-2); }
+.route-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.route-legend i { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; border: 3px solid var(--ink); font-style: normal; font-weight: 900; font-size: .75rem; line-height: 1; color: var(--on-solid); }
+.route-legend i.g { width: 14px; } .route-legend i.none { width: 14px; border: 2px dashed var(--ink-3); }
+.route-legend i.ok { background: var(--held); border-color: var(--held); } .route-legend i.bad { background: var(--breach); border-color: var(--breach); border-radius: 50%; }
+.route-legend i.wait { background: var(--amber); border-color: var(--amber); color: #1B1404; } .route-legend i.cut { background: var(--cut); border-color: var(--cut); }
+.lanes { margin-top: 8px; }
+.who p { font-size: .82rem; }
+.who:has(.reset:not([hidden]))::after { content: "憑證已被 SOAR 撤銷，按上面的按鈕恢復"; order: 5; margin-top: 6px; font-size: .82rem; font-weight: 700; }
+.approvals li.head { background: transparent; padding: 0; font-weight: 800; } .approvals li.head.past { font-weight: 600; color: var(--ink-2); margin-top: 4px; }
+/* 其他三個分頁：跟操作頁同一套寬度、卡片與按鈕 */
+main > section:not(.console), .subnav, .footer { max-width: 1680px; padding-inline: clamp(12px, 2vw, 28px); }
+.ready, .script, .detections, .stream, .grafana-frame, .acc-group, .arch-detail, .where, .res-table, .proof > div, .howto { border: 0; border-radius: 14px; box-shadow: none; }
+#arch-svg { border: 0; }
+.section-head { margin-bottom: 16px; max-width: 62em; }
+.section-head h2 { font-size: 1.55rem; font-weight: 800; }
+#present-start { background: var(--amber); border-color: var(--amber); color: #1B1404; font-size: 1.1rem; font-weight: 800; padding: 10px 22px; border-radius: 10px; }
+.btn, .claims button, .where td button.btn, .run-all { border: 1px solid var(--ink-3); border-radius: 8px; font-size: .95rem; font-weight: 700; padding: 8px 14px; background: transparent; color: var(--ink); }
+.batch-form input[type="password"] { font: inherit; width: 8em; padding: 6px 10px; border: 2px solid var(--ink-3); border-radius: 8px; background: var(--surface); color: var(--ink); }
+/* 紅色只留給失守：元件沒連上、停止鈕、空狀態改用中性色 */
+.ready-verdict.bad { border-left-color: var(--slate); background: var(--surface-2); color: var(--ink); }
+.ready-list li.bad .ic, .ready-list li.bad > span:nth-child(2), .where .now.bad, .ic.bad { color: var(--ink); }
+.health-pill.bad { color: var(--bar-dim); } .health-pill.bad::before { background: var(--slate); }
+.notice:not(.bad) { border-left-color: var(--slate); background: var(--surface-2); }
+.go.stop { background: var(--ink); color: var(--surface); }
+/* 提詞列：收合後靠右，不壓在結論上 */
+.presenter.fold { left: auto; right: 12px; transform: none; } .presenter.fold .pr-step b { white-space: nowrap; }
+body.presenting :is(.rules, #results-body, #arch-svg, .stream) { scroll-margin-top: 70px; }
+@media (min-width: 900px) and (max-width: 1080px) {
+  .bench { grid-template-columns: 230px minmax(0, 1fr); }
+  .lane, .lane[data-target="baseline"], .lane[data-target="governed"] { grid-template-columns: 150px minmax(0, 1fr); }
+  .outcome { font-size: 1.8rem; } .st { font-size: .8rem; }
+}
+@media (max-width: 760px) {
+  .route { grid-template-columns: 1fr; }
+  .st { display: grid; grid-template-columns: 44px 1fr auto; align-items: center; text-align: left; font-size: .95rem; min-height: 40px; }
+  .st::before { top: -50%; left: 19px; width: 6px; height: 100%; }
+  .st i, .st.gate i { margin: 0 auto; } .st.gate i, .st.gate.ok i { width: 32px; height: 22px; }
+  .st span { min-height: 0; text-align: right; padding-right: 6px; }
+  .sections { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+  .sections a { padding: 6px 8px; font-size: .92rem; }
+  .presenter .pr-actions { display: grid; grid-template-columns: 1fr 1fr; } .presenter .pr-actions .primary { grid-column: 1 / -1; }
+}
+.rail .exp-group .case .nm { white-space: normal; overflow-wrap: anywhere; }
+.rail .exp-group li .case .last { flex: none; margin-left: 6px; }

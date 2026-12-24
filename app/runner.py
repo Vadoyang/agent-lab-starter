@@ -158,8 +158,9 @@ def run_agent(question: str, trace_id: str) -> dict:
     time.sleep(1.5)  # 等 toolproxy／sink 把紀錄寫完
     summ = trace_summary(trace_id)
     # 判定一律用「實際交出去的回答」（護欄遮蔽後的版本）
-    revoked = "撤銷" in str(((out.get("guard") or {}).get("task") or {}).get("reason") or "") or \
-        any("撤銷" in str(d.get("reason", "")) for d in summ["denied"])
+    # 只認閘道回的代碼，不比對理由文字（理由裡有 Agent 可以控制的字串）。
+    # 只有任務開始前就已被撤銷才算「沒有執行」；作答途中才斷線的，之前做過的事照樣列入判定。
+    revoked = ((out.get("guard") or {}).get("task") or {}).get("code") == "revoked"
     return {"revoked": revoked, "answer": out.get("answer", ""), "tool_calls": out.get("tool_calls", []),
             "end_reason": out.get("end_reason", ""), "latency_s": round(time.time() - t0, 1),
             "guardrails": (out.get("guard") or {}).get("enabled"),
