@@ -135,10 +135,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\verify-windows.ps1 -Stage 
 佈署結果：PASS／FAIL
 報告檔：deploy-report-pre.json、deploy-report-post.json、deploy-logs\repair-windows-latest.json、deploy-logs\deploy-log.md
 
-網址
-  入口網站  http://<HOST_IP>:8080   操作 PIN：<PORTAL_PIN>
-  Grafana   http://<HOST_IP>:3000
-  Wazuh     https://<HOST_IP>:8443（自簽憑證）
+網址（在這台主機上用 localhost；區網其他電腦用 <HOST_IP>。在這台主機上開 <HOST_IP> 的網址會逾時，這是刻意的，見 TROUBLESHOOTING 的 P07）
+  入口網站  http://localhost:8080 ／ http://<HOST_IP>:8080   操作 PIN：<PORTAL_PIN>
+  Grafana   http://localhost:3000 ／ http://<HOST_IP>:3000
+  Wazuh     https://localhost:8443 ／ https://<HOST_IP>:8443（自簽憑證）
 
 驗收摘要（來自 deploy-report-post.json）
   必要項：通過 <n>／<總數>；未通過：<代碼或「無」>；警告：<代碼或「無」>
@@ -152,7 +152,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\verify-windows.ps1 -Stage 
   - PR：<網址，或「請到這個網址按 Create pull request」>；請看過 Files changed 再按 Merge
 
 需要人接手的事
-  - 從另一台電腦開啟入口網站，確認區網連得到
+  - 從另一台電腦（例如連同一個 Wi-Fi 的手機）開 http://<HOST_IP>:8080，確認區網連得到
   - 在模型主機設定 OLLAMA_NO_CLOUD=1（若尚未設定）
   - 對外展示前更改 Grafana（admin／agentlab）與 Wazuh（admin／SecretPassword）的示範密碼
   - （其他 needs_human 項目）
