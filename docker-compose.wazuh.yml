@@ -246,7 +246,8 @@ services:
     restart: unless-stopped
 
   # ---------- DFIR-IRIS（案件管理；官方映像 v2.4.29，LGPL-3.0，獨立執行）----------
-  # 只有 SOAR 會建案與結案。Agent 所在的 agent_net、svc_net 都連不到 IRIS。
+  # 只有 SOAR 會建案與結案。agent_net、svc_net 都連不到 IRIS 的 API（iris-app:8000）。
+  # 受治理 Agent 連網頁入口 8444 也連不到；未治理的對照組沒有網路限制，可經主機的 8444 連到登入頁（沒有帳密與金鑰）。
   # 不需要時：把 .env 的 COMPOSE_PROFILES 裡的 iris 拿掉，再執行 ./lab.sh up。
   iris-rabbitmq:
     image: rabbitmq:3-management-alpine
@@ -490,7 +491,7 @@ networks:
   egress_net: {}
   ui_net: {}
   iris_net: {internal: true}       # IRIS 內部（資料庫、佇列、背景工作）
-  iris_api_net: {internal: true}   # 只有 SOAR 與 IRIS 的網頁入口連得到 IRIS
+  iris_api_net: {internal: true}   # 只有 SOAR 與 IRIS 的網頁入口直接連得到 iris-app
 
 volumes:
   soar-state:

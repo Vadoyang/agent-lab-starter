@@ -15,7 +15,7 @@
     WF2  重建 Hyper-V 防火牆規則 AgentLab-8080／3000／8443／8444（需要系統管理員）
     WF3  重建登入後自動啟動的排程工作（需要系統管理員）
     WF4  修正 .wslconfig（保留原記憶體值）並重啟 WSL
-    WF5  mirrored 網路無效時的備援：netsh portproxy 轉送三個埠到 WSL（需要系統管理員）
+    WF5  mirrored 網路無效時的備援：netsh portproxy 轉送四個埠到 WSL（需要系統管理員）
     WF6  把本資料夾的程式碼同步進 WSL 並套用（install-windows.ps1 -Update）
     WF7  開啟 WSL 的 systemd 並重啟 WSL
     WSL  交給 WSL 內的 ./lab.sh repair auto（容器、設定、規則、資料庫密碼、撤銷狀態等）

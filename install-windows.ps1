@@ -9,7 +9,7 @@
     2. 安裝或更新 WSL（第一次安裝需要重新開機，開機後再執行一次本腳本）
     3. 寫入 %USERPROFILE%\.wslconfig：記憶體上限、mirrored 網路、VM 與發行版不自動關閉
     4. 安裝 Ubuntu 24.04（可用 -WslDir 把虛擬磁碟放到別的磁碟，例如 D 槽），開啟 systemd（Docker 服務需要）
-    5. 開 Hyper-V 防火牆的入口網站、Grafana、Wazuh 三個埠，讓區網其他電腦連得到
+    5. 開 Hyper-V 防火牆的入口網站、Grafana、Wazuh、DFIR-IRIS 四個埠，讓區網其他電腦連得到
     6. 把本資料夾複製進 WSL 的 Linux 檔案系統（放在 /mnt/c 下效能差，且權限不對）
     7. 在 WSL 裡執行 install.sh（Docker 選「自動安裝」：裝的是開源 Docker Engine，不是 Docker Desktop）
     8. 建立登入後自動啟動 WSL 的排程工作，讓容器在重開機後回來
@@ -346,7 +346,7 @@ if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
 } else {
   Warn "這台 Windows 沒有 Hyper-V 防火牆指令；本機瀏覽器可以用，但區網其他電腦可能連不到。"
 }
-Info "只開這三個埠給區網。這是實驗環境，請勿讓它直接面對網際網路。"
+Info "只開這四個埠給區網。這是實驗環境，請勿讓它直接面對網際網路。"
 
 # =============================================================================
 Step "第 6 步：把環境複製進 WSL（$LinuxDir）"
