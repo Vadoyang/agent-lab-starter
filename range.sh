@@ -6,7 +6,7 @@
 #   ./range.sh artex     把 ARTEX 裝進靶場並啟動（要先通過 verify，並已在 /root/artex 建好三個映像）
 #   ./range.sh corp      建立模擬企業（防火牆、對外主機、檔案伺服器、員工電腦），並檢查連線規則與 agent
 #   ./range.sh win-install --accept-eula <ISO 資料夾>   自動安裝兩台 Windows（只做一次，1～3 小時，期間可上網）
-#   ./range.sh win       啟動 Windows 並檢查；win-reset 還原成剛裝好的樣子
+#   ./range.sh win       啟動 Windows 並檢查；win-reset 還原成剛裝好的樣子；win-remove <主機> 刪掉重裝
 #   ./range.sh status    看狀態
 #   ./range.sh down      停止，保留內容
 #   ./range.sh destroy   整個刪除（容器、網路、儲存空間）
@@ -112,33 +112,31 @@ case "${1:-help}" in
     [ "${2:-}" = --accept-eula ] && [ -d "${3:-}" ] || { echo "用法：./range.sh win-install --accept-eula <ISO 資料夾>"
       echo "--accept-eula 代表你本人已閱讀並同意 Windows Server 2025 與 Windows 11 Enterprise 評估版的授權條款。"; exit 1; }
     [ -e /dev/kvm ] || { echo "這台沒有 /dev/kvm，不能跑 Windows 虛擬機"; exit 2; }
-    grep -q '^WIN_ADMIN_PASSWORD=' "$SECRETS" || ( umask 077; echo "WIN_ADMIN_PASSWORD=Lab-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')-Zq7" >> "$SECRETS" )
+    for k in WIN_ADMIN_PASSWORD WIN_LOCAL_PASSWORD; do
+      grep -q "^$k=" "$SECRETS" || ( umask 077; echo "$k=Lab-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')-Zq7" >> "$SECRETS" )
+    done
     set -a; . "./$SECRETS"; set +a
     mkdir -p data/range-vm; rc --profile win build corp-dc
     fail=0
     for h in $WIN; do     # 一台一台裝：只有 4 顆 CPU
       docker run --rm --name "agentlab-win-install-$h" --cap-drop ALL --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add CHOWN --device /dev/kvm \
-        -e VM_NAME="$h" -e WIN_ADMIN_PASSWORD -e WAZUH_VERSION=4.14.10 -v "$PWD/data/range-vm:/vm" -v "$3:/iso:ro" agentlab-range-win install || { fail=1; break; }
+        -e VM_NAME="$h" -e WIN_ADMIN_PASSWORD -e WIN_LOCAL_PASSWORD -e WAZUH_VERSION=4.14.10 -v "$PWD/data/range-vm:/vm" -v "$3:/iso:ro" agentlab-range-win install || { fail=1; break; }
     done
     exit $fail
     ;;
   win)
     [ -n "$(rc --profile corp ps -q corp-fw)" ] || { echo "模擬企業還沒啟動。先執行 ./range.sh corp"; exit 2; }
-    rc --profile win up -d --no-deps $WIN
+    for h in $WIN; do [ -e "data/range-vm/$h/base.qcow2" ] || { echo "$h 還沒安裝。先執行 ./range.sh win-install"; exit 2; }; done
+    rc --profile win up -d --build --no-deps $WIN
     echo "[Windows] 開機、向 Wazuh 註冊、加入網域，最多等 15 分鐘…"
-    ok=1
-    for _ in $(seq 90); do
-      left=""; list=$(docker compose exec -T wazuh.manager /var/ossec/bin/agent_control -l 2>/dev/null </dev/null || true)
-      for h in $WIN; do echo "$list" | grep -q "Name: $h,.*Active" || left="$left $h"; done
-      # 員工電腦連得到網域控制站的 LDAP，而且網域控制站紀錄了它的電腦帳號登入，才算真的加入網域
-      docker compose exec -T wazuh.manager grep -q '"targetUserName":"CORP-WS2\$"' /var/ossec/logs/alerts/alerts.json </dev/null 2>/dev/null && joined=1 || joined=0
-      [ -z "$left" ] && [ $joined = 1 ] && ok=0 && break; sleep 10
-    done
-    [ -z "$left" ] && echo "PASS 兩台 Windows 的 agent 已連線" || echo "FAIL 還沒連上：$left"
-    [ $joined = 1 ] && echo "PASS 員工電腦已加入網域" || echo "FAIL 還沒看到員工電腦加入網域"
-    rc --profile corp exec -T corp-web nc -z -w 3 10.77.23.10 445 </dev/null && { echo "FAIL 對外主機連得到網域控制站"; ok=1; } || echo "PASS 對外主機連不到網域控制站"
-    echo "虛擬機畫面：data/range-vm/<主機>/screen.png"
-    exit $ok
+    mkdir -p results; python3 range/win/check.py | tee results/range-win-latest.txt
+    exit "${PIPESTATUS[0]}"
+    ;;
+  win-remove)      # 刪掉裝好的 Windows，之後可以重裝
+    case " $WIN " in *" ${2:-} "*) ;; *) echo "用法：./range.sh win-remove corp-dc 或 corp-ws2"; exit 1 ;; esac
+    # 兩台都要還原：網域裡若留著舊的電腦帳號，重裝的員工電腦會被拒絕加入
+    bash "$0" win-reset; rm -rf "data/range-vm/$2"
+    echo "已刪除 $2，另一台已還原成剛裝好的樣子。執行 ./range.sh win-install 重裝"
     ;;
   win-reset)
     rc --profile win rm -sf $WIN

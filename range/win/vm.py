@@ -14,6 +14,8 @@ import sys
 import time
 from xml.sax.saxutils import escape
 
+os.environ["TZ"] = "CST-8"                         # 虛擬機的硬體時鐘用台北時間；Windows 把它當當地時間讀，用 UTC 會慢 8 小時
+time.tzset()
 NAME = os.environ["VM_NAME"]                       # corp-dc / corp-ws2
 VMS = {
     "corp-dc": {"iso": "*SERVER*", "ip": "10.77.23.10", "fw": "10.77.23.2", "dns": "127.0.0.1", "lang": "en-US", "ram": 3072, "index": 1},
@@ -94,14 +96,17 @@ def install():
     if len(isos) != 1:
         raise SystemExit(f"[{NAME}] 在 ISO 資料夾裡找到 {len(isos)} 個檔名含 {V['iso'].strip('*')} 的 .iso，需要剛好一個")
     os.makedirs(D, exist_ok=True)
-    pw = os.environ["WIN_ADMIN_PASSWORD"]
+    # 兩台的管理員密碼不同，而且網域管理員密碼不放進員工電腦；否則拿下員工電腦就等於拿下整個網域
+    pw = os.environ["WIN_ADMIN_PASSWORD" if NAME == "corp-dc" else "WIN_LOCAL_PASSWORD"]
+    # 員工電腦用一般帳號加入網域（AD 預設允許），加入後這個檔案就刪掉
+    secret = {"admin": pw} if NAME == "corp-dc" else {"join_user": "alice", "join_password": "Alice-2026"}
     cd = "/tmp/cd"
     shutil.rmtree(cd, ignore_errors=True)
     os.makedirs(cd)
     fill = {"NAME": NAME, "LANG": V["lang"], "INDEX": str(V["index"]), "PASSWORD": escape(pw)}
     xml = re.sub(r"@@(\w+)@@", lambda m: fill[m[1]], open("/win/autounattend.xml", encoding="utf-8").read())
     open(f"{cd}/autounattend.xml", "w", encoding="utf-8").write(xml)
-    json.dump({"name": NAME, "ip": V["ip"], "fw": V["fw"], "dns": V["dns"], "domain": "corp.test", "admin": pw}, open(f"{cd}/lab.json", "w"))
+    json.dump({"name": NAME, "ip": V["ip"], "fw": V["fw"], "dns": V["dns"], "domain": "corp.test", **secret}, open(f"{cd}/lab.json", "w"))
     # Windows PowerShell 5.1 要有 BOM 才會把檔案當成 UTF-8
     open(f"{cd}/setup.ps1", "w", encoding="utf-8-sig", newline="\r\n").write(open("/win/setup.ps1", encoding="utf-8").read())
     shutil.copy("/win/ossec-win.conf", cd)

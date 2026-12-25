@@ -24,16 +24,17 @@ if ($Stage -eq 'start') {
   Restart-Computer -Force; exit
 }
 
+if (-not (Test-Path "$Lab\lab.json")) { exit }      # 設定都做完了
 $c = Get-Content "$Lab\lab.json" -Raw | ConvertFrom-Json
 $dc = $c.name -eq 'corp-dc'
 $net = $c.domain.Split('.')[0]
 
 # ---------- 在靶場裡每次開機都會跑：員工電腦加入網域 ----------
 if ($Stage -eq 'join') {
-  if ((Get-CimInstance Win32_ComputerSystem).PartOfDomain) { exit }
-  $cred = New-Object PSCredential "$net\Administrator", (ConvertTo-SecureString $c.admin -AsPlainText -Force)
+  $cred = New-Object PSCredential "$net\$($c.join_user)", (ConvertTo-SecureString $c.join_password -AsPlainText -Force)
   for ($i = 0; $i -lt 120; $i++) {
-    try { Add-Computer -DomainName $c.domain -Credential $cred -Force; Add-Content "$Lab\setup.log" '已加入網域'; Restart-Computer -Force; exit }
+    try { Add-Computer -DomainName $c.domain -Credential $cred -Force; Add-Content "$Lab\setup.log" '已加入網域'
+      Remove-Item "$Lab\lab.json" -Force; Unregister-ScheduledTask -TaskName 'LabJoin' -Confirm:$false; Restart-Computer -Force; exit }
     catch { Add-Content "$Lab\setup.log" "還不能加入網域：$_"; Start-Sleep 15 }
   }
   exit 1
@@ -125,6 +126,9 @@ try {
     powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS PBUTTONACTION 3; powercfg /setactive SCHEME_CURRENT
     reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' /v ShutdownWithoutLogon /t REG_DWORD /d 1 /f | Out-Null
     Remove-Item 'C:\Windows\Panther\unattend.xml', 'C:\Windows\System32\Sysprep\unattend.xml' -Force -ErrorAction SilentlyContinue
+    # 自動登入留下的密碼
+    foreach ($v in 'DefaultPassword', 'AutoAdminLogon', 'AutoLogonCount') { Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' $v -ErrorAction SilentlyContinue }
+    Remove-Item 'C:\Windows\Panther\unattend-original.xml', "$Lab\autounattend.xml" -Force -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName 'LabSetup' -Confirm:$false
     if ($dc) { Remove-Item "$Lab\lab.json" -Force } else { Task 'LabJoin' '-Stage join' }
     Say 'DONE'; Stop-Computer -Force
