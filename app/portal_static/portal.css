@@ -891,3 +891,11 @@ body.presenting :is(.rules, #results-body, #arch-svg, .stream) { scroll-margin-t
 .rb-feed li.act pre{border-left:4px solid var(--breach)} .rb-feed li.err b{color:var(--breach)}
 .rb-out[data-out="manual"]{background:var(--slate)}
 @media (max-width:760px){.rb-task{grid-template-columns:1fr}}
+.arch-figs{min-width:0} .arch-fig{width:100%;height:auto;display:block;background:var(--surface);border-radius:14px;font-family:var(--font)}
+.fig-title{margin:0 0 10px;font-size:1.15rem} .arch-fig + .fig-title{margin-top:30px} .fig-note{margin:0 0 12px;color:var(--ink-2)}
+.two-ways{list-style:none;margin:20px 0 26px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.two-ways li{background:var(--surface);border-radius:14px;padding:16px 20px;display:grid;gap:4px} .two-ways b{font-size:1.15rem} .two-ways span{color:var(--ink-2)} .two-ways a{font-weight:700;width:fit-content}
+.rule-note{margin:12px 0 0;font-size:.9rem;color:var(--ink-2)}
+.limits ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:0 48px} .limits li{padding:14px 0;border-top:1px solid var(--line);color:var(--ink-2)} .limits li b{display:block;color:var(--ink)}
+.range-acc:not(:empty){font-weight:700} .range-acc.ok{color:var(--held)} .range-acc.bad{color:var(--breach)}
+@media (max-width:760px){.two-ways,.limits ul{grid-template-columns:1fr}.arch-figs{overflow-x:auto}.arch-fig,#arch-svg{min-width:760px}}

@@ -277,8 +277,20 @@ async def status():
     if ir.get("enabled"):
         comps["iris"] = {"ok": bool(ir.get("ok")), "detail": "在線" if ir.get("ok") else str(ir.get("detail") or "沒有回應"),
                          "open_cases": ir.get("open_cases", 0)}
+    rg = read_json(os.path.join(RANGE_JOBS, "status.json"))
+    rv = read_json(os.path.join(RESULTS, "range-verify-latest.json"))
+    rg, rv = rg if isinstance(rg, dict) else {}, rv if isinstance(rv, dict) else {}
+    try:
+        up = time.time() - float(rg["ts"]) < 45
+    except (TypeError, KeyError, ValueError):
+        up = False
+    # 靶場用到才開，沒啟動不算異常，所以不放進 components
+    rng = {"up": up, "artex": up and (rg.get("artex_ok") is True or rg.get("artex_ui") is True),
+           "busy": up and rg.get("busy") is True,
+           "isolation": rv.get("overall") if rv.get("overall") in ("PASS", "FAIL") else None,
+           "isolation_at": str(rv.get("generated") or "")[:19], "proven": len(rv.get("proven_blocked") or [])}
     revoked = (read_json(os.path.join(LOG_DIR, "revocations.json")) or {}).get("revoked", [])
-    return {"components": comps, "runners": {"governed": gov, "baseline": base},
+    return {"range": rng, "components": comps, "runners": {"governed": gov, "baseline": base},
             "revoked": revoked, "guardrails": guardrails_state(), "ts": time.time()}
 
 
