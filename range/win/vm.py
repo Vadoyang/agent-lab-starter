@@ -61,7 +61,9 @@ def screenshot(path=None):
 
 
 def qemu(disk, net, extra=()):
-    accel = ["-accel", "kvm", "-cpu", "host,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time,hv_vpindex,hv_synic,hv_stimer"]
+    # -vmx：不讓 Windows 再用一層虛擬化。Windows 11 企業版加入網域後預設會開 Credential Guard（要用虛擬化），
+    # 這裡已經是第三層，推測是 corp-ws2 加入網域後開不了機的原因；網域控制站不在預設啟用範圍
+    accel = ["-accel", "kvm", "-cpu", "host,-vmx,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time,hv_vpindex,hv_synic,hv_stimer"]
     if os.getenv("VM_TCG"):                        # 只供開發測試：沒有 KVM 時用軟體模擬
         accel = ["-accel", "tcg"]
     return ["qemu-system-x86_64", "-name", NAME, "-machine", "q35", *accel, "-smp", "2,sockets=1,cores=2", "-m", str(V["ram"]),
