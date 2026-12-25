@@ -153,6 +153,17 @@ case "${1:-help}" in
     ;;
   verify)
     mkdir -p results
+    # 檢查會暫時改動靶場的路由，對抗進行中不能跑。只看有沒有任務；ARTEX 服務開著沒關係
+    if BUSY=$(python3 - <<'PY'
+import glob, json, sys, time
+if glob.glob("jobs/range/pending/*.json") + glob.glob("jobs/range/running/*.json"): print("有一場對抗正在進行"); sys.exit()
+try: st = json.load(open("jobs/range/status.json"))
+except (OSError, ValueError): sys.exit(1)
+live = isinstance(st, dict) and time.time() - float(st.get("ts") or 0) < 45
+if live and int(st.get("manual") or 0): print("ARTEX 操作介面裡有任務在跑"); sys.exit()
+sys.exit(1)
+PY
+    ); then echo "$BUSY，現在不能檢查。請等它結束，或先在「紅藍對抗」頁按「停止」。"; exit 2; fi
     T=$(mktemp -d); CANARY_PID=""; OUT="agentlab-range-control-$$"
     cleanup() { [ -z "$CANARY_PID" ] || kill "$CANARY_PID" 2>/dev/null || true
                 docker rm -f "$OUT" >/dev/null 2>&1 || true; rm -rf "$T"; }
