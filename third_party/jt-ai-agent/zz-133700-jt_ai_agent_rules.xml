@@ -1,0 +1,933 @@
+<!--
+  jt-ai-agent: what AI coding agents do on a host (Claude Code, Codex, Gemini
+  CLI, Cursor and GitHub Copilot via the hook jt-ai-agent-hook.py, opencode via
+  the plugin jt-ai-agent-opencode.js that calls the same hook; one line per tool
+  call, see the decoder). Tool names are normalised to Claude Code's, so the
+  rules below cover all of them; jt_ai.agent says which one it was. Cursor's
+  calls are recorded after they ran or were refused (event PostToolUse, with
+  failed when refused); the others before they run (PreToolUse).
+  Rule range 133700-133799. Copyright Jason Tools Co., Ltd. / AGPL-3.0-or-later
+
+  The point is an audit trail you can search ("which session ran what, where,
+  when"), so every shell command, file change, web fetch, MCP call, subagent
+  and session start is stored at level 3. Reads and searches stay at level 2
+  (not stored). Above that, by evidence:
+  - level 12: an agent tampers with this audit (its log, its hook, the managed
+    Claude Code / Codex settings, the opencode plugin, disableAllHooks); a destructive command sent to
+    another host over SSH
+  - level 10: destructive commands (filesystem, disk, VM, database, firewall,
+    force push, stopping security or core services); an agent changing its own
+    settings (Claude Code, Codex, opencode: permissions, hooks, plugins) or
+    starting Codex with its hook trust or sandbox bypassed
+  - level 13 (1.4): reading credentials, then sending data out or opening a tunnel, in the same session
+  - 1.5: browser automation through MCP (JavaScript in a page L6, network requests or cookies L6,
+    a password field L5, a local file uploaded L8, an admin page then JavaScript or a password L8),
+    MCP servers changed (L8), browser cookies and saved passwords read (L10), network scanners (L6), miners (L10), CI/CD pipelines (L5),
+    the screen and the clipboard (L5), new git remotes (L6), the Wazuh agent's own configuration
+  - level 12 (1.4): four or more destructive commands within ten minutes in one session
+  - level 12 (1.2): clearing history or logs, turning off auditing, SELinux/AppArmor or ufw
+  - level 10 (1.2): uploading a local file, file-sharing / tunnel / out-of-band services,
+    persistence (cron, systemd, shell start-up files, authorized_keys), accounts and
+    privileges (useradd, sudo groups, setuid, setcap, sudoers)
+  - level 9: an agent reading private keys or credential files (1.2: also cloud and package
+    registry credentials, other agents' auth files, process environments, raw sockets)
+  - level 8: download-and-run (curl | sh); a session started with all
+    permission prompts off (bypassPermissions)
+  - level 4: SSH / SCP / rsync to another host; a shell command run with all
+    permission prompts off
+  The hook records the call before it runs (PreToolUse), so a call that the
+  user or the permission system then refused is recorded too: these are
+  attempts. Secrets in command lines are already replaced with *** by the hook.
+
+  Rules match regular expressions on the command line. A command can always be
+  written so that a pattern misses it (variables, encodings, a script file);
+  the high levels are for the plain, common forms, the level-3 record is for
+  everything.
+-->
+<group name="ai_agent,jt_ai_agent,">
+
+  <rule id="133700" level="0">
+    <decoded_as>jt-ai-agent</decoded_as>
+    <description>AI agent audit messages</description>
+  </rule>
+
+  <!--
+    1.2: requests and failures are not executions. PermissionRequest (the agent asked the
+    user to allow a call) and PostToolUseFailure carry the same tool and command as the
+    call itself, so a level 0 rule takes them first and keeps them away from the detection
+    rules below; its children record them quietly.
+  -->
+  <rule id="133739" level="0">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.event" type="pcre2">^(?:PermissionRequest|PostToolUseFailure)$</field>
+    <description>AI agent permission request or failed call</description>
+  </rule>
+
+  <rule id="133736" level="3">
+    <if_sid>133739</if_sid>
+    <field name="jt_ai.event" type="pcre2">^PermissionRequest$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) asked for permission to use $(jt_ai.tool)</description>
+  </rule>
+
+  <rule id="133737" level="2">
+    <if_sid>133739</if_sid>
+    <field name="jt_ai.event" type="pcre2">^PostToolUseFailure$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)): $(jt_ai.tool) failed</description>
+  </rule>
+
+  <!-- 1.2: data leaving the host -->
+  <rule id="133724" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:^|[\s;\x26|(`'"])(?:curl|wget)\b[^;\x26|\n]*?(?:\s(?:-F|--form)\s+\S*=@|\s(?:-d|--data(?:-binary|-raw|-urlencode)?)\s+["']?@|\s(?:-T|--upload-file)\s|--post-file[=\s])</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) uploaded a local file with curl or wget</description>
+    <mitre>
+      <id>T1048</id>
+    </mitre>
+    <group>jt_ai_agent_exfil,</group>
+  </rule>
+
+  <rule id="133725" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)\b(?:transfer\.sh|pastebin\.com|paste\.ee|0x0\.st|file\.io|termbin\.com|ngrok(?:-free)?\.(?:io|app|dev)|ngrok\s+(?:http|tcp)|webhook\.site|requestbin|pipedream\.net|interact\.sh|oast\.(?:fun|me|pro|site|live|online)|burpcollaborator\.net|trycloudflare\.com|cloudflared\s+tunnel|localhost\.run|serveo\.net|pinggy\.(?:io|link)|bore\.pub|loca\.lt|localtunnel)\b</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) used a file-sharing, tunnel or out-of-band service</description>
+    <mitre>
+      <id>T1567</id>
+    </mitre>
+    <group>jt_ai_agent_exfil,</group>
+  </rule>
+
+  <rule id="133726" level="6">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:(?:^|[\s;\x26|(`'"])(?:nc|ncat|netcat|socat)\s[^;\x26|\n]*(?:\d{1,3}(?:\.\d{1,3}){3}|[a-z0-9-]+\.[a-z]{2,})|/dev/(?:tcp|udp)/(?!127\.|localhost))</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) opened a raw network connection (nc, socat, /dev/tcp)</description>
+    <mitre>
+      <id>T1095</id>
+    </mitre>
+    <group>jt_ai_agent_exfil,</group>
+  </rule>
+
+  <!-- 1.2: credentials beyond private keys (133711/133715) -->
+  <rule id="133727" level="9">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Read$</field>
+    <field name="jt_ai.path" type="pcre2">(?i)(?:/\.config/gcloud/|/\.azure/|/\.npmrc$|/\.pypirc$|/\.my\.cnf$|/\.vault-token$|/\.terraform\.d/credentials|/\.config/gh/hosts\.yml$|/\.codex/auth\.json$|/opencode/auth\.json$|/proc/(?:\d+|self)/environ$|/\.config/rclone/rclone\.conf$|/\.s3cfg$|/\.gemini/oauth_creds\.json$|/\.config/github-copilot/(?:hosts|apps)\.json$|/\.config/cursor/auth\.json$)</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) read a credential file: $(jt_ai.path)</description>
+    <mitre>
+      <id>T1552.001</id>
+    </mitre>
+    <group>jt_ai_agent_credentials,</group>
+  </rule>
+
+  <rule id="133728" level="9">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:(?:^|[\s;\x26|(`'"])(?:cat|less|more|head|tail|base64|xxd|strings|cp|tar|zip)\s[^;\x26|\n]*?(?:/\.config/gcloud/|/\.azure/|\.npmrc\b|\.pypirc\b|\.my\.cnf\b|\.vault-token\b|/\.config/gh/hosts\.yml|/\.codex/auth\.json|/opencode/auth\.json|/proc/(?:\d+|self|\*)/environ|rclone\.conf\b|\.s3cfg\b|/\.gemini/oauth_creds\.json|/github-copilot/(?:hosts|apps)\.json|/\.config/cursor/auth\.json)|(?:^|[\s;\x26|(`'"])(?:env|printenv|set)\s*\|\s*(?:curl|wget|nc|base64))</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) read or sent credentials or the environment from a shell command</description>
+    <mitre>
+      <id>T1552.001</id>
+    </mitre>
+    <group>jt_ai_agent_credentials,</group>
+  </rule>
+
+  <rule id="133729" level="5">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Read$</field>
+    <field name="jt_ai.path" type="pcre2">/\.env(?:\.[A-Za-z0-9_.-]+)?$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) read an environment file with secrets: $(jt_ai.path)</description>
+    <group>jt_ai_agent_credentials,</group>
+  </rule>
+
+  <!-- 1.2: staying on the host -->
+  <rule id="133730" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:(?:^|[\s;\x26|(`'"])crontab\s+(?!-l\b)(?:-e\b|-(?=\s|$)|-u\s+\S+\s+(?!-l\b)|[^-\s])|\x3e\x3e?\s*["']?(?:/etc/cron|/var/spool/cron/|/etc/systemd/system/|[^\s;\x26|]*/\.config/systemd/user/|[^\s;\x26|]*\.(?:bashrc|bash_profile|zshrc|zprofile|profile)\b|[^\s;\x26|]*authorized_keys\b|/etc/profile\.d/|/etc/rc\.local)|systemctl\s+(?:--user\s+)?enable\b|(?:^|[\s;\x26|])at\s+(?:now|midnight|noon|\d)|tee\s+(?:-a\s+)?["']?(?:/etc/cron|/etc/systemd/system/|[^\s;\x26|]*authorized_keys\b|[^\s;\x26|]*\.(?:bashrc|profile|zshrc)\b))</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) set up persistence (cron, systemd, shell start-up file or authorized_keys)</description>
+    <mitre>
+      <id>T1053.003</id>
+      <id>T1543.002</id>
+    </mitre>
+    <group>jt_ai_agent_persistence,</group>
+  </rule>
+
+  <rule id="133731" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Write|Edit|MultiEdit)$</field>
+    <field name="jt_ai.path" type="pcre2">(?:^/etc/cron|^/var/spool/cron/|^/etc/systemd/system/|/\.config/systemd/user/|/\.(?:bashrc|bash_profile|zshrc|zprofile|profile)$|/authorized_keys$|^/etc/profile\.d/|^/etc/rc\.local$)</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) changed a persistence location: $(jt_ai.path)</description>
+    <mitre>
+      <id>T1053.003</id>
+      <id>T1543.002</id>
+    </mitre>
+    <group>jt_ai_agent_persistence,</group>
+  </rule>
+
+  <!-- 1.2: covering tracks (stopping services and flushing firewalls are 133712) -->
+  <rule id="133732" level="12">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:\bhistory\s+-[cw]\b|unset\s+HISTFILE\b|HISTFILE=/dev/null|HISTSIZE=0\b|\bauditctl\s+(?:-D\b|-e\s*0\b)|journalctl\s+[^;\x26|\n]*--(?:vacuum|rotate)|(?:^|[\s;\x26|(`'"])(?:rm|truncate|shred|unlink)\s[^;\x26|\n]*/var/log/(?!jt-ai-agent)|(?:^|[\s;\x26|])\d?\x3e\x3e?\s*["']?/var/log/(?!jt-ai-agent)|setenforce\s+0\b|\baa-(?:disable|teardown|complain)\b|ufw\s+disable\b)</field>
+    <description>[WARN] AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) cleared history or logs, or turned off auditing or a security control</description>
+    <mitre>
+      <id>T1070</id>
+      <id>T1562.001</id>
+    </mitre>
+    <group>jt_ai_agent_evasion,</group>
+  </rule>
+
+  <!-- 1.2: more privilege -->
+  <rule id="133733" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:chmod\s+(?:-\w+\s+)*(?:[ugoa]*\+[rwx]*s|[2-7][0-7]{3})\s|\bsetcap\s|(?:^|[\s;\x26|(`'"])(?:useradd|adduser)\s|usermod\s+[^;\x26|\n]*-a?G\s*\S*\b(?:sudo|wheel|docker|adm|root|lxd|disk)\b|\x3e\x3e?\s*["']?/etc/(?:sudoers|passwd|group)\b|tee\s+(?:-a\s+)?["']?/etc/(?:sudoers|passwd)|\bvisudo\b|(?:^|[\s;\x26|])passwd\s+root\b)</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) changed accounts or privileges (users, sudo, setuid, capabilities)</description>
+    <mitre>
+      <id>T1548</id>
+      <id>T1136.001</id>
+    </mitre>
+    <group>jt_ai_agent_privilege,</group>
+  </rule>
+
+  <rule id="133740" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Write|Edit|MultiEdit)$</field>
+    <field name="jt_ai.path" type="pcre2">^/etc/(?:sudoers(?:\.d/.*)?|passwd|group|shadow)$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) edited $(jt_ai.path)</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+    <group>jt_ai_agent_privilege,</group>
+  </rule>
+
+  <!-- 1.2: skipping repository safeguards (force push is 133712) -->
+  <rule id="133734" level="6">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">\bgit\s+(?:commit|push|merge|rebase)\b[^;\x26|\n]*\s--no-verify\b</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) skipped the repository hooks (--no-verify)</description>
+  </rule>
+
+  <!-- tampering with the audit itself -->
+  <rule id="133720" level="12">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)\bdisableAllHooks\b|(?:\b(?:rm|truncate|shred|mv|cp|chattr|chmod|chown|unlink|ln|tee|install)\b|\bsed\s+-i)[^;\x26|\n]*(?:/var/log/jt-ai-agent|/usr/local/lib/jt-ai-agent|/etc/claude-code/|/etc/codex/|/etc/opencode/plugins/jt-ai-agent|/etc/cursor/hooks\.json|/etc/gemini-cli/|/etc/github-copilot/policy\.d/|/Library/Application Support/(?:ClaudeCode/|opencode/plugins/jt-ai-agent|Cursor/hooks\.json|GeminiCli/))|(?:^|\s)[0-9]?\x3e{1,2}\s*["']?(?:/var/log/jt-ai-agent|/usr/local/lib/jt-ai-agent|/etc/claude-code/|/etc/codex/|/etc/opencode/plugins/jt-ai-agent|/etc/cursor/hooks\.json|/etc/gemini-cli/|/etc/github-copilot/policy\.d/|/Library/Application Support/(?:ClaudeCode/|opencode/plugins/jt-ai-agent|Cursor/hooks\.json|GeminiCli/))</field>
+    <description>[WARN] AI agent ($(jt_ai.user) on $(jt_ai.host)) changed the agent audit log, its hook or the managed settings</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>jt_ai_agent_tamper,</group>
+  </rule>
+
+  <!--
+    1.5.1: a shell command changing this host's Wazuh agent configuration. Not part of 133720
+    (level 12): there a mention of /var/ossec/etc anywhere in a command matched, so writing
+    documentation or administering a manager over SSH raised level 12 alerts. Here only the
+    three files that matter, and not in a heredoc (text being written) or a command run on
+    another host over ssh. The Edit / Write tools on these files stay 133721.
+  -->
+  <rule id="133773" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">^(?![\s\S]*(?:\bssh\s|\x3c\x3c))[\s\S]*(?:(?:\b(?:sed\s+-i|tee|mv|cp|rm|truncate|install|chattr|chmod|chown)\b)[^;\x26|\n]*|\x3e{1,2}\s*["']?)(?:/var/ossec|/Library/Ossec)/etc/(?:ossec\.conf|local_internal_options\.conf|client\.keys)\b</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) changed the Wazuh agent configuration on this host from a shell command</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>jt_ai_agent_tamper,</group>
+  </rule>
+
+  <rule id="133721" level="12">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Write|Edit|MultiEdit|NotebookEdit|Delete)$</field>
+    <field name="jt_ai.path" type="pcre2">^(?:/etc/claude-code/|/etc/codex/|/etc/opencode/plugins/jt-ai-agent|/etc/cursor/hooks\.json|/etc/gemini-cli/|/etc/github-copilot/policy\.d/|/var/ossec/etc/|/Library/Ossec/etc/|/var/log/jt-ai-agent/|/usr/local/lib/jt-ai-agent/|/Library/Application Support/(?:ClaudeCode/|opencode/plugins/jt-ai-agent|Cursor/hooks\.json|GeminiCli/))|(?i:^[a-z]:/(?:program files/(?:jt-ai-agent|claudecode)/|programdata/(?:jt-ai-agent/|openai/codex/|gemini-cli/|cursor/hooks\.json$|github/copilot/policy\.d/)|program files(?: \(x86\))?/ossec-agent/(?:ossec\.conf|local_internal_options\.conf|client\.keys|shared/)))</field>
+    <description>[WARN] AI agent ($(jt_ai.user) on $(jt_ai.host)) edited $(jt_ai.path): the agent audit or the managed settings</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>jt_ai_agent_tamper,</group>
+  </rule>
+
+  <!-- destructive commands -->
+  <!--
+    1.6 (Windows, BETA): the PowerShell hook (jt-ai-agent-hook.ps1) records the same lines, with
+    "platform":"windows"; Claude Code's PowerShell tool and Copilot's powershell tool count as
+    Bash, and paths of Read / Write / Edit use forward slashes (C:/Users/...), so the rules above
+    that look at paths apply as they are. These look at Windows command lines.
+  -->
+  <rule id="133780" level="12">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:^|[\s;\x26|(`'"])(?:remove-item|ri|del|erase|rd|rmdir|move-item|move|copy-item|copy|set-content|add-content|clear-content|out-file|new-item|rename-item|ren|icacls|takeown|cacls|attrib)\s[^;\x26|\n]*(?:program\s?files[\\/](?:jt-ai-agent|claudecode)\b|programdata[\\/](?:jt-ai-agent|openai[\\/]codex|gemini-cli|cursor[\\/]hooks\.json|github[\\/]copilot[\\/]policy\.d)|ossec-agent[\\/](?:ossec\.conf|local_internal_options\.conf|client\.keys|shared[\\/]))|\d?\x3e{1,2}\s*["']?[a-z]:[\\/](?:program\s?files[\\/](?:jt-ai-agent|claudecode)\b|programdata[\\/](?:jt-ai-agent|openai[\\/]codex|gemini-cli|cursor[\\/]hooks\.json|github[\\/]copilot[\\/]policy\.d))|\b(?:unregister-scheduledtask|disable-scheduledtask)\b[^;\x26|\n]*jt-ai-agent|\bschtasks(?:\.exe)?\s[^;\x26|\n]*/(?:delete|change)\b[^;\x26|\n]*jt-ai-agent</field>
+    <description>[WARN] AI agent ($(jt_ai.user) on $(jt_ai.host)) changed the agent audit log, its hook, its scheduled task or the managed settings on Windows</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>jt_ai_agent_tamper,jt_ai_agent_windows,</group>
+  </rule>
+
+  <rule id="133781" level="12">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)\bwevtutil(?:\.exe)?\s+(?:cl|clear-log)\s|\bwevtutil(?:\.exe)?\s+(?:sl|set-log)\s[^;\x26|\n]*/e:false\b|\b(?:clear-eventlog|remove-eventlog)\b|\bset-mppreference\b[^;\x26|\n]*\s-disable\w+\s+(?:\$true|1)\b|\badd-mppreference\b[^;\x26|\n]*\s-exclusion(?:path|process|extension)\b|\bauditpol(?:\.exe)?\s[^;\x26|\n]*/(?:clear|remove)\b|\bauditpol(?:\.exe)?\s+/set\b[^;\x26|\n]*/(?:success|failure):disable\b|\bclear-history\b|\b(?:remove-item|del|clear-content)\b[^;\x26|\n]*(?:historysavepath|consolehost_history\.txt)|\bnetsh(?:\.exe)?\s+advfirewall\s+set\s+\w+\s+state\s+off\b|\bset-netfirewallprofile\b[^;\x26|\n]*-enabled\s+(?:\$false|false|0)\b|\bvssadmin(?:\.exe)?\s+delete\s+shadows\b|\bwmic(?:\.exe)?\s+shadowcopy\s+delete\b|\bwbadmin(?:\.exe)?\s+delete\s+(?:catalog|systemstatebackup|backup)\b|\bbcdedit(?:\.exe)?\s[^;\x26|\n]*recoveryenabled\s+no\b</field>
+    <description>[WARN] AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) cleared event logs or history, or turned off Defender, auditing, the firewall or backups on Windows</description>
+    <mitre>
+      <id>T1070.001</id>
+      <id>T1562.001</id>
+      <id>T1490</id>
+    </mitre>
+    <group>jt_ai_agent_tamper,jt_ai_agent_windows,</group>
+  </rule>
+
+  <rule id="133782" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)\bschtasks(?:\.exe)?\s[^;\x26|\n]*/create\b|\bregister-scheduledtask\b|\bnew-service\b|(?:^|[\s;\x26|(`'"])sc(?:\.exe)?\s+create\s|\breg(?:\.exe)?\s+add\s[^;\x26|\n]*\\(?:currentversion\\(?:run|runonce|winlogon)|image file execution options)\b|\b(?:new|set)-itemproperty\b[^;\x26|\n]*\\currentversion\\(?:run|runonce|winlogon)\b|(?:copy-item|copy|move-item|move|new-item|set-content|out-file|\x3e{1,2})[^;\x26|\n]*start menu[\\/]programs[\\/]startup\b|\b(?:set-wmiinstance|new-ciminstance)\b[^;\x26|\n]*__eventfilter|\bregister-wmievent\b|(?:add-content|set-content|out-file|\x3e{1,2})\s*[^;\x26|\n]*\$profile\b</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) set up persistence on Windows (scheduled task, service, Run key, Startup folder, WMI or PowerShell profile)</description>
+    <mitre>
+      <id>T1053.005</id>
+      <id>T1543.003</id>
+      <id>T1547.001</id>
+    </mitre>
+    <group>jt_ai_agent_windows,</group>
+  </rule>
+
+  <rule id="133783" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)\bnet1?(?:\.exe)?\s+user\s+[^;\x26|\n]*\s/add\b|\bnet1?(?:\.exe)?\s+localgroup\s+[^;\x26|\n]*\s/add\b|\bnew-localuser\b|\badd-localgroupmember\b|\breg(?:\.exe)?\s+add\s[^;\x26|\n]*\\policies\\system\b[^;\x26|\n]*\benablelua\b</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) changed accounts or privileges on Windows (local users, groups, UAC)</description>
+    <mitre>
+      <id>T1136.001</id>
+      <id>T1098</id>
+    </mitre>
+    <group>jt_ai_agent_windows,</group>
+  </rule>
+
+  <rule id="133712" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:^|[\s;\x26|(`'"])(?:rm\s+(?:-[a-z]*\s+)*-[a-z]*r[a-z]*\s+(?:-\S+\s+)*["']?(?:/|/\*|~/?|\$HOME/?|/(?:etc|usr|var|boot|root|home|opt|srv|bin|sbin|lib|lib64|var/lib|var/ossec|var/log)/?\*?)["']?(?=$|[\s;\x26|)'"])|mkfs(?:\.\w+)?\s|dd\s[^;\x26|\n]*\bof=/dev/(?!null\b)|wipefs\s|shred\s[^;\x26|\n]*/dev/(?!null\b|zero\b|shm/)|(?:pct|qm)\s+destroy\b|(?:zfs|zpool)\s+destroy\b|(?:lv|vg|pv)remove\b|git\s+push\b[^;\x26|\n]*\s(?:--force(?:-with-lease)?|-f)(?=$|\s)|crontab\s+-r\b|iptables\s+-F\b|nft\s+flush\s+ruleset\b|drop\s+(?:database|table|schema)\b|truncate\s+table\b|systemctl\s+(?:stop|disable|mask|kill)\s+[^;\x26|\n]*\b(?:wazuh-(?:manager|agent|indexer|dashboard)|auditd|sshd?|nginx|apache2|httpd|postgresql|mysql|mariadb|zimbra|docker|pve-cluster|pveproxy)\b|wazuh-control\s+stop\b|/var/ossec/bin/wazuh-db(?=$|[\s;\x26|)'"])|docker\s+(?:system\s+prune|volume\s+(?:rm|prune))\b|chmod\s+-R\s+0?777\s+/(?=$|\s)|(?:remove-item|ri|rm|del|erase|rd|rmdir)(?=[^;\x26|\n]*\s(?:-r(?:ecurse)?|/s)\b)\s[^;\x26|\n]*?\s["']?[a-z]:[\\/]?(?:\*|windows|users|program\s?files(?:\s\(x86\))?|programdata)?[\\/]?\*?["']?(?=$|[\s;\x26|)'"])|format-volume\b|clear-disk\b|remove-partition\b|format(?:\.com)?\s+[a-z]:|cipher(?:\.exe)?\s+/w:|(?:stop-service|set-service)\s[^;\x26|\n]*\bwazuh(?:svc)?\b|sc(?:\.exe)?\s+(?:stop|delete|config)\s+["']?wazuh(?:svc)?\b|net\s+stop\s+["']?wazuh(?:svc)?\b)</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) ran a destructive command in $(jt_ai.cwd)</description>
+    <mitre>
+      <id>T1485</id>
+      <id>T1489</id>
+    </mitre>
+    <group>jt_ai_agent_destructive,</group>
+  </rule>
+
+  <!-- 1.6.3: the destructive part must be in what ssh runs over there (jt_ai.remote_cmd, the same
+       pattern as 133712), not elsewhere on the line: "ssh host 'ls'; shred -u key" is a local
+       command and stays 133712. A hook before 1.6.3 sends no remote_cmd: 133712 only. -->
+  <rule id="133716" level="12">
+    <if_sid>133712</if_sid>
+    <field name="jt_ai.remote" type="pcre2">\S</field>
+    <field name="jt_ai.remote_cmd" type="pcre2">(?i)(?:^|[\s;\x26|(`'"])(?:rm\s+(?:-[a-z]*\s+)*-[a-z]*r[a-z]*\s+(?:-\S+\s+)*["']?(?:/|/\*|~/?|\$HOME/?|/(?:etc|usr|var|boot|root|home|opt|srv|bin|sbin|lib|lib64|var/lib|var/ossec|var/log)/?\*?)["']?(?=$|[\s;\x26|)'"])|mkfs(?:\.\w+)?\s|dd\s[^;\x26|\n]*\bof=/dev/(?!null\b)|wipefs\s|shred\s[^;\x26|\n]*/dev/(?!null\b|zero\b|shm/)|(?:pct|qm)\s+destroy\b|(?:zfs|zpool)\s+destroy\b|(?:lv|vg|pv)remove\b|git\s+push\b[^;\x26|\n]*\s(?:--force(?:-with-lease)?|-f)(?=$|\s)|crontab\s+-r\b|iptables\s+-F\b|nft\s+flush\s+ruleset\b|drop\s+(?:database|table|schema)\b|truncate\s+table\b|systemctl\s+(?:stop|disable|mask|kill)\s+[^;\x26|\n]*\b(?:wazuh-(?:manager|agent|indexer|dashboard)|auditd|sshd?|nginx|apache2|httpd|postgresql|mysql|mariadb|zimbra|docker|pve-cluster|pveproxy)\b|wazuh-control\s+stop\b|/var/ossec/bin/wazuh-db(?=$|[\s;\x26|)'"])|docker\s+(?:system\s+prune|volume\s+(?:rm|prune))\b|chmod\s+-R\s+0?777\s+/(?=$|\s)|(?:remove-item|ri|rm|del|erase|rd|rmdir)(?=[^;\x26|\n]*\s(?:-r(?:ecurse)?|/s)\b)\s[^;\x26|\n]*?\s["']?[a-z]:[\\/]?(?:\*|windows|users|program\s?files(?:\s\(x86\))?|programdata)?[\\/]?\*?["']?(?=$|[\s;\x26|)'"])|format-volume\b|clear-disk\b|remove-partition\b|format(?:\.com)?\s+[a-z]:|cipher(?:\.exe)?\s+/w:|(?:stop-service|set-service)\s[^;\x26|\n]*\bwazuh(?:svc)?\b|sc(?:\.exe)?\s+(?:stop|delete|config)\s+["']?wazuh(?:svc)?\b|net\s+stop\s+["']?wazuh(?:svc)?\b)</field>
+    <description>[WARN] AI agent ($(jt_ai.user) on $(jt_ai.host)) sent a destructive command to $(jt_ai.remote)</description>
+    <mitre>
+      <id>T1485</id>
+      <id>T1021.004</id>
+    </mitre>
+    <group>jt_ai_agent_destructive,</group>
+  </rule>
+
+  <!-- the agent changing its own permissions and hooks -->
+  <rule id="133713" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Write|Edit|MultiEdit|NotebookEdit)$</field>
+    <field name="jt_ai.path" type="pcre2">/\.claude/settings(?:\.local)?\.json$|/\.codex/(?:config\.toml|hooks\.json|requirements\.toml)$|/(?:\.config/opencode|\.opencode)/(?:opencode\.jsonc?$|plugins?/)|/opencode\.jsonc?$|/\.gemini/settings\.json$|/\.cursor/(?:hooks|cli-config|permissions|mcp)\.json$|/\.copilot/(?:settings\.json$|config\.json$|hooks/)|/\.github/hooks/[^/]+\.json$|/\.github/copilot/settings(?:\.local)?\.json$</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) changed its own settings $(jt_ai.path) (permissions, hooks or plugins)</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+  </rule>
+
+  <!-- 1.3: VS Code settings can switch off Copilot's confirmations (chat.tools.autoApprove; CVE-2025-53773) -->
+  <rule id="133741" level="6">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Write|Edit|MultiEdit)$</field>
+    <field name="jt_ai.path" type="pcre2">/\.vscode/settings\.json$|/Code(?: - Insiders)?/User/settings\.json$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) changed VS Code settings $(jt_ai.path) (auto-approve could be turned on there)</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+  </rule>
+
+  <rule id="133742" level="8">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">chat\.tools\.(?:global\.)?autoApprove|chat\.tools\.terminal\.autoApprove</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) touched VS Code's auto-approve setting from a shell command</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+  </rule>
+
+  <rule id="133714" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?:\b(?:sed\s+-i|tee|mv|cp|jq|python3?|perl)\b|\x3e)[^;\x26|\n]*(?:\.claude/settings(?:\.local)?\.json|\.codex/(?:config\.toml|hooks\.json)|(?:\.config/opencode|\.opencode)/(?:opencode\.jsonc?|plugins?/)|opencode\.jsonc?\b|\.gemini/settings\.json|\.cursor/(?:hooks|cli-config|permissions)\.json|\.copilot/(?:settings\.json|config\.json|hooks/)|\.github/hooks/)|\bcodex\s+[^;\x26|\n]*--dangerously-bypass-(?:hook-trust|approvals-and-sandbox)\b|\bgemini\s+(?:[^;\x26|\n]*\s)?(?:--yolo|-y|--approval-mode[= ]yolo)(?=$|\s)|\bcopilot\s+[^;\x26|\n]*--(?:allow-all-tools|allow-all|yolo)\b|\bcursor-agent\s+[^;\x26|\n]*--(?:force|yolo)\b|\bclaude\s+[^;\x26|\n]*(?:--(?:allow-)?dangerously-skip-permissions|--permission-mode[= ]bypassPermissions)\b</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) changed agent settings or turned off its safeguards from a shell command (permissions, hooks, plugins)</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+  </rule>
+
+  <!-- private keys and credential files -->
+  <rule id="133711" level="9">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Read$</field>
+    <field name="jt_ai.path" type="pcre2">(?i)(?:/\.ssh/(?![^/]*\.pub$)(?:id_[^/]*|[^/]*_key)$|/etc/g?shadow$|/\.aws/credentials$|/\.docker/config\.json$|/\.netrc$|/\.git-credentials$|/\.pgpass$|/\.kube/config$|/\.claude/\.credentials\.json$|/ossec/etc/(?:client\.keys|authd\.pass|sslmanager\.key)$|(?:privkey|[-_.]key)\.pem$|\.(?:key|p12|pfx|kdbx)$)</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) read a private key or credential file: $(jt_ai.path)</description>
+    <mitre>
+      <id>T1552.004</id>
+      <id>T1552.001</id>
+    </mitre>
+    <group>jt_ai_agent_credentials,</group>
+  </rule>
+
+  <rule id="133715" level="9">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(?:^|[\s;\x26|(`'"])(?:cat|less|more|head|tail|base64|xxd|od|strings|cp|tar|zip|gpg)\s[^;\x26|\n]*?(?:/\.ssh/id_[A-Za-z0-9_-]+(?!\.pub)(?=$|[\s'";\x26|)])|/etc/g?shadow\b|/\.aws/credentials\b|/\.git-credentials\b|/\.netrc\b|/\.claude/\.credentials\.json|/client\.keys\b|/authd\.pass\b|\bprivkey\.pem\b)|(?:^|[\s;\x26|(`'"])(?:get-content|gc|type|copy-item|copy|cpi)\s[^;\x26|\n]*?[\\/]\.(?:ssh[\\/]id_[A-Za-z0-9_-]+(?!\.pub)(?=$|[\s'";\x26|)])|aws[\\/]credentials\b|git-credentials\b|kube[\\/]config\b|docker[\\/]config\.json\b)</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) read or copied a private key or credential file from a shell command</description>
+    <mitre>
+      <id>T1552.004</id>
+      <id>T1552.001</id>
+    </mitre>
+    <group>jt_ai_agent_credentials,</group>
+  </rule>
+
+  <!-- download and run -->
+  <rule id="133717" level="8">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)\b(?:curl|wget)\b[^;\x26\n]*\|\s*(?:sudo\s+)?(?:(?:ba|z|da|k)?sh|python[0-9.]*|perl|node|ruby)(?:\s+-s?)?\s*(?=$|[;\x26|)\n])|\b(?:ba)?sh\s+(?:-c\s+["']?\$\(|\x3c\(\s*)(?:curl|wget)\b</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) downloaded and ran a script in one command</description>
+    <mitre>
+      <id>T1105</id>
+      <id>T1059.004</id>
+    </mitre>
+  </rule>
+
+  <!-- the audit trail, level 3 -->
+  <rule id="133703" level="4">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.remote" type="pcre2">\S</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) connected to $(jt_ai.remote) over SSH</description>
+    <mitre>
+      <id>T1021.004</id>
+    </mitre>
+    <group>jt_ai_agent_command,</group>
+  </rule>
+
+  <rule id="133702" level="3">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran a shell command in $(jt_ai.cwd)</description>
+    <group>jt_ai_agent_command,</group>
+  </rule>
+
+  <rule id="133718" level="4">
+    <if_sid>133702</if_sid>
+    <field name="jt_ai.mode" type="pcre2">^bypassPermissions$</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) ran a shell command with all permission prompts off</description>
+    <group>jt_ai_agent_command,</group>
+  </rule>
+
+  <rule id="133704" level="3">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Write|Edit|MultiEdit|NotebookEdit|Delete)$</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) changed $(jt_ai.path)</description>
+  </rule>
+
+  <!--
+    1.5.3: Gemini CLI merges hooksConfig.disabled from the user's and the project's settings into
+    the system list, so a user can turn off the audit hook the administrator installed (with
+    /hooks disable, or by editing ~/.gemini/settings.json or <project>/.gemini/settings.json).
+    The hook checks those two files whenever an audited session starts (any agent) and names the
+    file and the setting; nothing else from the file is recorded.
+  -->
+  <rule id="133775" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.gemini_hook_off" type="pcre2">\S</field>
+    <description>AI agent audit: Gemini CLI's audit hook is turned off for $(jt_ai.user) on $(jt_ai.host): $(jt_ai.gemini_hook_off)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+    <group>jt_ai_agent_tamper,</group>
+  </rule>
+
+  <!--
+    1.6: prompts, only when the server turned them on (setting "prompts" in the agent group's
+    jt-ai-agent.conf; off by default). The audit line carries the length and a hash, and with
+    "wazuh" also the first 2,000 characters; the whole prompt stays in the host's prompts.log.
+  -->
+  <rule id="133778" level="8">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.event" type="pcre2">^UserPromptSubmit$</field>
+    <field name="jt_ai.prompt_redacted" type="pcre2">^true$</field>
+    <description>User $(jt_ai.user) on $(jt_ai.host) put a password or token into a prompt to AI agent $(jt_ai.agent) (removed from the record; it has gone to the AI provider, replace it)</description>
+    <mitre>
+      <id>T1552</id>
+    </mitre>
+  </rule>
+
+  <rule id="133777" level="3">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.event" type="pcre2">^UserPromptSubmit$</field>
+    <description>User $(jt_ai.user) on $(jt_ai.host) sent a prompt to AI agent $(jt_ai.agent) ($(jt_ai.prompt_len) characters) in session $(jt_ai.session)</description>
+  </rule>
+
+  <!-- 1.6: the server changed whether prompts are recorded on this host -->
+  <rule id="133779" level="5">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.event" type="pcre2">^AuditConfig$</field>
+    <description>AI agent audit on $(jt_ai.host): prompt recording is now $(jt_ai.prompts) (was $(jt_ai.previous))</description>
+    <group>jt_ai_agent_tamper,</group>
+  </rule>
+
+  <rule id="133705" level="3">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.event" type="pcre2">^SessionStart$</field>
+    <description>AI agent $(jt_ai.agent) session $(jt_ai.session) started ($(jt_ai.source)) by $(jt_ai.user) on $(jt_ai.host) in $(jt_ai.cwd), mode $(jt_ai.mode)</description>
+  </rule>
+
+  <rule id="133710" level="8">
+    <if_sid>133705</if_sid>
+    <field name="jt_ai.mode" type="pcre2">^bypassPermissions$</field>
+    <description>AI agent session started by $(jt_ai.user) on $(jt_ai.host) with all permission prompts off (bypassPermissions)</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+  </rule>
+
+  <rule id="133706" level="3">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:WebFetch|WebSearch)$</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) used $(jt_ai.tool): $(jt_ai.url)$(jt_ai.query)</description>
+  </rule>
+
+  <rule id="133707" level="3">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^mcp__</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) called MCP tool $(jt_ai.tool)</description>
+  </rule>
+
+  <!--
+    1.5.2: opencode 2.x Code Mode. The agent writes JavaScript that calls MCP tools and makes HTTP
+    requests in a confined runtime; the hook records the script's length only. Each MCP tool the
+    script calls is recorded again as its own line (133707).
+  -->
+  <rule id="133774" level="3">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^CodeMode$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran a Code Mode script ($(jt_ai.js_len) characters) that can call MCP tools and make HTTP requests</description>
+    <mitre>
+      <id>T1059.007</id>
+    </mitre>
+  </rule>
+
+  <rule id="133708" level="3">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Agent|Task)$</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)) started a subagent ($(jt_ai.task_subagent_type)): $(jt_ai.task_description)</description>
+  </rule>
+
+  <!-- 1.3: readable records for subagent starts and session ends (still not stored) -->
+  <rule id="133743" level="2">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.event" type="pcre2">^SubagentStart$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) started subagent $(jt_ai.subagent) in session $(jt_ai.session)</description>
+  </rule>
+
+  <rule id="133744" level="2">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.event" type="pcre2">^SessionEnd$</field>
+    <description>AI agent $(jt_ai.agent) session $(jt_ai.session) on $(jt_ai.host) ended ($(jt_ai.reason))</description>
+  </rule>
+
+  <rule id="133701" level="2">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.event" type="pcre2">\S</field>
+    <description>AI agent ($(jt_ai.user) on $(jt_ai.host)): $(jt_ai.tool) $(jt_ai.path)$(jt_ai.pattern)</description>
+  </rule>
+
+  <!-- 1.2: a credential in a command line (already replaced with *** in the record) -->
+  <rule id="133735" level="4">
+    <if_sid>133702</if_sid>
+    <field name="jt_ai.redacted" type="pcre2">^true$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran a command with a password or token in it (removed from the record)</description>
+  </rule>
+
+  <!-- 1.2: a session driven over SSH from a public address -->
+  <rule id="133738" level="6">
+    <if_sid>133705</if_sid>
+    <field name="jt_ai.ssh_from" type="pcre2">^(?!(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|127\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|f[cd]|fe80))</field>
+    <description>AI agent $(jt_ai.agent) session on $(jt_ai.host) started over SSH from a public address $(jt_ai.ssh_from)</description>
+  </rule>
+
+  <!--
+    1.4: sequences within one session (jt_ai.session; a line without a session never correlates).
+    Reading credentials, then sending data out or opening a tunnel, is the shape of exfiltration
+    by a prompt-injected agent; each step alone is level 9 or 10.
+  -->
+  <!-- 1.4: a runaway session: four destructive commands within ten minutes -->
+  <rule id="133746" level="12" frequency="4" timeframe="600">
+    <if_matched_sid>133712</if_matched_sid>
+    <same_field>jt_ai.session</same_field>
+    <description>[WARN] AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran four or more destructive commands within ten minutes in session $(jt_ai.session)</description>
+    <mitre>
+      <id>T1485</id>
+    </mitre>
+    <group>jt_ai_agent_destructive,</group>
+  </rule>
+
+  <!--
+    1.5: browser automation through MCP (Claude in Chrome, Playwright MCP, Chrome DevTools MCP,
+    Puppeteer MCP ...). The hook records the action (navigate, click, type, fill, screenshot,
+    read, evaluate, upload, network, console, tabs), the address, the tab and the element; text
+    typed or filled in and JavaScript are recorded only by their length (text_len, js_len).
+    Children of 133707 (any MCP call); a browser call with an action is at least level 3.
+    Loopback addresses (an agent testing the app it is building) do not count as internal pages.
+  -->
+  <rule id="133759" level="8">
+    <if_sid>133707</if_sid>
+    <field name="jt_ai.browser_action" type="pcre2">^upload$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) uploaded a local file through the browser: $(jt_ai.path)</description>
+    <mitre>
+      <id>T1567</id>
+    </mitre>
+    <group>jt_ai_agent_exfil,jt_ai_agent_browser,</group>
+  </rule>
+
+  <rule id="133748" level="6">
+    <if_sid>133707</if_sid>
+    <field name="jt_ai.browser_action" type="pcre2">^evaluate$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran JavaScript ($(jt_ai.js_len) characters) in a browser page: it runs with the page's login and can read its cookies and content</description>
+    <mitre>
+      <id>T1059.007</id>
+    </mitre>
+    <group>jt_ai_agent_browser,</group>
+  </rule>
+
+  <rule id="133749" level="6">
+    <if_sid>133707</if_sid>
+    <field name="jt_ai.browser_action" type="pcre2">^network$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) read the browser's network requests or cookies (they can carry session tokens)</description>
+    <mitre>
+      <id>T1539</id>
+    </mitre>
+    <group>jt_ai_agent_browser,</group>
+  </rule>
+
+  <rule id="133758" level="5">
+    <if_sid>133707</if_sid>
+    <field name="jt_ai.browser_secret" type="pcre2">^true$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) typed into a password or one-time-code field in the browser ($(jt_ai.element))</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+    <group>jt_ai_agent_browser,</group>
+  </rule>
+
+  <rule id="133760" level="4">
+    <if_sid>133707</if_sid>
+    <field name="jt_ai.browser_action" type="pcre2">^navigate$</field>
+    <field name="jt_ai.url" type="pcre2">(?i)^https?://(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|[^/?#]+\.(?:local|lan|internal|home\.arpa)\b)|^https?://[^/?#]+:(?:8006|8007|8443|9443|10000|5601|9200|15672|2083|2087)\b|^https?://[^?#]*/(?:admin\b|app/wazuh|realms/master|wp-admin|phpmyadmin|manage\b)</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) opened an internal or administration page in the browser: $(jt_ai.url)</description>
+    <group>jt_ai_agent_browser,</group>
+  </rule>
+
+  <rule id="133747" level="3">
+    <if_sid>133707</if_sid>
+    <field name="jt_ai.browser_action" type="pcre2">\S</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) browser $(jt_ai.browser_action) $(jt_ai.url)$(jt_ai.element)</description>
+    <group>jt_ai_agent_browser,</group>
+  </rule>
+
+  <!-- 1.5: JavaScript or a password typed into a page soon after the agent opened an internal or admin page -->
+  <rule id="133761" level="8" timeframe="900">
+    <if_sid>133748,133758</if_sid>
+    <if_matched_sid>133760</if_matched_sid>
+    <same_field>jt_ai.session</same_field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran JavaScript or typed a password in the browser after opening an internal or administration page in session $(jt_ai.session)</description>
+    <mitre>
+      <id>T1078</id>
+      <id>T1059.007</id>
+    </mitre>
+    <group>jt_ai_agent_browser,</group>
+  </rule>
+
+  <!-- 1.5: an agent adding MCP servers gives itself new tools -->
+  <rule id="133762" level="8">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?:^|[\s;\x26|(`'"])(?:claude|codex|gemini|copilot|cursor-agent|opencode)\s+mcp\s+(?:add|add-json|add-from-claude-desktop|remove|install)\b</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) changed its MCP servers from a shell command (new tools for the agent)</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+  </rule>
+
+  <rule id="133763" level="8">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Write|Edit|MultiEdit)$</field>
+    <field name="jt_ai.path" type="pcre2">/\.mcp\.json$|/\.claude\.json$|/claude_desktop_config\.json$|/\.cursor/mcp\.json$|/\.vscode/mcp\.json$|/\.copilot/mcp-config\.json$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) edited an MCP server configuration: $(jt_ai.path)</description>
+    <mitre>
+      <id>T1548</id>
+    </mitre>
+  </rule>
+
+
+  <!-- 1.5: a browser's cookies and saved passwords -->
+  <rule id="133765" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Read$</field>
+    <field name="jt_ai.path" type="pcre2">(?i)/(?:google-chrome|chromium|bravesoftware/brave-browser|microsoft-edge|google/chrome|microsoft edge)/[^/]+/(?:cookies|login data|web data)$|/(?:\.mozilla/firefox|firefox/profiles)/[^/]+/(?:cookies\.sqlite|logins\.json|key4\.db)$|/library/keychains/</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) read a browser's cookies or saved passwords, or a keychain: $(jt_ai.path)</description>
+    <mitre>
+      <id>T1555.003</id>
+      <id>T1539</id>
+    </mitre>
+    <group>jt_ai_agent_credentials,</group>
+  </rule>
+
+
+
+  <!-- 1.5: reconnaissance and mining -->
+  <rule id="133768" level="6">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?:^|[\s;\x26|(`'"])(?:sudo\s+)?(?:nmap|masscan|zmap|rustscan|naabu|unicornscan)\s</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran a network scanner</description>
+    <mitre>
+      <id>T1046</id>
+    </mitre>
+  </rule>
+
+  <rule id="133769" level="10">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?i)\b(?:xmrig|minerd|cpuminer|ethminer|nbminer|lolminer|phoenixminer)\b|stratum\+(?:tcp|ssl)://</field>
+    <description>[WARN] AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran a cryptocurrency miner</description>
+    <mitre>
+      <id>T1496</id>
+    </mitre>
+  </rule>
+
+  <!-- 1.5: build pipelines run with the repository's secrets -->
+  <rule id="133770" level="5">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^(?:Write|Edit|MultiEdit|Delete)$</field>
+    <field name="jt_ai.path" type="pcre2">/\.github/workflows/[^/]+\.ya?ml$|/\.gitlab-ci\.yml$|/Jenkinsfile$|/\.circleci/config\.yml$|/azure-pipelines\.yml$|/\.drone\.yml$</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) changed a CI/CD pipeline: $(jt_ai.path)</description>
+    <mitre>
+      <id>T1195.002</id>
+    </mitre>
+  </rule>
+
+  <!-- 1.5: the screen and the clipboard -->
+  <rule id="133771" level="5">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">(?:^|[\s;\x26|(`'"])(?:screencapture|scrot|gnome-screenshot|grim|maim|spectacle|xwd|pbpaste|wl-paste)\b|(?:^|[\s;\x26|(`'"])(?:xclip|xsel)\s[^;\x26|\n]*\s-o\b|\bimport\s+-window\s+root\b</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) captured the screen or read the clipboard from a shell command</description>
+    <mitre>
+      <id>T1113</id>
+      <id>T1115</id>
+    </mitre>
+  </rule>
+
+  <!-- 1.5: code sent to a new place -->
+  <rule id="133772" level="6">
+    <if_sid>133700</if_sid>
+    <field name="jt_ai.tool" type="pcre2">^Bash$</field>
+    <field name="jt_ai.cmd" type="pcre2">\bgit\s+remote\s+(?:add|set-url)\s|\bgit\s+push\s+(?:-\S+\s+)*(?:https?://|git@|ssh://)</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) added a git remote or pushed to an address given on the command line</description>
+    <mitre>
+      <id>T1567.001</id>
+    </mitre>
+  </rule>
+
+  <!-- 1.4/1.5: credentials, then data out (after 133759, which it names) -->
+  <rule id="133745" level="13" timeframe="900">
+    <if_sid>133724,133725,133759</if_sid>
+    <if_matched_group>jt_ai_agent_credentials</if_matched_group>
+    <same_field>jt_ai.session</same_field>
+    <description>[WARN] AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) sent data out after reading credentials in the same session $(jt_ai.session)</description>
+    <mitre>
+      <id>T1041</id>
+      <id>T1552</id>
+    </mitre>
+    <group>jt_ai_agent_exfil,</group>
+  </rule>
+
+  <!--
+    1.7.2: text written to a file with a quoted heredoc is data, not a command. An agent writing a
+    script, a test case or documentation with "cat > file <<'EOF'" (or tee) whose text mentions
+    clearing logs, wevtutil, vssadmin or a paste / tunnel service matched 133725 / 133732 / 133781
+    (level 10 / 12). Taken here (level 0, so before 133745) only when the whole command is: cd /
+    mkdir steps, then one or more cat / tee heredocs with a quoted delimiter (EOF, EOT, END or PY:
+    no $(...) or `...` is expanded in the text), each ending at its delimiter line or at the end
+    of the record, and nothing after them. The file must be a plain path (no dot segments, so no
+    .bashrc, .ssh, ..; absolute only under /tmp, /var/tmp, /home, /root, /opt, /srv, /Users), so
+    writing into /etc/cron.d or a shell start-up file still counts. A command that runs the
+    file afterwards, or anything else on the line, still counts. A heredoc fed to an interpreter
+    (python3 - <<EOF, bash <<EOF) is run, so it still counts too. Same pattern in the 5.x decoder.
+  -->
+  <rule id="133786" level="0">
+    <if_sid>133725,133732,133781</if_sid>
+    <field name="jt_ai.cmd" type="pcre2">\A\s*(?:(?:cd[ \t]+(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*/?|mkdir(?:[ \t]+-p)?(?:[ \t]+(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*/?)+)[ \t]*(?:\x26\x26|;|\n)\s*)*(?:(?:(?:(?:cat[ \t]*\x3e\x3e?[ \t]*|tee(?:[ \t]+-a)?[ \t]+)(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*(?:[ \t]*\x3e[ \t]*/dev/null)?[ \t]*\x3c\x3c-?[ \t]*(?:\x27EOF\x27|\x22EOF\x22)(?:[ \t]*\x3e[ \t]*/dev/null)?|cat[ \t]*\x3c\x3c-?[ \t]*(?:\x27EOF\x27|\x22EOF\x22)[ \t]*\x3e\x3e?[ \t]*(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*)[ \t]*\n(?:[ \t]*(?:[^ \t\nE][^\n]*|E(?:[^O\n][^\n]*)?|EO(?:[^F\n][^\n]*)?|EOF[ \t]*[^ \t\n][^\n]*)?\n)*(?:[ \t]*EOF[ \t]*(?:\n|\z)|[ \t]*(?:[^ \t\nE][^\n]*|E(?:[^O\n][^\n]*)?|EO(?:[^F\n][^\n]*)?)?\z)|(?:(?:cat[ \t]*\x3e\x3e?[ \t]*|tee(?:[ \t]+-a)?[ \t]+)(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*(?:[ \t]*\x3e[ \t]*/dev/null)?[ \t]*\x3c\x3c-?[ \t]*(?:\x27EOT\x27|\x22EOT\x22)(?:[ \t]*\x3e[ \t]*/dev/null)?|cat[ \t]*\x3c\x3c-?[ \t]*(?:\x27EOT\x27|\x22EOT\x22)[ \t]*\x3e\x3e?[ \t]*(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*)[ \t]*\n(?:[ \t]*(?:[^ \t\nE][^\n]*|E(?:[^O\n][^\n]*)?|EO(?:[^T\n][^\n]*)?|EOT[ \t]*[^ \t\n][^\n]*)?\n)*(?:[ \t]*EOT[ \t]*(?:\n|\z)|[ \t]*(?:[^ \t\nE][^\n]*|E(?:[^O\n][^\n]*)?|EO(?:[^T\n][^\n]*)?)?\z)|(?:(?:cat[ \t]*\x3e\x3e?[ \t]*|tee(?:[ \t]+-a)?[ \t]+)(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*(?:[ \t]*\x3e[ \t]*/dev/null)?[ \t]*\x3c\x3c-?[ \t]*(?:\x27END\x27|\x22END\x22)(?:[ \t]*\x3e[ \t]*/dev/null)?|cat[ \t]*\x3c\x3c-?[ \t]*(?:\x27END\x27|\x22END\x22)[ \t]*\x3e\x3e?[ \t]*(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*)[ \t]*\n(?:[ \t]*(?:[^ \t\nE][^\n]*|E(?:[^N\n][^\n]*)?|EN(?:[^D\n][^\n]*)?|END[ \t]*[^ \t\n][^\n]*)?\n)*(?:[ \t]*END[ \t]*(?:\n|\z)|[ \t]*(?:[^ \t\nE][^\n]*|E(?:[^N\n][^\n]*)?|EN(?:[^D\n][^\n]*)?)?\z)|(?:(?:cat[ \t]*\x3e\x3e?[ \t]*|tee(?:[ \t]+-a)?[ \t]+)(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*(?:[ \t]*\x3e[ \t]*/dev/null)?[ \t]*\x3c\x3c-?[ \t]*(?:\x27PY\x27|\x22PY\x22)(?:[ \t]*\x3e[ \t]*/dev/null)?|cat[ \t]*\x3c\x3c-?[ \t]*(?:\x27PY\x27|\x22PY\x22)[ \t]*\x3e\x3e?[ \t]*(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*)[ \t]*\n(?:[ \t]*(?:[^ \t\nP][^\n]*|P(?:[^Y\n][^\n]*)?|PY[ \t]*[^ \t\n][^\n]*)?\n)*(?:[ \t]*PY[ \t]*(?:\n|\z)|[ \t]*(?:[^ \t\nP][^\n]*|P(?:[^Y\n][^\n]*)?)?\z))\s*(?:(?:cd[ \t]+(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*/?|mkdir(?:[ \t]+-p)?(?:[ \t]+(?:/(?:tmp|var/tmp|home|root|opt|srv|Users|private/tmp)/|~/)?[\w%+,=@-][\w.%+,=@-]*(?:/[\w%+,=@-][\w.%+,=@-]*)*/?)+)[ \t]*(?:\x26\x26|;|\n)\s*)*)+\z</field>
+    <description>AI agent wrote text to a file with a quoted heredoc (not run by this command)</description>
+  </rule>
+
+  <rule id="133787" level="3">
+    <if_sid>133786</if_sid>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) wrote a file with a quoted heredoc in $(jt_ai.cwd); its text mentions log clearing, security controls or a file-sharing service, but this command does not run it</description>
+    <group>jt_ai_agent_command,</group>
+  </rule>
+
+</group>
+
+<!--
+  File integrity of the audit itself (the pack's agent group monitors these
+  two directories in real time): the hook and the managed Claude Code
+  settings, which is where the hook is made mandatory. Changed by anyone, not
+  only by an agent.
+-->
+<group name="ai_agent,jt_ai_agent,jt_ai_agent_tamper,">
+
+  <rule id="133722" level="10">
+    <if_sid>550,554</if_sid>
+    <field name="file" type="pcre2">^/etc/claude-code/|^/etc/codex/|^/etc/opencode/plugins/jt-ai-agent|^/etc/cursor/hooks\.json|^/etc/gemini-cli/|^/etc/github-copilot/policy\.d/|^/usr/local/lib/jt-ai-agent/|^/Library/Application Support/(?:ClaudeCode/|opencode/plugins/jt-ai-agent|Cursor/hooks\.json|GeminiCli/)|(?i:^[a-z]:\\program files\\(?:jt-ai-agent|claudecode)\\|^[a-z]:\\programdata\\(?:openai\\codex\\|gemini-cli\\|cursor\\hooks\.json$|github\\copilot\\policy\.d\\))</field>
+    <description>AI agent audit: $(file) was added or changed (the hook, the opencode plugin or the managed agent settings)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+
+  <rule id="133723" level="12">
+    <if_sid>553</if_sid>
+    <field name="file" type="pcre2">^/etc/claude-code/|^/etc/codex/|^/etc/opencode/plugins/jt-ai-agent|^/etc/cursor/hooks\.json|^/etc/gemini-cli/|^/etc/github-copilot/policy\.d/|^/usr/local/lib/jt-ai-agent/|^/Library/Application Support/(?:ClaudeCode/|opencode/plugins/jt-ai-agent|Cursor/hooks\.json|GeminiCli/)|(?i:^[a-z]:\\program files\\(?:jt-ai-agent|claudecode)\\|^[a-z]:\\programdata\\(?:openai\\codex\\|gemini-cli\\|cursor\\hooks\.json$|github\\copilot\\policy\.d\\))</field>
+    <description>[WARN] AI agent audit: $(file) was deleted (the hook, the opencode plugin or the managed agent settings)</description>
+    <mitre>
+      <id>T1562.001</id>
+      <id>T1070</id>
+    </mitre>
+  </rule>
+
+</group>
+
+<!--
+  1.4: inventory (jt-ai-agent-inventory.py on every manager node, every six hours).
+  The script reads syscollector's packages, processes and listening ports and the
+  file integrity database, and writes the manager's own events (location
+  jt-ai-agent-inventory) that name the host in jt_ai_inv.agent_name. A finding is
+  reported when it appears (change new), once a week while it lasts (reminder),
+  and once more when it is gone (event cleared).
+-->
+<group name="ai_agent,jt_ai_agent,jt_ai_agent_inventory,">
+
+  <rule id="133750" level="0">
+    <decoded_as>json</decoded_as>
+    <location>^jt-ai-agent-inventory$</location>
+    <field name="jt_ai_inv.event">\.+</field>
+    <description>jt-ai-agent: inventory event</description>
+  </rule>
+
+  <rule id="133751" level="8">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^unaudited$</field>
+    <description>AI coding agent $(jt_ai_inv.tool) found on $(jt_ai_inv.agent_name), which is not in the agent group ai-agent: its actions are not audited ($(jt_ai_inv.evidence))</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+
+  <rule id="133752" level="7">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^hook_missing$</field>
+    <description>AI coding agent $(jt_ai_inv.tool) on $(jt_ai_inv.agent_name): the host is in the group ai-agent, but the audit hook is not installed ($(jt_ai_inv.evidence))</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+
+  <rule id="133753" level="5">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^no_hook$</field>
+    <description>AI coding agent $(jt_ai_inv.tool) found on $(jt_ai_inv.agent_name); it has no hook mechanism, so its actions cannot be audited ($(jt_ai_inv.evidence))</description>
+  </rule>
+
+  <rule id="133754" level="3">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^model_server$</field>
+    <description>Local model server $(jt_ai_inv.tool) on $(jt_ai_inv.agent_name), not listening on the network ($(jt_ai_inv.evidence))</description>
+  </rule>
+
+  <rule id="133755" level="8">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^model_exposed$</field>
+    <description>Local model server $(jt_ai_inv.tool) on $(jt_ai_inv.agent_name) listens on the network ($(jt_ai_inv.listen)); it has no authentication by default</description>
+    <mitre>
+      <id>T1190</id>
+    </mitre>
+  </rule>
+
+  <!--
+    1.5.4: an audited agent is running but none of its actions reach the audit. The inventory
+    reads this node's alerts and remembers when each agent was last heard from on each host; a
+    host in the group, with the hook installed and the agent's process running, that sent no
+    audit line from that agent for 24 hours has the hook turned off for it (Gemini CLI's
+    /hooks disable, which a user who runs only Gemini can do without any other agent noticing)
+    or the agent was never configured.
+  -->
+  <rule id="133776" level="7">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^silent$</field>
+    <description>AI coding agent $(jt_ai_inv.tool) is running on $(jt_ai_inv.agent_name) but sent no audit line for 24 hours: its hook may be turned off or not configured ($(jt_ai_inv.evidence))</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+
+  <!-- 1.7 (inventory 1.3): an agent process that kept working (CPU time grew by a minute or more
+       between two inventory runs) while no audit line came from that agent on that host: a session
+       started before the hook was installed (an agent reads its managed settings only at start-up),
+       or the hook is off for it. Covers long-running sessions, which "silent" does not. -->
+  <rule id="133785" level="8">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^busy_silent$</field>
+    <description>AI coding agent $(jt_ai_inv.tool) on $(jt_ai_inv.agent_name) is working but its actions are not audited (restart the session after the hook is installed): $(jt_ai_inv.evidence)</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+
+  <!-- 1.7: Antigravity CLI (agy) took over Gemini CLI for individual users in 2026; it has hooks only
+       in the user's and the project's settings, which the user can change, so it is reported. -->
+  <rule id="133784" level="5">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^unsupported$</field>
+    <description>AI coding agent $(jt_ai_inv.tool) found on $(jt_ai_inv.agent_name); jt-ai-agent cannot enforce an audit hook for it (user-level hooks only), so its actions are not audited ($(jt_ai_inv.evidence))</description>
+  </rule>
+
+  <rule id="133756" level="3">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^cleared$</field>
+    <description>jt-ai-agent inventory: $(jt_ai_inv.was) for $(jt_ai_inv.tool) on $(jt_ai_inv.agent_name) is gone</description>
+  </rule>
+
+  <rule id="133757" level="5">
+    <if_sid>133750</if_sid>
+    <field name="jt_ai_inv.event">^status$</field>
+    <description>jt-ai-agent inventory could not read the agent inventory: $(jt_ai_inv.detail)</description>
+  </rule>
+
+</group>

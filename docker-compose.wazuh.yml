@@ -80,6 +80,11 @@ services:
       # 每分鐘把 agent 是否在線寫給入口網站（只有這個子資料夾可寫）
       - ./config/wazuh_integrations/agent-status.sh:/agent-status.sh:ro
       - ./logs/agents:/agentlab-agents
+      # 維運用 Claude Code 的操作稽核（第三方規則，見 third_party/jt-ai-agent/README.md）。AI_AUDIT_DIR 由更新程式填成 Windows 端的資料夾
+      - ${AI_AUDIT_DIR:-./logs/ai-audit}:/ai-audit:ro
+      - ./third_party/jt-ai-agent/zz-133700-jt_ai_agent_rules.xml:/var/ossec/etc/rules/zz-133700-jt_ai_agent_rules.xml:ro
+      - ./config/wazuh_cluster/zz-agentlab_ai_audit.xml:/var/ossec/etc/rules/zz-agentlab_ai_audit.xml:ro
+      - ./third_party/jt-ai-agent/jt-ai-agent_decoders.xml:/var/ossec/etc/decoders/jt-ai-agent_decoders.xml:ro
     networks: {svc_net: {}, wazuh_agents: {ipv4_address: 10.77.99.2}}
     depends_on: [wazuh.indexer]
 

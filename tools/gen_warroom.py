@@ -186,6 +186,18 @@ add("timeseries", "Agent 事件（受治理／未治理）", 0, 68, 12, 9, [q("r
 table("治理告警", 12, 68, 12, 9, "rule.groups:agentlab AND rule.level:[5 TO 15] AND NOT data.range_target:* AND NOT data.agent_id:range*",
       [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("rule.description", "事件", None)], 50)
 
+# ---------------- 維運用 AI 的稽核
+row("維運用 AI 的操作稽核（Claude Code）", 77)
+AUD = "rule.groups:jt_ai_agent"
+stat("記錄到的操作", 0, 78, 5, AUD, GREY, "Claude Code 在這台主機上的指令、改檔、上網與開工作階段。單純讀檔與搜尋不留。")
+stat("高風險操作", 5, 78, 5, f"{AUD} AND rule.level:[9 TO 15]", AMBER, "刪除、改權限、讀憑證檔等。佈署時本來就會有，重點是看得到是誰、何時、做了什麼。", alarm=True)
+stat("動到稽核或清紀錄", 10, 78, 5, "rule.id:(100950 OR 100951 OR 133720 OR 133721 OR 133732 OR 133780 OR 133781)", RED, "應該是 0。", alarm=True)
+stat("讀機密後外傳", 15, 78, 5, "rule.id:133745", RED, "同一工作階段 15 分鐘內先讀憑證、再往外送。應該是 0。", alarm=True)
+stat("操作失敗或被拒", 20, 78, 4, "rule.id:133737", GREY)
+table("Claude Code 做了什麼", 0, 82, 24, 11, f"{AUD} AND rule.level:[3 TO 15]",
+      [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("data.jt_ai.user", "帳號", 120), ("data.jt_ai.tool", "工具", 110), ("data.jt_ai.cmd", "指令（密碼已遮蔽）", None), ("data.jt_ai.path", "檔案", 380)], 80,
+      desc="記錄的是「嘗試」，包含後來被拒絕的操作。規則與紀錄程式：jt-ai-agent（Jason Tools，AGPL-3.0）。")
+
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "grafana", "dashboards", "warroom.json")
 with open(out, "w", encoding="utf-8") as f:
     json.dump({"uid": "agentlab-warroom", "title": "紅藍對抗與 AI Agent 治理戰情室", "tags": ["agentlab"], "timezone": "browser", "schemaVersion": 39, "version": 2,

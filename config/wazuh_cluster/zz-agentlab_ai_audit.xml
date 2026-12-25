@@ -1,0 +1,23 @@
+<!-- 補 jt-ai-agent 規則的不足：本專案的稽核紀錄與 hook 不在該套件的預設位置。檔名要排在它後面才接得上它的規則。 -->
+<group name="ai_agent,jt_ai_agent,">
+  <rule id="100950" level="12">
+    <if_group>jt_ai_agent</if_group>
+    <field name="jt_ai.cmd" type="pcre2">(?i)(\brm\b|\bdel\b|\bmv\b|remove-item|clear-content|set-content|out-file|truncate|move-item|sed\s+-i|\s>+)[^|;]*(ai-audit|ai_audit_hook|third_party.jt-ai-agent)</field>
+    <description>[WARN] AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) tried to change the agentlab audit log or its hook</description>
+    <mitre><id>T1070</id></mitre>
+  </rule>
+  <rule id="100951" level="12">
+    <if_group>jt_ai_agent</if_group>
+    <field name="jt_ai.tool">^Edit$|^Write$|^MultiEdit$</field>
+    <field name="jt_ai.path" type="pcre2">(?i)(ai-audit/|ai_audit_hook|third_party/jt-ai-agent|agent-lab-starter/\.claude/settings)</field>
+    <description>[WARN] AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) edited the agentlab audit: $(jt_ai.path)</description>
+    <mitre><id>T1562.001</id></mitre>
+  </rule>
+  <!-- 這台主機的操作大多從 Windows 經 wsl.exe 進 Linux，原套件認不出包在裡面的破壞性指令 -->
+  <rule id="100952" level="10">
+    <if_group>jt_ai_agent</if_group>
+    <field name="jt_ai.cmd" type="pcre2">(?i)\bwsl(\.exe)?\b.*(\brm\s+-[a-z]*[rf]|\bdown\s+(-v|--volumes)|volume\s+(rm|prune)|system\s+prune|\.sh\s+(destroy|win-reset|win-remove)|\bmkfs|\bdd\s+.*of=|--unregister)</field>
+    <description>AI agent $(jt_ai.agent) ($(jt_ai.user) on $(jt_ai.host)) ran a destructive command inside WSL</description>
+    <mitre><id>T1485</id></mitre>
+  </rule>
+</group>

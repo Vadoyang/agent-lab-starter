@@ -121,7 +121,9 @@ try {
     Clear-Content "${env:ProgramFiles(x86)}\ossec-agent\client.keys" -ErrorAction SilentlyContinue
     # 靶場不能上網，更新服務只會一直重試、佔用 CPU
     Set-Service wuauserv -StartupType Disabled -ErrorAction SilentlyContinue
-    powercfg /hibernate off; powercfg /change standby-timeout-ac 0
+    powercfg /hibernate off; powercfg /change standby-timeout-ac 0; powercfg /change monitor-timeout-ac 0
+    # 萬一被強制斷電，下次照常開機，不要停在「自動修復」等人按
+    bcdedit /set '{default}' recoveryenabled No | Out-Null; bcdedit /set '{default}' bootstatuspolicy IgnoreAllFailures | Out-Null
     # 容器停止時會按虛擬電源鍵，讓它在沒有人登入時也會正常關機
     powercfg /setacvalueindex SCHEME_CURRENT SUB_BUTTONS PBUTTONACTION 3; powercfg /setactive SCHEME_CURRENT
     reg add 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' /v ShutdownWithoutLogon /t REG_DWORD /d 1 /f | Out-Null

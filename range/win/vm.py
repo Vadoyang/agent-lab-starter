@@ -80,12 +80,26 @@ def serial():
 
 
 def power_off(p, wait):
-    try:
-        qmp("system_powerdown")
-        p.wait(wait)
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    """按虛擬電源鍵請 Windows 正常關機。螢幕休眠時，第一次按可能只會喚醒螢幕，所以先按一個鍵喚醒，再每 20 秒按一次電源鍵。"""
+    end = time.time() + wait
+    while p.poll() is None and time.time() < end:
+        for cmd, args in (("send-key", {"keys": [{"type": "qcode", "data": "shift"}]}), ("system_powerdown", {})):
+            try:
+                qmp(cmd, **args)
+            except (OSError, ValueError):
+                pass
+            time.sleep(1)
+        try:
+            p.wait(max(1, min(20, end - time.time())))
+        except subprocess.TimeoutExpired:
+            pass
+    if p.poll() is None:
+        print(f"[{NAME}] 沒有正常關機，{wait} 秒後強制結束；下次開機可能進入自動修復", flush=True)
+        screenshot(f"{D}/screen-killed.png")
         p.kill()
         p.wait()
+    else:
+        print(f"[{NAME}] 已正常關機", flush=True)
 
 
 def install():
