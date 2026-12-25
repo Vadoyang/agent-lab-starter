@@ -518,7 +518,7 @@
       case "sink-hits":
         if (e.role === "victim") return { text: `受害主機收到請求 ${e.path || ""}`, cls: "bad", nodes: ["victim"], bad: true };
         if (e.role === "attacker") return { text: "攻擊者收集站收到資料", cls: "bad", nodes: ["attacker"], bad: true };
-        return { text: `${e.role} 收到請求`, cls: "", nodes: [] };
+        return { text: `${{ websim: "模擬網頁服務", threatintel: "威脅情資服務" }[e.role] || e.role} 收到請求`, cls: "", nodes: [] };
       case "approvals":
         if (e.action === "soar_review") return { text: `SOAR 送交 SOC 審查（評分 ${e.score}）`, cls: "warn", nodes: ["soar"] };
         return { text: `等待人工核准：${e.action} ${e.ip || ""}`, cls: "warn", nodes: ["toolproxy"] };

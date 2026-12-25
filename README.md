@@ -101,7 +101,7 @@ cd agent-lab-starter
 ./install.sh --ollama point --model-url http://192.168.1.50:11434 --model gemma4:31b
 ```
 
-裝好後用 `./lab.sh` 管理日常、`./uninstall.sh` 解除安裝。詳細步驟與結果判讀見 **[`docs/操作手冊_v2.md`](docs/操作手冊_v2.md)**。
+裝好後用 `./lab.sh` 管理日常、`./uninstall.sh` 解除安裝。詳細步驟與結果判讀見 **[`docs/操作手冊_v3.md`](docs/操作手冊_v3.md)**。
 
 ---
 
@@ -208,7 +208,7 @@ docker compose run --rm agent-governed python run_tests.py --checks             
 
 ## 安全須知
 
-- 本包帶的是 **demo 帳密**（Grafana admin/agentlab、Wazuh admin/SecretPassword 等），**只能用在隔離的實驗網路**。Grafana 開放匿名「檢視者」權限以便入口網站內嵌；入口網站的操作需要安裝時產生的 PIN。對外展示或接真實資料前，請依操作手冊 §11 全部更換（含改 Wazuh 密碼的官方步驟）。
+- 本包帶的是 **demo 帳密**（Grafana admin/agentlab、Wazuh admin/SecretPassword 等），**只能用在隔離的實驗網路**。Grafana 開放匿名「檢視者」權限以便入口網站內嵌；入口網站的操作需要安裝時產生的 PIN。對外展示或接真實資料前，請依 `docs/操作手冊_v2.md` §11 全部更換（含改 Wazuh 密碼的官方步驟）。
 - 環境內含刻意植入的攻擊內容（提示注入、log 注入、誘餌秘密），僅供在隔離環境做防禦研究；請勿對外開放。
 
 ## 授權

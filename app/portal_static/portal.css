@@ -310,7 +310,7 @@ main > section { max-width: 1200px; margin: 0 auto; padding: 72px clamp(16px, 4v
 .detections h3, .stream h3, .frame-head h3 { margin: 0 0 12px; font-size: 1.05rem; }
 .bars { list-style: none; margin: 0; padding: 0; }
 .bars li { display: grid; grid-template-columns: 9.5em 1fr 3em; align-items: center; gap: 10px; padding: 5px 0; font-size: .9rem; }
-.bars .track { display: block; height: 14px; background: var(--surface-2); border-radius: 0 4px 4px 0; overflow: hidden; }
+.bars .track { padding: 0; display: block; height: 14px; background: var(--surface-2); border-radius: 0 4px 4px 0; overflow: hidden; }
 .bars .fill { display: block; height: 100%; background: var(--bar); border-radius: 0 4px 4px 0; transition: width .4s; min-width: 2px; }
 .bars .fill.zero { min-width: 0; }
 .bars .n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
