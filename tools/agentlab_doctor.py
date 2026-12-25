@@ -183,7 +183,7 @@ def http_json(url: str, method="GET", body=None, headers=None, timeout=10):
 
 def logtest(line: str) -> str:
     rc, out = run(f"printf '%s\\n' '{line}' | docker compose exec -T wazuh.manager /var/ossec/bin/wazuh-logtest", 60)
-    m = re.search(r"id: '(\d+)'", out)
+    m = re.search(r"\sid: '(\d+)'", out[out.find("Phase 3"):] if "Phase 3" in out else "")
     return m.group(1) if m else ""
 
 
