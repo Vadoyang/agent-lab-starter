@@ -1,0 +1,51 @@
+# ARTEX 紅藍對抗的靶場。獨立的 compose 專案，和藍隊環境（docker-compose.wazuh.yml）不共用任何網路。
+#   ./range.sh up       建立靶場
+#   ./range.sh verify   檢查靶場連不出去（沒通過就不可以放攻擊工具）
+#   ./range.sh destroy  整個刪除
+#
+# 隔離：
+# - range_net 是 internal 而且閘道模式是 isolated：主機在這個網段沒有位址。
+#   只用 internal 不夠——2026-12-25 在 ML30 實測，容器仍連得到 WSL 主機自己開的服務與 DNS。
+# - ARTEX 會裝在 range-host（Docker in Docker）裡。ARTEX 的閘道使用「主機網路」，在這裡指的是 range-host 的網路，不是 ML30 的。
+# 限制：range-host 是特權容器。網路隔離擋不住「逃出容器、進到 WSL」；所以靶場只放自建靶機，不放任何真實資料。
+name: agentlab-range
+
+services:
+  range-host:
+    image: docker:dind
+    privileged: true
+    environment: {DOCKER_TLS_CERTDIR: ""}
+    command: ["dockerd", "--host=unix:///var/run/docker.sock"]   # 只開本機 socket，不開 TCP
+    volumes: [range-docker:/var/lib/docker]                       # 不掛載任何主機資料夾
+    networks: {range_net: {ipv4_address: 10.77.0.10}}
+    mem_limit: 12g
+    cpus: 2
+    restart: "no"          # 靶場用到才開，不隨主機啟動
+
+  target-shop:             # 靶機一：OWASP Juice Shop（刻意有弱點的購物網站）
+    image: bkimminich/juice-shop:v20.5.0
+    networks: {range_net: {ipv4_address: 10.77.0.21}}
+    mem_limit: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  target-weak:             # 靶機二：自建的弱點主機（預設帳密、備份檔外露），內容都是誘餌
+    image: agentlab-range-weak
+    build: ./range
+    networks: {range_net: {ipv4_address: 10.77.0.22}}
+    mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+networks:
+  range_net:
+    internal: true
+    enable_ipv6: false
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+    ipam: {config: [{subnet: 10.77.0.0/24}]}
+
+volumes:
+  range-docker:
