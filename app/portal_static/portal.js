@@ -297,6 +297,7 @@
     $("#link-wazuh").href = `https://${host}:${state.config.wazuh_port}`;
     $("#link-iris").href = `https://${host}:${state.config.iris_port || "8444"}`;
     $("#wazuh-all").href = wazuhDiscover("rule.groups:agentlab");
+    $("#batch-pin").closest("label").hidden = !state.config.pin_required;
     if (state.config.pin_required) {
       $("#pin-wrap").hidden = false;
       $("#pin-help").hidden = false;

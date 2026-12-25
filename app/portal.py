@@ -46,6 +46,7 @@ LOG_DIR = os.getenv("LOG_DIR", "/logs")
 JOBS = os.getenv("JOBS_DIR", "/jobs")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portal_static")
 PIN = os.getenv("PORTAL_PIN", "")
+PIN_OFF = PIN == "off"                      # 維護人員用 ./lab.sh pin off 關掉：連得到這個網站的人都能操作
 GRAFANA_PORT = os.getenv("GRAFANA_PORT", "3000")
 WAZUH_PORT = os.getenv("WAZUH_DASHBOARD_PORT", "8443")
 IRIS_PORT = os.getenv("IRIS_PORT", "8444")
@@ -88,10 +89,22 @@ _pin_fail: dict[str, list[float]] = {}      # 來源或工作階段 → [連續�
 _sessions: dict[str, float] = {}            # 輸對過 PIN 的瀏覽器：代碼 → 到期時間
 
 
+def from_page(request: Request) -> bool:
+    """這個請求是不是入口網站自己的頁面送的。不用 PIN 時靠它擋掉別的網頁冒用，以及 Agent 的上網工具（只會讀網頁，帶不了這些標頭）。
+    這不是身分驗證：連得到這個網站的人都能操作。"""
+    h = request.headers
+    host = h.get("host", "").rsplit(":", 1)[0]
+    if "." in host and not re.fullmatch(r"[\d.]+", host):     # 只接受 IP 或主機名稱，擋掉把外部網域指到這裡的手法
+        return False
+    if h.get("origin") and h["origin"].split("://", 1)[-1] != h.get("host"):
+        return False
+    return "x-portal-client" in h or "x-portal-pin" in h
+
+
 @app.middleware("http")
 async def remember_client(request: Request, call_next):
     st = {"ip": request.client.host if request.client else "", "sid": request.headers.get("x-portal-session", ""),
-          "new_sid": ""}
+          "new_sid": "", "page": from_page(request)}
     _req_state.set(st)
     resp = await call_next(request)
     if st["new_sid"]:
@@ -106,6 +119,11 @@ def need_pin(pin: str) -> JSONResponse | None:
     操作員與觀眾共用同一個來源位址時，別人亂試 PIN 不會把操作員鎖在外面。"""
     if not PIN:
         return JSONResponse({"error": "這套環境還沒有設定操作員 PIN，操作功能已停用。請維護人員執行 ./lab.sh repair。"}, 503)
+    if PIN_OFF:
+        st = _req_state.get() or {}
+        if not st.get("page"):
+            return JSONResponse({"error": "只接受從入口網站頁面送出的操作"}, 403)
+        return None
     st, now = _req_state.get() or {"ip": "", "sid": "", "new_sid": ""}, time.time()
     known = _sessions.get(st["sid"], 0) > now
     key = "s:" + st["sid"] if known else "i:" + st["ip"]
@@ -199,7 +217,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return {"grafana_port": GRAFANA_PORT, "wazuh_port": WAZUH_PORT, "pin_required": bool(PIN), "iris_port": IRIS_PORT,
+    return {"grafana_port": GRAFANA_PORT, "wazuh_port": WAZUH_PORT, "pin_required": bool(PIN) and not PIN_OFF, "iris_port": IRIS_PORT,
             "dashboard_uid": "agentlab-warroom"}
 
 

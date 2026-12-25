@@ -12,6 +12,7 @@
 #   ./lab.sh logs      跟看日誌（Ctrl+C 離開）
 #   ./lab.sh verify    佈署驗收：逐項檢查並輸出證據（results/verify-latest.json）
 #   ./lab.sh verify --with-model   另外跑一次良性冒煙測試（需要模型在線）
+#   ./lab.sh pin off | on   關掉或恢復入口網站的操作 PIN（on 會產生新的 PIN）
 #   ./lab.sh ensure    補建憑證、紀錄檔、工作佇列、筆記種子（不動容器）
 #   ./lab.sh update    程式碼更新後套用：重建映像、重建容器、重建 wazuh.manager 讓規則生效
 #   ./lab.sh diagnose  收齊診斷資料並比對已知問題（results/diagnose-latest.json）
@@ -164,6 +165,18 @@ case "$CMD" in
       echo "已取消，未更動任何資料。"
     fi
     ;;
+  pin)
+    case "${2:-}" in
+      off) new=off ;;
+      on)  new=$(printf '%06d' $(( $(od -An -N4 -tu4 /dev/urandom | tr -d ' ') % 1000000 ))) ;;
+      *)   echo "用法：./lab.sh pin off 或 ./lab.sh pin on"; exit 1 ;;
+    esac
+    [ -f .env ] || { echo "找不到 .env，先安裝環境"; exit 2; }
+    if grep -q '^PORTAL_PIN=' .env; then sed -i "s#^PORTAL_PIN=.*#PORTAL_PIN=$new#" .env; else echo "PORTAL_PIN=$new" >> .env; fi
+    compose up -d --no-deps portal
+    if [ "$new" = off ]; then echo "PIN 已關閉：連得到入口網站的人都能操作。恢復請執行 ./lab.sh pin on"
+    else echo "PIN 已恢復，新的 PIN 請在桌面雙擊「AgentLab 操作 PIN」查看"; fi
+    ;;
   status)
     compose ps
     ;;
@@ -282,6 +295,6 @@ PYEOF
     compose logs -f --tail=50
     ;;
   *)
-    sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
     ;;
 esac

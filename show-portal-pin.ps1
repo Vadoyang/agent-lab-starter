@@ -17,6 +17,10 @@ if (-not $pin) {
   [System.Windows.MessageBox]::Show("讀不到操作 PIN。請確認實驗環境已經安裝完成，而且 WSL（$Distro）可以啟動。", $title, "OK", "Warning") | Out-Null
   exit 1
 }
+if ($pin -eq "off") {
+  [System.Windows.MessageBox]::Show("操作 PIN 目前是關閉的，入口網站可以直接操作，不用輸入。", $title, "OK", "Information") | Out-Null
+  exit 0
+}
 try { Set-Clipboard -Value $pin } catch { }
 
 $ip = (Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
