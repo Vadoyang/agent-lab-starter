@@ -54,7 +54,7 @@ param(
 $ErrorActionPreference = "Continue"
 $env:WSL_UTF8 = "1"
 $LinuxDir = "/root/agent-lab-starter"
-$Ports = @(8080, 3000, 8443)
+$Ports = @(8080, 3000, 8443, 8444)
 $checks = New-Object System.Collections.ArrayList
 if (-not $Report) { $Report = Join-Path $PSScriptRoot ("deploy-report-" + $Stage.ToLower() + ".json") }
 # WSL 虛擬磁碟位置：參數優先，否則沿用 install-windows.ps1 記下的位置
@@ -236,7 +236,7 @@ if ($Stage -eq "Pre") {
   Add-Check "W11" "以系統管理員身分執行（install-windows.ps1 需要）" $false $(if ($isAdmin) { "pass" } else { "warn" }) "admin=$isAdmin"
   $busy = @($Ports | Where-Object { Test-Tcp "127.0.0.1" $_ })
   $res = if ($busy.Count -eq 0) { "pass" } elseif ($distros -contains $Distro) { "warn" } else { "fail" }
-  Add-Check "W12" "8080／3000／8443 尚未被其他程式占用（重跑安裝時若是本環境自己在用則為 warn）" $true $res "in_use=$($busy -join ',')"
+  Add-Check "W12" "8080／3000／8443／8444 尚未被其他程式占用（重跑安裝時若是本環境自己在用則為 warn）" $true $res "in_use=$($busy -join ',')"
 }
 else {
   # ---------------------------------------------------------------- 佈署後驗收
@@ -263,7 +263,7 @@ else {
   if (Get-Command Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
     $rules = @($Ports | ForEach-Object { [bool](Get-NetFirewallHyperVRule -Name "AgentLab-$_" -ErrorAction SilentlyContinue) })
     $res = if (-not ($rules -contains $false)) { "pass" } elseif (-not $isAdmin) { "warn" } else { "fail" }
-    Add-Check "P04" "Hyper-V 防火牆已開 8080／3000／8443（區網連入用）" $true $res "rules=$($rules -join ',') admin=$isAdmin"
+    Add-Check "P04" "Hyper-V 防火牆已開 8080／3000／8443／8444（區網連入用）" $true $res "rules=$($rules -join ',') admin=$isAdmin"
   } else {
     Add-Check "P04" "Hyper-V 防火牆指令不存在" $true "warn" "區網其他電腦可能連不到"
   }

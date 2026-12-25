@@ -79,7 +79,7 @@ New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Transcript = Join-Path $LogDir ("install-windows-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
 try { Start-Transcript -Path $Transcript -Append | Out-Null } catch { }
 $env:WSL_UTF8 = "1"          # 讓 wsl.exe 輸出 UTF-8（舊版是 UTF-16，字串比對會失敗）
-$Ports = @(8080, 3000, 8443)  # 入口網站、Grafana、Wazuh dashboard
+$Ports = @(8080, 3000, 8443, 8444)  # 入口網站、Grafana、Wazuh dashboard、DFIR-IRIS
 $LinuxDir = "/root/agent-lab-starter"
 $WslDirMarker = Join-Path $LogDir "wsl-dir.txt"   # 記住 -WslDir，重開機後重跑與驗收時沿用
 
@@ -342,7 +342,7 @@ if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
         -VMCreatorId $wslVmCreator -Protocol TCP -LocalPorts $p | Out-Null
     }
   }
-  Ok "已建立 Hyper-V 防火牆規則：AgentLab-8080／3000／8443。"
+  Ok "已建立 Hyper-V 防火牆規則：AgentLab-8080／3000／8443／8444。"
 } else {
   Warn "這台 Windows 沒有 Hyper-V 防火牆指令；本機瀏覽器可以用，但區網其他電腦可能連不到。"
 }
@@ -448,6 +448,7 @@ Write-Host ""
 Write-Host "  入口網站（從這裡開始）  http://localhost:8080   區網其他電腦：http://${ip}:8080" -ForegroundColor Green
 Write-Host "  Grafana 戰情室          http://localhost:3000"
 Write-Host "  Wazuh                   https://localhost:8443（自簽憑證）"
+Write-Host "  DFIR-IRIS（案件）       https://localhost:8444（自簽憑證；帳號 administrator，密碼：在 WSL 的安裝資料夾執行 grep ^IRIS_ADM_PASSWORD= .env）"
 Write-Host ""
 $base = Get-DistroBasePath $Distro
 if ($base) { Info "WSL 虛擬磁碟（Docker 映像與資料）：$base" }

@@ -40,9 +40,33 @@ ensure_certs() {
 # wazuh_manager.conf 的 <only-future-events>no</only-future-events>）。
 # 若不預建：manager 先啟動、檔案稍後才由治理元件生成，logcollector 開機時開檔失敗，
 # 會漏掉冷啟動後第一批事件（第一次實驗的告警可能為 0）。對 ELK 版為無害的多餘動作。
+# DFIR-IRIS：密碼與金鑰還是範例值（或沒有）時換成亂數；網頁入口的自簽憑證不存在時產生。
+# 已經有值就不動：IRIS 的管理員密碼只在第一次啟動時生效，之後改 .env 不會改到 IRIS 裡的密碼。
+ensure_iris() {
+  [ -f .env ] || return 0
+  grep -q '^COMPOSE_PROFILES=.*iris' .env || return 0
+  local k v
+  for k in IRIS_ADM_PASSWORD IRIS_ADM_API_KEY IRIS_DB_PASSWORD IRIS_DB_ADMIN_PASSWORD IRIS_SECRET_KEY IRIS_PASSWORD_SALT; do
+    v=$(grep -E "^${k}=" .env | head -1 | cut -d= -f2-)
+    case "$v" in ""|change-me*)
+      v=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+      [ "$k" = IRIS_ADM_PASSWORD ] && v="Aa1-${v:0:20}"
+      if grep -qE "^${k}=" .env; then sed -i "s#^${k}=.*#${k}=${v}#" .env; else echo "${k}=${v}" >> .env; fi ;;
+    esac
+  done
+  mkdir -p config/iris_certs
+  if [ ! -s config/iris_certs/iris_cert.pem ] || [ ! -s config/iris_certs/iris_key.pem ]; then
+    openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes -subj "/CN=iris.agentlab" \
+      -keyout config/iris_certs/iris_key.pem -out config/iris_certs/iris_cert.pem >/dev/null 2>&1 \
+      || echo "[警告] 無法產生 IRIS 網頁憑證（需要 openssl）；IRIS 的網頁入口會起不來，其餘不受影響。"
+    chmod 644 config/iris_certs/iris_key.pem 2>/dev/null || true
+  fi
+}
+
 ensure_logs() {
+  ensure_iris
   mkdir -p logs results
-  for f in toolproxy-decisions agent-events sink-hits approvals actions soar-decisions guard-decisions llm-calls; do
+  for f in toolproxy-decisions agent-events sink-hits approvals actions soar-decisions guard-decisions llm-calls soar-cases; do
     [ -e "logs/$f.ndjson" ] || : > "logs/$f.ndjson"
   done
   # Agent 的執行環境只能寫自己的子資料夾（logs/governed、logs/baseline），其餘紀錄對它是唯讀

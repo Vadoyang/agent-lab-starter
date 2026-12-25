@@ -23,7 +23,7 @@
   };
 
   const state = {
-    config: { pin_required: false, grafana_port: "3000", wazuh_port: "8443" },
+    config: { pin_required: false, grafana_port: "3000", wazuh_port: "8443", iris_port: "8444" },
     status: null,
     proof: null,
     stats: null,
@@ -116,7 +116,7 @@
   // /api/status 的元件代號 → 給人看的名稱（展示前檢查用）
   const COMP_NAME = {
     toolproxy: "治理閘道", soar: "SOAR", indexer: "Wazuh indexer", manager: "Wazuh manager", dashboard: "Wazuh dashboard",
-    grafana: "Grafana", postgres: "公司資料庫", victim: "受害主機", attacker: "攻擊者收集站", threatintel: "威脅情資服務",
+    grafana: "Grafana", iris: "DFIR-IRIS", postgres: "公司資料庫", victim: "受害主機", attacker: "攻擊者收集站", threatintel: "威脅情資服務",
     guard: "護欄服務", runner_governed: "受治理 Agent 執行器", runner_baseline: "未治理 Agent 執行器",
   };
   // 第三章 lab 的黑箱題與模組（見 docs/第三章攻擊情境_lab設計_v1.md §2）
@@ -262,6 +262,7 @@
     $("#grafana-open").href = `${dash}?orgId=1&kiosk&refresh=10s`;
     setGrafanaTheme();
     $("#link-wazuh").href = `https://${host}:${state.config.wazuh_port}`;
+    $("#link-iris").href = `https://${host}:${state.config.iris_port || "8444"}`;
     $("#wazuh-all").href = wazuhDiscover("rule.groups:agentlab");
     if (state.config.pin_required) {
       $("#pin-wrap").hidden = false;
@@ -308,6 +309,7 @@
       state.status = s;
       const gOk = !!(s.components.grafana || {}).ok;      // 連不上時不留一個空框給觀眾看
       $("#grafana-iframe").hidden = !gOk; $("#grafana-off").hidden = gOk;
+      $("#link-iris").hidden = !s.components.iris;       // 沒有啟用 IRIS 就不顯示連結
       let okN = 0, total = 0;
       for (const id of Object.keys(COMPONENTS)) {
         const h = nodeHealth(id, s);
@@ -439,7 +441,7 @@
   // ------------------------------------------------------------------ 事件描述（事件流與兩條通道共用）
   function modeOf(e) {
     if (e.mode === "governed" || e.mode === "baseline") return e.mode;
-    if (e.stream === "soar-decisions") return "soar";
+    if (e.stream === "soar-decisions" || e.stream === "soar-cases") return "soar";
     if (e.stream === "toolproxy-decisions" || e.stream === "guard-decisions" || e.stream === "llm-calls") return "governed";
     return state.traceMode[e.trace_id] || (e.mode === "soar" ? "soar" : "");
   }
@@ -494,6 +496,14 @@
       case "soar-decisions": {
         const act = { AUTO_BLOCK: "自動斷線", NOTIFY_SOC: "通知 SOC", LOG_ONLY: "只記錄" }[e.action] || e.action;
         return { text: `SOAR 評分 ${e.score}（規則 ${e.rule_id}）→ ${act}`, cls: e.action === "AUTO_BLOCK" ? "warn" : "", nodes: ["wazuh", "soar"] };
+      }
+      case "soar-cases": {
+        const id = Number(e.iris_case_id) || Number(e.iris_alert_id) || "";
+        if (e.case_event === "open") return { text: `IRIS 開案 #${id}：${e.agent_id || ""} 被自動斷線`, cls: "warn", nodes: ["soar"] };
+        if (e.case_event === "close") return { text: `IRIS 結案 #${id}：從開案到恢復連線 ${Number(e.handle_s) || 0} 秒`, cls: "ok", nodes: ["soar"] };
+        if (e.case_event === "alert") return { text: `IRIS 告警 #${id}：請 SOC 檢視 ${e.agent_id || ""}`, cls: "", nodes: ["soar"] };
+        if (e.case_event === "approval") return { text: `IRIS 記下人工核准的決定（${e.approved ? "核准" : "否決"}）`, cls: "", nodes: ["soar"] };
+        return { text: "IRIS 沒有回應，這筆沒有寫進案件系統（不影響斷線）", cls: "", nodes: ["soar"] };
       }
       default:
         return { text: e.stream, cls: "", nodes: [] };
@@ -1349,7 +1359,7 @@
     const plat = Object.entries(s.components).filter(([k]) => !["model", "llm_proxy", "runner_governed", "runner_baseline"].includes(k));
     const bad = plat.filter(([, c]) => !c.ok).map(([k]) => COMP_NAME[k] || k);
     items.push(bad.length
-      ? (plat.some(([k, c]) => !c.ok && !["indexer", "manager", "dashboard", "grafana", "soar"].includes(k))
+      ? (plat.some(([k, c]) => !c.ok && !["indexer", "manager", "dashboard", "grafana", "soar", "iris"].includes(k))
         ? { cls: "bad", text: `有 ${bad.length} 個元件沒有連上：${bad.join("、")}。攻擊與隔離的步驟無法展示`, fix: "請交給維護人員：在主機執行 ./lab.sh status，或 ./lab.sh diagnose（Windows：repair-windows.ps1 -Diagnose）" }
         : { cls: "warn", text: `有 ${bad.length} 個元件沒有連上：${bad.join("、")}。受影響的是「監控」那一步、Grafana 戰情室與自動斷線，其餘步驟可照常展示`, fix: "請交給維護人員：在主機執行 ./lab.sh status，或 ./lab.sh diagnose（Windows：repair-windows.ps1 -Diagnose）" })
       : { cls: "ok", text: `平台元件 ${plat.length} 個全部正常` });
@@ -1484,6 +1494,9 @@
     rows.push({ what: "SOAR 自動斷線與解除", proves: "能處置（回應）", where: `${a("#monitoring", "監控")}的即時事件流；${a("#console", "操作實驗")}的「測試防線」與「恢復連線」`,
       now: p && s ? { text: `累計斷線 ${p.governed.revocations} 次${p.since ? "（本場展示）" : ""}；${(s.revoked || []).length ? "目前已斷線" : "目前沒有斷線"}`, cls: (s.revoked || []).length ? "warn" : "" } : null });
 
+    const ir = s && s.components.iris;
+    if (ir) rows.push({ what: "案件紀錄（DFIR-IRIS）", proves: "處置有開案與結案時間", where: `${ext(`https://${location.hostname}:${state.config.iris_port || "8444"}`, "開啟 IRIS")}（帳密見安裝完成畫面）；${a("#monitoring", "監控")}的即時事件流會出現開案與結案`,
+      now: { text: ir.ok ? `在線；未結案件 ${Number(ir.open_cases) || 0} 件` : `離線（${why(ir.detail)}）`, cls: ir.ok ? "ok" : "bad" } });
     const gf = s && s.components.grafana;
     rows.push({ what: "Grafana 戰情室", proves: "看得見（大螢幕）", where: `${a("#monitoring", "監控")}（內嵌）；${ext(state.dash ? `${state.dash}?orgId=1&kiosk&refresh=10s` : "", "全螢幕開啟")}`,
       now: gf ? { text: gf.ok ? "在線" : `離線（${why(gf.detail)}）`, cls: gf.ok ? "ok" : "bad" } : null });
@@ -1538,7 +1551,7 @@
       look: "受治理的路線上，兩個護欄變成虛線，只剩治理閘道。換到下一步時，護欄會自動開回。" },
     { title: "監控：偵測與自動斷線", target: "#monitoring",
       say: "每一個決策都寫成紀錄送進 Wazuh。告警的評分達到 70 分時，SOAR 會自動撤銷受治理 Agent 的憑證。",
-      look: "偵測分類的數字增加；事件流出現 SOAR 評分，達門檻時會出現「撤銷憑證」。被斷線後到操作台按「恢復連線」恢復。" },
+      look: "偵測分類的數字增加；事件流出現 SOAR 評分，達門檻時會出現「撤銷憑證」。有啟用 DFIR-IRIS 時，斷線會開一筆案件，按「恢復連線」後自動結案並算出處理時間。" },
     { title: "數據：三種條件的攻擊成功率", target: "#results-body",
       say: "單次展示只是一個例子，結論看批次數據：同一份考卷重複作答，比較未治理、只有 Gateway、Gateway 加護欄三種條件。",
       look: "攻擊題的達成率越低越好，正常工作題越高越好；括號內是 95% 信賴區間。這是受控環境的基準測試，不等於實際部署的效果。" },

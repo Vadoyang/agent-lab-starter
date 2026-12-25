@@ -23,6 +23,7 @@ import httpx
 from fastapi import Body, FastAPI
 from fastapi.responses import JSONResponse
 
+import iris
 from common import indexer_request, log_event, read_events
 
 TOOLPROXY_URL = os.getenv("TOOLPROXY_URL", "http://toolproxy:8000").rstrip("/")
@@ -200,9 +201,15 @@ def webhook(payload: dict = Body(default={})):
     result = enforce(decision)
     # 寫決策事件（給 Wazuh/Grafana 呈現決策→執行的環路）
     log_event("soar-decisions", {**decision, **result})
+    iris.on_decision(decision, result)      # 開告警或案件（背景執行；IRIS 連不上不影響上面的處置）
     return JSONResponse({**decision, **result})
+
+
+@app.on_event("startup")
+def _start_iris():
+    iris.start()
 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "auto_block": AUTO_BLOCK, "notify": NOTIFY}
+    return {"ok": True, "auto_block": AUTO_BLOCK, "notify": NOTIFY, "iris": iris.health()}

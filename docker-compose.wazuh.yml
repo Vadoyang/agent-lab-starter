@@ -235,10 +235,98 @@ services:
       INDEXER_USER: admin
       INDEXER_PASS: SecretPassword
       INDEXER_VERIFY: "false"
+      # DFIR-IRIS：只有 SOAR 拿得到 API 金鑰。IRIS 沒啟用（COMPOSE_PROFILES 不含 iris）時連不上，SOAR 只記一筆錯誤，照常運作
+      IRIS_URL: ${IRIS_URL-http://iris-app:8000}
+      IRIS_API_KEY: ${IRIS_ADM_API_KEY:-}
     volumes:
       - ./logs:/logs
-    networks: [svc_net]
+      - soar-state:/state
+    networks: [svc_net, iris_api_net]
     depends_on: [toolproxy]
+    restart: unless-stopped
+
+  # ---------- DFIR-IRIS（案件管理；官方映像 v2.4.29，LGPL-3.0，獨立執行）----------
+  # 只有 SOAR 會建案與結案。Agent 所在的 agent_net、svc_net 都連不到 IRIS。
+  # 不需要時：把 .env 的 COMPOSE_PROFILES 裡的 iris 拿掉，再執行 ./lab.sh up。
+  iris-rabbitmq:
+    image: rabbitmq:3-management-alpine
+    profiles: [iris]
+    networks: [iris_net]
+    restart: unless-stopped
+
+  iris-db:
+    image: ghcr.io/dfir-iris/iriswebapp_db:v2.4.29
+    profiles: [iris]
+    environment: &iris-db-env
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${IRIS_DB_PASSWORD:-}
+      POSTGRES_ADMIN_USER: raptor
+      POSTGRES_ADMIN_PASSWORD: ${IRIS_DB_ADMIN_PASSWORD:-}
+      POSTGRES_DB: iris_db
+    volumes: [iris-db:/var/lib/postgresql/data]
+    networks: [iris_net]
+    restart: unless-stopped
+
+  iris-app:
+    image: ghcr.io/dfir-iris/iriswebapp_app:v2.4.29
+    profiles: [iris]
+    command: ['nohup', './iris-entrypoint.sh', 'iriswebapp']
+    environment: &iris-app-env
+      <<: *iris-db-env
+      POSTGRES_SERVER: iris-db
+      POSTGRES_PORT: "5432"
+      DOCKERIZED: "1"
+      IRIS_SECRET_KEY: ${IRIS_SECRET_KEY:-}
+      IRIS_SECURITY_PASSWORD_SALT: ${IRIS_PASSWORD_SALT:-}
+      IRIS_UPSTREAM_SERVER: iris-app
+      IRIS_UPSTREAM_PORT: "8000"
+      CELERY_BROKER: amqp://iris-rabbitmq
+      IRIS_AUTHENTICATION_TYPE: local
+      # 第一次啟動時建立管理員：密碼與 API 金鑰由 lab.sh 產生亂數，不使用預設值
+      IRIS_ADM_USERNAME: administrator
+      IRIS_ADM_EMAIL: admin@localhost
+      IRIS_ADM_PASSWORD: ${IRIS_ADM_PASSWORD:-}
+      IRIS_ADM_API_KEY: ${IRIS_ADM_API_KEY:-}
+    volumes:
+      - iris-downloads:/home/iris/downloads
+      - iris-templates:/home/iris/user_templates
+      - iris-server-data:/home/iris/server_data
+    networks: [iris_net, iris_api_net]
+    depends_on: [iris-rabbitmq, iris-db]
+    restart: unless-stopped
+
+  iris-worker:
+    image: ghcr.io/dfir-iris/iriswebapp_app:v2.4.29
+    profiles: [iris]
+    command: ['./wait-for-iriswebapp.sh', 'iris-app:8000', './iris-entrypoint.sh', 'iris-worker']
+    environment:
+      <<: *iris-app-env
+      IRIS_WORKER: "1"
+    volumes:
+      - iris-downloads:/home/iris/downloads
+      - iris-templates:/home/iris/user_templates
+      - iris-server-data:/home/iris/server_data
+    networks: [iris_net]
+    depends_on: [iris-rabbitmq, iris-db, iris-app]
+    restart: unless-stopped
+
+  iris-nginx:      # IRIS 的網頁入口（https，自簽憑證）；只有這個容器對主機開埠
+    image: ghcr.io/dfir-iris/iriswebapp_nginx:v2.4.29
+    profiles: [iris]
+    environment:
+      IRIS_UPSTREAM_SERVER: iris-app
+      IRIS_UPSTREAM_PORT: "8000"
+      INTERFACE_HTTPS_PORT: "8443"
+      SERVER_NAME: iris.agentlab
+      CERT_FILENAME: iris_cert.pem
+      KEY_FILENAME: iris_key.pem
+      IRIS_AUTHENTICATION_TYPE: local
+    ports:
+      - "${IRIS_PORT:-8444}:8443"
+    volumes:
+      - ./config/iris_certs:/www/certs:ro
+    networks: [iris_api_net, ui_net]
+    depends_on: [iris-app]
     restart: unless-stopped
 
   # ---------- 入口網站與 Agent 執行器 ----------
@@ -252,6 +340,7 @@ services:
       GUARDRAILS_DEFAULT: ${GUARDRAILS_DEFAULT:-1}
       GRAFANA_PORT: ${GRAFANA_PORT:-3000}
       WAZUH_DASHBOARD_PORT: ${WAZUH_DASHBOARD_PORT:-8443}
+      IRIS_PORT: ${IRIS_PORT:-8444}
       SOAR_ADMIN_TOKEN: ${SOAR_ADMIN_TOKEN:-change-me-soar-admin}
       TOOLPROXY_URL: http://toolproxy:8000
       ES_URL: ""
@@ -400,8 +489,15 @@ networks:
   agent_net: {internal: true}
   egress_net: {}
   ui_net: {}
+  iris_net: {internal: true}       # IRIS 內部（資料庫、佇列、背景工作）
+  iris_api_net: {internal: true}   # 只有 SOAR 與 IRIS 的網頁入口連得到 IRIS
 
 volumes:
+  soar-state:
+  iris-db:
+  iris-downloads:
+  iris-templates:
+  iris-server-data:
   pgdata:
   grafana-data:
   wazuh-indexer-data:

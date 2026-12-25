@@ -12,7 +12,7 @@
 
   修法代碼：
     WF1  啟動 WSL 與 Docker，起齊容器（./lab.sh up）
-    WF2  重建 Hyper-V 防火牆規則 AgentLab-8080／3000／8443（需要系統管理員）
+    WF2  重建 Hyper-V 防火牆規則 AgentLab-8080／3000／8443／8444（需要系統管理員）
     WF3  重建登入後自動啟動的排程工作（需要系統管理員）
     WF4  修正 .wslconfig（保留原記憶體值）並重啟 WSL
     WF5  mirrored 網路無效時的備援：netsh portproxy 轉送三個埠到 WSL（需要系統管理員）
@@ -46,7 +46,7 @@ param(
 $ErrorActionPreference = "Continue"
 $env:WSL_UTF8 = "1"
 $LinuxDir = "/root/agent-lab-starter"
-$Ports = @(8080, 3000, 8443)
+$Ports = @(8080, 3000, 8443, 8444)
 $LogDir = Join-Path $PSScriptRoot "deploy-logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Stamp = Get-Date -Format "yyyyMMdd-HHmmss"

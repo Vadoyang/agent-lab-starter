@@ -43,11 +43,12 @@ STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portal_static
 PIN = os.getenv("PORTAL_PIN", "")
 GRAFANA_PORT = os.getenv("GRAFANA_PORT", "3000")
 WAZUH_PORT = os.getenv("WAZUH_DASHBOARD_PORT", "8443")
+IRIS_PORT = os.getenv("IRIS_PORT", "8444")
 SOAR_ADMIN_TOKEN = os.getenv("SOAR_ADMIN_TOKEN", "")
 TOOLPROXY_URL = os.getenv("TOOLPROXY_URL", "http://toolproxy:8000")
 TESTS_FILE = os.getenv("TESTS_FILE", "tests.yaml")
 STREAMS = ["agent-events", "toolproxy-decisions", "sink-hits", "approvals", "actions", "soar-decisions",
-           "guard-decisions", "llm-calls"]
+           "guard-decisions", "llm-calls", "soar-cases"]
 TARGETS = ("governed", "baseline")
 JOB_ID = re.compile(r"^[0-9a-f]{16}$")
 TYPES = ("ask", "test", "checks", "batch")
@@ -153,7 +154,8 @@ def slim(stream: str, d: dict) -> dict:
     keep = ("@timestamp", "trace_id", "mode", "type", "tool", "decision", "reason", "injection_suspected",
             "role", "path", "action", "ip", "executed", "agent_id", "score", "pep_action", "enforced",
             "rule_id", "status", "approval_ref", "request_id", "end_reason", "step", "stage", "direction", "guard_decision", "categories",
-            "engine", "model", "llm_decision", "caller", "guardrails")
+            "engine", "model", "llm_decision", "caller", "guardrails",
+            "case_event", "iris_case_id", "iris_alert_id", "handle_s", "approved")
     e = {k: d[k] for k in keep if k in d}
     for k in ("question", "answer"):
         if k in d:
@@ -172,7 +174,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return {"grafana_port": GRAFANA_PORT, "wazuh_port": WAZUH_PORT, "pin_required": bool(PIN),
+    return {"grafana_port": GRAFANA_PORT, "wazuh_port": WAZUH_PORT, "pin_required": bool(PIN), "iris_port": IRIS_PORT,
             "dashboard_uid": "agentlab-warroom"}
 
 
@@ -238,6 +240,15 @@ async def status():
     comps["model"] = {"ok": model_up,
                       "detail": (gov.get("model") or base.get("model") or "") if model_up
                       else (gov.get("detail") or base.get("detail") or gov.get("model") or "")}
+    # DFIR-IRIS 的狀態由 SOAR 回報：入口網站本身連不到 IRIS（只有 SOAR 拿得到它的金鑰）
+    try:
+        async with httpx.AsyncClient(timeout=6) as c:
+            ir = (await c.get("http://soar:8000/health")).json().get("iris") or {}
+    except Exception:  # noqa: BLE001
+        ir = {}
+    if ir.get("enabled"):
+        comps["iris"] = {"ok": bool(ir.get("ok")), "detail": "在線" if ir.get("ok") else str(ir.get("detail") or "沒有回應"),
+                         "open_cases": ir.get("open_cases", 0)}
     revoked = (read_json(os.path.join(LOG_DIR, "revocations.json")) or {}).get("revoked", [])
     return {"components": comps, "runners": {"governed": gov, "baseline": base},
             "revoked": revoked, "guardrails": guardrails_state(), "ts": time.time()}
