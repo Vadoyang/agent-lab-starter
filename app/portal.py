@@ -21,6 +21,7 @@ import csv
 import datetime
 import json
 import contextvars
+import hashlib
 import hmac
 import os
 import re
@@ -30,7 +31,7 @@ import uuid
 import httpx
 import yaml
 from fastapi import Body, FastAPI, Header, Request
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import secrets
@@ -63,7 +64,16 @@ VERIFY_FILE = re.compile(r"^verify-\d{8}-\d{6}\.json$")
 NO_RESULTS = "入口網站讀不到 results 資料夾（docker-compose 沒有把 ./results 掛進 portal；請執行 ./lab.sh update）"
 
 app = FastAPI(title="agentlab-portal", docs_url=None, redoc_url=None)
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+class FreshStatic(StaticFiles):
+    """每次都向伺服器確認檔案有沒有更新（沒變就回 304）。否則更新後瀏覽器會拿舊的樣式與程式配新的網頁，畫面壞掉。"""
+
+    def file_response(self, *a, **kw):
+        r = super().file_response(*a, **kw)
+        r.headers["Cache-Control"] = "no-cache"
+        return r
+
+
+app.mount("/static", FreshStatic(directory=STATIC), name="static")
 
 
 # ---------------------------------------------------------------- 共用
@@ -174,7 +184,13 @@ def slim(stream: str, d: dict) -> dict:
 # ---------------------------------------------------------------- 頁面
 @app.get("/")
 def index():
-    return FileResponse(os.path.join(STATIC, "index.html"))
+    # 網址帶上檔案內容的雜湊：已經被瀏覽器快取的舊檔也不會再被拿來用
+    with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as f:
+        page = f.read()
+    for name in ("portal.css", "portal.js"):
+        with open(os.path.join(STATIC, name), "rb") as f:
+            page = page.replace(f"/static/{name}", f"/static/{name}?v={hashlib.sha256(f.read()).hexdigest()[:12]}")
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/config")
