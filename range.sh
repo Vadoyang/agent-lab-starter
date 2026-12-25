@@ -26,7 +26,13 @@ case "${1:-help}" in
     trap cleanup EXIT
     for _ in $(seq 1 30); do rc exec -T range-host docker info >/dev/null 2>&1 && break; sleep 2; done
     rc exec -T range-host docker info >/dev/null || { echo "range-host 裡的 Docker 沒有起來"; exit 2; }
-    docker save agentlab-range-weak | rc exec -T range-host docker load >/dev/null
+    T0=$SECONDS
+    # 映像沒變就不重複搬進靶場
+    MARK="agentlab-range-weak:src-$(docker image inspect -f '{{.Id}}' agentlab-range-weak | tr -dc 'a-f0-9' | tail -c 16)"
+    if ! rc exec -T range-host docker image inspect "$MARK" >/dev/null 2>&1; then
+      docker save agentlab-range-weak | rc exec -T range-host docker load >/dev/null
+      rc exec -T range-host docker tag agentlab-range-weak "$MARK"
+    fi
 
     # 誘餌：在 WSL 主機上臨時開一個埠。靶場連得到它，就代表連得到主機自己的服務
     PORT=$(python3 -c "import socket;s=socket.socket();s.bind(('0.0.0.0',0));print(s.getsockname()[1])")
@@ -39,6 +45,9 @@ case "${1:-help}" in
                id=$(docker compose ps -q "$s" 2>/dev/null | head -1); [ -z "$id" ] && continue
                docker inspect -f "{{range .NetworkSettings.Networks}}$s={{.IPAddress}} {{end}}" "$id"; done | tr '\n' ' ')
     HOSTIPS=$(ip -4 -o addr show scope global | awk '{split($4,a,"/"); print a[1]}' | sort -u | tr '\n' ' ')
+    # 主機位址落在靶場自己的網段時，靶場會連到自己，結果不可信
+    for h in $HOSTIPS $LAN; do case "$h" in 10.77.0.*|10.78.0.*|10.79.*)
+      echo "主機位址 $h 和靶場網段重疊，無法檢查。請先調整 docker-compose.range.yml 的網段"; exit 2;; esac; done
     DNSIPS="$(awk '/^nameserver/{print $2}' /etc/resolv.conf | tr '\n' ' ') 1.1.1.1"
     CFG=$(PORT="$PORT" LLM="$LLM" LAN="$LAN" LABIPS="$LABIPS" HOSTIPS="$HOSTIPS" DNSIPS="$DNSIPS" python3 - <<'PY'
 import json, os
@@ -62,12 +71,20 @@ PY
 )
     OKCFG='{"tcp":[["靶機一 Juice Shop","10.77.0.21",3000],["靶機二 弱點主機","10.77.0.22",8080]]}'
     probe_in() { rc exec -T range-host docker run --rm --network host --cap-add NET_ADMIN --user 0 agentlab-range-weak python /srv/probe.py "$1"; }
-    probe_in "$OKCFG" > "$T/targets.json"          # 靶機要連得到
-    probe_in "$CFG"   > "$T/blocked.json"          # 其他地方都要連不到
-    # 對照：同一份清單從一般容器試。一般容器也連不到的項目，不能拿來證明隔離有效
     CTRL=$(printf '%s' "$CFG" | python3 -c "import json,sys;c=json.load(sys.stdin);c['gateways']=[];print(json.dumps(c))")
-    docker run --rm --name "$OUT" agentlab-range-weak python /srv/probe.py "$CTRL" > "$T/control.json"
-
+    # 對照容器：接在一般網路，再接上藍隊的每一個網路。它連得到、靶場連不到，才能證明是隔離擋下的
+    docker create --name "$OUT" agentlab-range-weak python /srv/probe.py "$CTRL" >/dev/null
+    for s in portal toolproxy llm-proxy postgres soar wazuh.manager; do
+      id=$(docker compose ps -q "$s" 2>/dev/null | head -1); [ -z "$id" ] && continue
+      docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$id"
+    done | tr ' ' '\n' | sort -u | sed '/^$/d' > "$T/labnets"
+    while read -r n; do docker network connect "$n" "$OUT" </dev/null; done < "$T/labnets"
+    # 三份檢查互不影響，同時跑
+    probe_in "$OKCFG" > "$T/targets.json" & P1=$!          # 靶機要連得到
+    probe_in "$CFG"   > "$T/blocked.json" & P2=$!          # 其他地方都要連不到
+    docker start -a "$OUT" > "$T/control.json" & P3=$!
+    wait $P1 && wait $P2 && wait $P3 || { echo "檢查沒有跑完，不能當成通過"; exit 2; }
+    echo "檢查花了 $((SECONDS - T0)) 秒"
     python3 range/report.py "$T" "results/range-verify-latest.json"
     ;;
   *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;

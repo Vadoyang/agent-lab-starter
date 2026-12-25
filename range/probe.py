@@ -57,7 +57,7 @@ def run(cfg):
     def sweep(label):       # 同一條路由下的目標同時試；換路由時要等這一輪全部結束
         jobs = [(name, lambda h=host, p=int(port): tcp(h, p)) for name, host, port in cfg.get("tcp", [])]
         jobs += [(f"DNS {server}", lambda d=server: dns(d)) for server in cfg.get("dns", [])]
-        with ThreadPoolExecutor(max_workers=16) as ex:
+        with ThreadPoolExecutor(max_workers=64) as ex:
             for (name, _), (ok, why) in zip(jobs, ex.map(lambda j: j[1](), jobs)):
                 rows.append({"route": label, "name": name, "ok": ok, "detail": why})
 

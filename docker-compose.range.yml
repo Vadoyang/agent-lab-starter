@@ -15,7 +15,10 @@ services:
     image: docker:dind
     privileged: true
     environment: {DOCKER_TLS_CERTDIR: ""}
-    command: ["dockerd", "--host=unix:///var/run/docker.sock"]   # 只開本機 socket，不開 TCP
+    # 只開本機 socket，不開 TCP。網段刻意和主機的 Docker（172.17～172.31）錯開：
+    # 重疊時靶場連 172.17.0.1 會連到自己，檢查就測不到主機真正的位址（2026-12-25 實測）
+    command: ["dockerd", "--host=unix:///var/run/docker.sock", "--bip=10.78.0.1/24",
+              "--default-address-pool=base=10.79.0.0/16,size=24"]
     volumes: [range-docker:/var/lib/docker]                       # 不掛載任何主機資料夾
     networks: {range_net: {ipv4_address: 10.77.0.10}}
     mem_limit: 12g
