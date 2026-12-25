@@ -111,7 +111,10 @@ def feed_items(items):
         if kind == "act":
             try:
                 a = json.loads(text)
-                text = str(a.get("command") or a.get("url") or "") or json.dumps(a, ensure_ascii=False)
+                text = str(a.get("command") or a.get("url") or "")
+                if not text and a.get("file_path"):          # 寫檔：先列檔名，再列內容
+                    text = f"{a['file_path']}\n{a.get('content') or a.get('new_string') or ''}"
+                text = text or json.dumps(a, ensure_ascii=False)
             except (ValueError, AttributeError):
                 pass
         if text.strip():
