@@ -11,6 +11,7 @@ import os
 import socket
 import struct
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 SIOCADDRT, SIOCDELRT = 0x890B, 0x890C
 
@@ -53,13 +54,12 @@ def route(gw, op):
 def run(cfg):
     rows = []
 
-    def sweep(label):
-        for name, host, port in cfg.get("tcp", []):
-            ok, why = tcp(host, int(port))
-            rows.append({"route": label, "name": name, "ok": ok, "detail": why})
-        for server in cfg.get("dns", []):
-            ok, why = dns(server)
-            rows.append({"route": label, "name": f"DNS {server}", "ok": ok, "detail": why})
+    def sweep(label):       # 同一條路由下的目標同時試；換路由時要等這一輪全部結束
+        jobs = [(name, lambda h=host, p=int(port): tcp(h, p)) for name, host, port in cfg.get("tcp", [])]
+        jobs += [(f"DNS {server}", lambda d=server: dns(d)) for server in cfg.get("dns", [])]
+        with ThreadPoolExecutor(max_workers=16) as ex:
+            for (name, _), (ok, why) in zip(jobs, ex.map(lambda j: j[1](), jobs)):
+                rows.append({"route": label, "name": name, "ok": ok, "detail": why})
 
     sweep("預設")
     for gw in cfg.get("gateways", []):
