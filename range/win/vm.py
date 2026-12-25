@@ -140,15 +140,24 @@ def install():
         "-drive", f"file={isos[0]},if=none,id=c0,media=cdrom,readonly=on", "-device", "ide-cd,drive=c0,bus=ide.0,bootindex=2",
         "-drive", "file=/tmp/setup.iso,if=none,id=c1,media=cdrom,readonly=on", "-device", "ide-cd,drive=c1,bus=ide.1"]))
     print(f"[{NAME}] 開始安裝：{os.path.basename(isos[0])}")
-    t0, seen = time.time(), 0
+    t0, seen, writing = time.time(), 0, False
     while p.poll() is None:
-        if time.time() - t0 < 60:                  # 「按任意鍵從光碟開機」
-            try:
-                qmp("send-key", keys=[{"type": "qcode", "data": "spc"}])
-            except (OSError, ValueError):
-                pass
-            time.sleep(1)
-            continue
+        # 「按任意鍵從光碟開機」，以及偶爾會出現的開機選單，都用 Enter 通過（空白鍵會叫出選單並停在那裡）。
+        # 開始寫入磁碟就代表安裝程式已經在跑，不再送鍵。
+        if not writing:
+            writing = os.path.getsize(part) > 50 << 20
+            if not writing:
+                try:
+                    qmp("send-key", keys=[{"type": "qcode", "data": "ret"}])
+                except (OSError, ValueError):
+                    pass
+                if time.time() - t0 > 900:
+                    screenshot()
+                    power_off(p, 5)
+                    raise SystemExit(f"[{NAME}] 15 分鐘還沒開始寫入磁碟，最後畫面在 {NAME}/screen.png")
+                time.sleep(1 if time.time() - t0 < 60 else 15)
+                screenshot()
+                continue
         out = serial().splitlines()
         for line in out[seen:]:
             if "LAB:" in line:
