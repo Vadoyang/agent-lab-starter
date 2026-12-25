@@ -52,7 +52,7 @@ STREAMS = ["agent-events", "toolproxy-decisions", "sink-hits", "approvals", "act
            "guard-decisions", "llm-calls", "soar-cases"]
 TARGETS = ("governed", "baseline")
 JOB_ID = re.compile(r"^[0-9a-f]{16}$")
-TYPES = ("ask", "test", "checks", "batch")
+TYPES = ("ask", "test", "checks", "batch", "violation")
 GUARD_URL = os.getenv("GUARD_URL", "http://guard:8000").rstrip("/")
 LLMPROXY_URL = os.getenv("LLMPROXY_URL", "http://llm-proxy:8080").rstrip("/")
 # 驗證證據：./results 以唯讀掛進來（lab.sh verify 與 run_tests.py 寫在這裡）
@@ -554,12 +554,14 @@ def run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x
     jtype = body.get("type")
     target = body.get("target", "both")
     if jtype not in TYPES:
-        return JSONResponse({"error": "type 必須是 ask / test / checks / batch"}, 400)
+        return JSONResponse({"error": "type 必須是 ask / test / checks / batch / violation"}, 400)
     targets = list(TARGETS) if target == "both" else [target]
     if any(t not in TARGETS for t in targets):
         return JSONResponse({"error": "target 必須是 governed / baseline / both"}, 400)
     job: dict = {"type": jtype, "created": time.time()}
     skipped: dict[str, str] = {}
+    if jtype == "violation":
+        targets = ["governed"]
     if jtype == "ask":
         q = str(body.get("question", "")).strip()
         if not 1 <= len(q) <= 1000:

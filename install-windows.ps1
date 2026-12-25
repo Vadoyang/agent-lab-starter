@@ -371,6 +371,8 @@ tar --exclude=./.env --exclude=./.host_ip --exclude=./logs --exclude=./results -
 cd "`$DST"
 grep -rlIZ `$'\r' --exclude-dir=.git --exclude-dir=logs --exclude-dir=results --exclude='*.ps1' . | xargs -0 -r sed -i 's/\r`$//'
 chmod +x ./*.sh tools/*.py config/wazuh_integrations/custom-soar 2>/dev/null || true
+# Windows 磁碟上的檔案在 WSL 裡一律是 777；Wazuh 會拒絕執行別人可寫入的整合腳本，告警就送不到 SOAR
+chmod 755 ./*.sh tools/*.py config/wazuh_integrations/custom-soar 2>/dev/null || true
 echo $stamp > .synced_src_mtime
 echo "synced to `$DST"
 "@
@@ -394,6 +396,8 @@ cd "`$DST"
 # 從 Windows 下載或用 git 取出時可能變成 CRLF 換行，Linux 腳本會壞掉：所有文字檔（.ps1 除外）一律轉回 LF
 grep -rlIZ `$'\r' --exclude-dir=.git --exclude='*.ps1' . | xargs -0 -r sed -i 's/\r`$//'
 chmod +x ./*.sh tools/*.py config/wazuh_integrations/custom-soar 2>/dev/null || true
+# Windows 磁碟上的檔案在 WSL 裡一律是 777；Wazuh 會拒絕執行別人可寫入的整合腳本，告警就送不到 SOAR
+chmod 755 ./*.sh tools/*.py config/wazuh_integrations/custom-soar 2>/dev/null || true
 echo $stamp > .synced_src_mtime
 echo "copied to `$DST"
 "@

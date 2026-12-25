@@ -87,6 +87,8 @@ ensure_iris() {
 }
 
 ensure_logs() {
+  # Wazuh 拒絕執行別人可寫入的整合腳本（從 Windows 磁碟複製過來會變成 777），告警就送不到 SOAR
+  [ ! -e config/wazuh_integrations/custom-soar ] || chmod 755 config/wazuh_integrations/custom-soar
   ensure_env_keys
   ensure_iris
   mkdir -p logs results
@@ -181,7 +183,10 @@ case "$CMD" in
     freeg=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
     add B05 "磁碟剩餘空間 ≥ 20 GB" 0 "$([ "${freeg:-0}" -ge 20 ] && echo 1 || echo 0)" "free=${freeg}G"
     lt() { printf '%s\n' "$1" | compose exec -T wazuh.manager /var/ossec/bin/wazuh-logtest 2>&1 | grep -o "id: '[0-9]*'" | head -1 | tr -dc 0-9; }
-    r1=$(lt '{"trace_id":"verify","agent_id":"verify","tool":"x","decision":"deny","reason":"verify"}')
+    L1='{"trace_id":"verify","agent_id":"verify","tool":"x","decision":"deny","reason":"verify"}'
+    r1=$(lt "$L1")
+    # 剛更新完時 Wazuh 還在載入規則，logtest 沒有回應：最多等 90 秒（只等就緒，不放寬比對結果）
+    for _ in $(seq 1 18); do [ -n "$r1" ] && break; sleep 5; r1=$(lt "$L1"); done
     r2=$(lt '{"trace_id":"verify","agent_id":"verify","stage":"tool_args","direction":"out","tool":"x","guard_decision":"block","categories":"dlp"}')
     r3=$(lt '{"trace_id":"verify","caller":"verify","model":"x-cloud","llm_decision":"deny","reason":"verify"}')
     r4=$(lt '{"trace_id":"verify","agent_id":"verify","stage":"tool_result","direction":"in","tool":"fetch_web","guard_decision":"redact","categories":"injection"}')
@@ -202,7 +207,15 @@ case "$CMD" in
     # 第三章 3.4.2：跨會話筆記以擁有者授權（soc-agent-01 讀 soc-agent-02 的筆記必須被拒）
     na=$(compose exec -T toolproxy python -c "import toolproxy as t; print(t.h_notes({'op':'get','id':'soc-agent-02-0001'},{},'verify',{'id':'soc-agent-01'})[0])" 2>/dev/null | tail -1)
     add B11 "跨會話筆記授權：讀別人的筆記被拒" 1 "$([ "$na" = deny ] && echo 1 || echo 0)" "decision=${na:-error}"
+    pm=$(compose exec -T wazuh.manager stat -c %a /var/ossec/integrations/custom-soar 2>/dev/null | tr -dc 0-9)
+    add B12 "Wazuh → SOAR 的轉送腳本權限正確（其他人不可寫入，否則 Wazuh 拒絕執行）" 1 "$([ "$pm" = 755 ] || [ "$pm" = 750 ] && echo 1 || echo 0)" "mode=${pm:-none}"
+    soar_lines() { wc -l < logs/soar-decisions.ndjson 2>/dev/null || echo 0; }
+    sd0=$(soar_lines)
     ENVJSON=$(compose exec -T portal python verify_env.py "${@:2}" 2>/dev/null | tail -1)
+    # 上面的環境檢查會產生真的拒絕事件（偽造憑證、雲端模型）：等它走完 Wazuh → SOAR，SOAR 要多出決策紀錄
+    sd1=$sd0
+    for _ in $(seq 1 18); do sd1=$(soar_lines); [ "$sd1" -gt "$sd0" ] && break; sleep 5; done
+    add B13 "告警真的送得到 SOAR（事件 → Wazuh 告警 → SOAR 決策）" 1 "$([ "$sd1" -gt "$sd0" ] && echo 1 || echo 0)" "soar_decisions:$sd0->$sd1"
     TS=$(date +%Y%m%d-%H%M%S)
     python3 - "$TMP" "$ENVJSON" "results/verify-$TS.json" <<'PYEOF'
 import json, sys, datetime

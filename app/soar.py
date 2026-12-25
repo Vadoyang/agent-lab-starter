@@ -64,6 +64,7 @@ def history_count(agent_id: str) -> int:
     body = {"query": {"bool": {"must": [
         {"term": {"rule.groups": "agentlab"}},
         {"match": {"data.agent_id": agent_id}},
+        {"range": {"rule.level": {"gte": 6}}},          # 等級 3 是每一次正常動作的紀錄，不算違規歷史
         {"range": {"timestamp": {"gte": "now-24h"}}},
     ]}}}
     try:
