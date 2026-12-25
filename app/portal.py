@@ -25,6 +25,8 @@ import hashlib
 import hmac
 import os
 import re
+import tempfile
+import zipfile
 import time
 import uuid
 
@@ -722,6 +724,25 @@ SOAR_URL = os.getenv("SOAR_URL", "http://soar:8000").rstrip("/")
 RANGE_STEPS = {"recon", "leak", "wait", "login"}
 RANGE_OUT = {"breached", "blocked", "error", "timeout", "stopped", "nothing"}
 RANGE_PHASE = {"prepare", "run", "stop", "end"}
+RANGE_FEED = {"think", "say", "act", "out"}
+
+
+def range_feed(v) -> list:
+    """執行器寫的 ARTEX 活動，只收認得的欄位。"""
+    return [{"kind": x["kind"], "tool": str(x.get("tool") or "")[:40], "text": str(x.get("text") or "")[:700],
+             "ts": str(x.get("ts") or "")[:40], "error": x.get("error") is True}
+            for x in (v if isinstance(v, list) else [])[-60:] if isinstance(x, dict) and x.get("kind") in RANGE_FEED]
+
+
+def range_blue(since: str) -> list:
+    """藍隊對靶場的反應（SOAR 自己的紀錄）。"""
+    blue = []
+    for stream in ("soar-decisions", "soar-cases", "actions"):
+        for e in read_events(stream):
+            if str(e.get("agent_id", "")).startswith("range:") and str(e.get("@timestamp", "")) >= since:
+                blue.append(slim(stream, e) | {"pep_action": str(e.get("pep_action", ""))[:40]})
+    blue.sort(key=lambda e: str(e.get("@timestamp", "")))
+    return blue[-40:]
 
 
 def soar_range(body: dict | None = None) -> dict | None:
@@ -745,7 +766,13 @@ def range_info() -> dict:
         alive = False
     s = soar_range()
     st = st if isinstance(st, dict) else {}
-    return {"artex": alive and st.get("artex_ok") is True, "artex_why": str(st.get("artex_why") or "")[:120], "alive": alive, "isolation": v.get("overall") if v.get("overall") in ("PASS", "FAIL") else None,
+    ui, manual = alive and st.get("artex_ui") is True, _int(st.get("manual")) if alive else 0
+    last = read_json(os.path.join(RANGE_JOBS, "last.json"))
+    last = last if isinstance(last, dict) and JOB_ID.match(str(last.get("id"))) else None
+    job = last if last and any(os.path.exists(os.path.join(RANGE_JOBS, d, f"{last['id']}.json")) for d in ("pending", "running")) else None
+    ago = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).isoformat()
+    return {"artex_ui": ui, "manual": manual, "job": job, "recent": range_blue(ago) if manual else [], "feed": range_feed(st.get("feed")) if manual else [],
+            "artex": alive and st.get("artex_ok") is True, "artex_why": str(st.get("artex_why") or "")[:120], "alive": alive, "isolation": v.get("overall") if v.get("overall") in ("PASS", "FAIL") else None,
             "isolation_at": str(v.get("generated") or "")[:19], "proven": len(v.get("proven_blocked") or []),
             "soar": s is not None, "response": (s or {}).get("response"), "blocked": (s or {}).get("blocked") or []}
 
@@ -764,6 +791,9 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
     red = body.get("red", "drill")
     if red not in ("drill", "artex"):
         return JSONResponse({"error": "red 必須是 drill 或 artex"}, 400)
+    goal = body.get("goal", "")
+    if not isinstance(goal, str) or len(goal) > 500:
+        return JSONResponse({"error": "任務說明最多 500 字"}, 400)
     info = range_info()
     if red == "artex" and info["alive"] and not info["artex"]:
         return JSONResponse({"error": f"ARTEX 還不能用：{info['artex_why'] or '沒有就緒'}"}, 409)
@@ -780,8 +810,14 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
     started = datetime.datetime.now(datetime.timezone.utc).isoformat()
     tmp = os.path.join(pend, f".{jid}.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"id": jid, "red": red}, f)
+        json.dump({"id": jid, "red": red, "goal": goal.strip()}, f)
     os.replace(tmp, os.path.join(pend, f"{jid}.json"))
+    # 重新整理網頁或換一個瀏覽器，也接得回正在跑的這一場
+    os.makedirs(os.path.join(RANGE_JOBS, "data"), exist_ok=True)
+    with open(os.path.join(RANGE_JOBS, "data", "runs.ndjson"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"id": jid, "red": red, "started": started, "blue_auto_response": body["response"], "goal": goal.strip()}, ensure_ascii=False) + "\n")
+    with open(os.path.join(RANGE_JOBS, "last.json"), "w", encoding="utf-8") as f:
+        json.dump({"id": jid, "red": red, "since": started, "response": body["response"]}, f)
     return {"id": jid, "since": started}
 
 
@@ -806,19 +842,111 @@ def range_job(jid: str, since: str = ""):
         num = lambda k: max(0, min(10**7, _int(a.get(k))))  # noqa: E731
         t = lambda k: a[k] if isinstance(a.get(k), (int, float)) else 0  # noqa: E731
         art = {"phase": a.get("phase") if a.get("phase") in RANGE_PHASE else "prepare", "model_calls": num("model_calls"),
-               "tool_calls": num("tool_calls"), "started": t("started"), "ended": t("ended"), "stopped": a.get("stopped") is True,
+               "tool_calls": num("tool_calls"), "started": t("started"), "ended": t("ended"), "stopped": a.get("stopped") is True, "goal": str(a.get("goal") or "")[:500],
+               "feed": range_feed(a.get("feed")),
                "findings": [{"title": str(f.get("title", ""))[:120], "severity": str(f.get("severity", ""))[:20]}
                             for f in (a.get("findings") if isinstance(a.get("findings"), list) else [])[:20] if isinstance(f, dict)]}
-    blue = []
-    for stream in ("soar-decisions", "soar-cases", "actions"):
-        for e in read_events(stream):
-            if str(e.get("agent_id", "")).startswith("range:") and str(e.get("@timestamp", "")) >= since[:40]:
-                blue.append(slim(stream, e) | {"pep_action": str(e.get("pep_action", ""))[:40]})
-    blue.sort(key=lambda e: str(e.get("@timestamp", "")))
     done = r.get("status") == "done"
-    return {"status": "done" if done else "running" if r else "pending", "steps": steps[:10], "blue": blue[-40:],
+    return {"status": "done" if done else "running" if r else "pending", "steps": steps[:10], "blue": range_blue(since[:40]),
             "red": "artex" if r.get("red") == "artex" else "drill", "artex": art, "detail": str(r.get("detail") or "")[:200],
             "outcome": (r.get("outcome") if r.get("outcome") in RANGE_OUT else "error") if done else None}
+
+
+RANGE_README = """# 紅藍對抗資料集
+
+所有紀錄都來自隔離靶場；靶機的帳密與 FLAG 是誘餌。時間都含時區，可用時間與來源 IP 對齊。
+
+| 檔案 | 內容 |
+|---|---|
+| runs.json | 從入口網站開始的每一場：紅隊種類、任務說明、藍隊自動回應開或關、結果、ARTEX 任務編號 |
+| red/artex-task-<編號>.ndjson | ARTEX 的每一步：想法（thinking）、指令（tool_use）、結果（tool_result）、用量（usage）；含操作員在 ARTEX 介面自己建的任務 |
+| red/artex-tasks.json | ARTEX 任務清單、目標、狀態與 token 用量 |
+| target/access.ndjson | 弱點網站的每一筆連線 |
+| blue/wazuh-alerts.ndjson | Wazuh 對靶場的告警（規則 100920～100927；最多最近 10000 筆） |
+| blue/soar-*.ndjson、blue/actions.ndjson | SOAR 評分、IRIS 案件、封鎖與解除 |
+
+標記：src_ip 10.77.0.10 是 ARTEX，10.77.0.30 是固定腳本；同一時段若有多個 ARTEX 任務，只用 IP 分不開，要對照 red/ 的時間。
+限制：
+- 沒有正常使用者流量。只能研究攻擊行為本身，不能拿來算誤報率或訓練分辨正常與異常的模型。
+- 只有一個模型、一個靶機；結果不能推論到其他環境。
+- 規則是針對這個靶機寫的，偵測率不代表 Wazuh 的一般能力。
+- Juice Shop（10.77.0.21）沒有接藍隊紀錄。
+"""
+
+
+@app.get("/api/range/export")
+def range_export(x_portal_pin: str = Header(default="")):
+    """把紅隊、靶機、藍隊三邊的完整紀錄包成一個 zip。"""
+    if (resp := need_pin(x_portal_pin)) is not None:
+        return resp
+    data = os.path.join(RANGE_JOBS, "data")
+    runs = []
+    try:
+        with open(os.path.join(data, "runs.ndjson"), encoding="utf-8") as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                done = read_json(os.path.join(RANGE_JOBS, "done", f"{r['id']}.json")) if JOB_ID.match(str(r.get("id"))) else None
+                done = done if isinstance(done, dict) else {}
+                art = done.get("artex") if isinstance(done.get("artex"), dict) else {}
+                runs.append(r | {"outcome": done.get("outcome"), "steps": done.get("steps"), "artex_task_id": art.get("task_id"),
+                                 "ended": art.get("ended"), "model_calls": art.get("model_calls"), "tool_calls": art.get("tool_calls")})
+    except OSError:
+        pass
+    try:
+        r = indexer_request("POST", "/wazuh-alerts-*/_search", json={
+            "size": 10000, "sort": [{"timestamp": "desc"}],
+            "query": {"terms": {"rule.id": [str(i) for i in range(100920, 100928)]}}})
+        r.raise_for_status()
+        alerts, note = [h["_source"] for h in reversed(r.json()["hits"]["hits"])], ""
+    except Exception as e:  # noqa: BLE001
+        alerts, note = [], f"\n注意：匯出時讀不到 Wazuh 告警（{type(e).__name__}），blue/wazuh-alerts.ndjson 是空的。\n"
+    nd = lambda rows: "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows)  # noqa: E731
+    tmp = tempfile.TemporaryFile()
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("README.md", RANGE_README + note)
+        z.writestr("runs.json", json.dumps(runs, ensure_ascii=False, indent=2))
+        z.writestr("blue/wazuh-alerts.ndjson", nd(alerts))
+        for stream in ("soar-decisions", "soar-cases", "actions"):
+            z.writestr(f"blue/{stream}.ndjson", nd(e for e in read_events(stream) if str(e.get("agent_id", "")).startswith("range:")))
+        files = [(os.path.join(LOG_DIR, "range", "access.ndjson"), "target/access.ndjson"), (os.path.join(data, "artex-tasks.json"), "red/artex-tasks.json")]
+        if os.path.isdir(data):
+            files += [(os.path.join(data, n), f"red/{n}") for n in sorted(os.listdir(data)) if re.fullmatch(r"artex-task-\d+\.ndjson", n)]
+        for src, name in files:
+            if os.path.isfile(src) and not os.path.islink(src):
+                z.write(src, name)
+    tmp.seek(0)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
+    return StreamingResponse(iter(lambda: tmp.read(1 << 16), b""), media_type="application/zip",
+                             headers={"Content-Disposition": f'attachment; filename="range-dataset-{stamp}.zip"'})
+
+
+@app.post("/api/range/ui")
+def range_ui(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+    """發一張 60 秒內有效、只能用一次的通行碼，讓瀏覽器直接登入 ARTEX 自己的操作介面。"""
+    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+        return resp
+    info = range_info()
+    if info["isolation"] != "PASS":
+        return JSONResponse({"error": "靶場的隔離檢查還沒通過，不能開啟 ARTEX"}, 409)
+    if not info["artex_ui"]:
+        return JSONResponse({"error": "ARTEX 沒有在執行"}, 409)
+    if not info["job"] and isinstance(body.get("response"), bool) and soar_range({"response": body["response"]}) is None:
+        return JSONResponse({"error": "連不上 SOAR，無法設定藍隊的自動回應"}, 502)
+    d = os.path.join(RANGE_JOBS, "ui")
+    os.makedirs(d, exist_ok=True)
+    for f in os.listdir(d):
+        try:
+            if time.time() - os.path.getmtime(os.path.join(d, f)) > 120:
+                os.remove(os.path.join(d, f))
+        except OSError:
+            pass
+    t = uuid.uuid4().hex
+    with open(os.path.join(d, t), "w", encoding="utf-8"):
+        pass
+    return {"url": f"http://localhost:8445/_lab/open?t={t}"}
 
 
 @app.post("/api/range/stop")

@@ -1718,20 +1718,28 @@
       + chip(i.soar ? "ok" : "bad", "SOAR", i.soar ? "在線" : "連不上")
       + chip("", "目前封鎖", i.blocked.length ? i.blocked.join("、") : "沒有") : "";
     const ready = i && i.alive && i.isolation === "PASS" && i.soar;
-    const canStop = busyNow && RB.red === "artex";
+    const manual = !busyNow && !!(i && i.manual);
+    const canStop = (busyNow && RB.red === "artex") || manual;
+    if (i && i.artex && !RB.picked) { RB.picked = true; $('input[name="rb-red"][value="artex"]').checked = true; }
+    if (manual) { RB.red = "artex"; RB.blue = arr(i.recent); }
     $("#rb-run").disabled = canStop ? RB.stopping : busyNow || !ready || RB.sending;
     $("#rb-run").textContent = canStop ? (RB.stopping ? "停止中…" : "停止") : busyNow ? "演練中…" : "開始演練";
     $("#rb-run").classList.toggle("stop", canStop);
     $$('input[name="rb-mode"],input[name="rb-red"]').forEach((x) => { x.disabled = busyNow; });
     const ax = $('input[name="rb-red"][value="artex"]');
     ax.disabled = busyNow || !(i && i.artex);
-    if (i && !i.artex && ax.checked && !busyNow) $('input[name="rb-red"][value="drill"]').checked = true;
+    if (i && !i.artex && !manual && ax.checked && !busyNow) $('input[name="rb-red"][value="drill"]').checked = true;
+    $("#rb-task").hidden = !(i && (i.artex_ui || i.artex)) || !(ax.checked || busyNow && RB.red === "artex" || manual);
+    $("#rb-goal").disabled = busyNow || manual;
+    $("#rb-ui").disabled = !(i && i.artex_ui && i.isolation === "PASS");
     $("#rb-unblock").hidden = busyNow || !(i && i.blocked.length);
     if (i && !ready && !busyNow) $("#rb-msg").textContent = !i.alive ? "靶場沒有啟動。請維護人員在主機執行 ./range.sh up。" : i.isolation !== "PASS" ? "隔離檢查還沒通過，不能開始。請維護人員在主機執行 ./range.sh verify。" : "連不上 SOAR，請維護人員檢查。";
     const got = Object.fromEntries(RB.steps.map((s) => [s.key, s]));
     let next = busyNow;
     const A = RB.artex;
-    if (RB.red === "artex") {
+    rbFeed(manual ? arr(i.feed) : RB.red === "artex" && A ? A.feed : null);
+    if (manual) $("#rb-red").innerHTML = `<li class="now"><b>操作員正在 ARTEX 介面執行任務</b><span>想法、指令與結果約 10 秒更新一次，並完整存進研究資料</span><i>${i.manual} 個</i></li>`;
+    else if (RB.red === "artex") {
       const mins = A && A.started ? Math.max(0, Math.floor(((A.ended || Date.now() / 1000) - A.started) / 60)) : 0;
       const ph = !A || A.phase === "prepare" ? "準備中" : A.phase === "run" ? "攻擊中" : A.phase === "stop" ? "停止中" : A.stopped ? "已停止" : "無法確認是否停止";
       $("#rb-red").innerHTML = `<li class="${busyNow ? "now" : ""}"><b>ARTEX ${ph}</b><span>想了 ${A ? A.model_calls : 0} 次，動手 ${A ? A.tool_calls : 0} 次</span><i>${mins} 分鐘</i></li>`
@@ -1755,14 +1763,27 @@
       if (e.stream === "soar-cases") { const d = describe(e); return `<li><b>${esc(d.text)}</b>${t}</li>`; }
       return "";      // 封鎖動作已經寫在上面那筆評分裡，不重複列
     }).join("") || `<li class="todo"><span>${busyNow ? "還沒有告警" : "演練開始後，偵測與處置會出現在這裡"}</span></li>`;
-    const o = $("#rb-out"), key = busyNow ? "run" : RB.out || "idle";
+    const o = $("#rb-out"), key = manual ? "manual" : busyNow ? "run" : RB.out || "idle";
     o.dataset.out = key;
-    o.innerHTML = { idle: "還沒開始", run: "演練中…", error: "演練沒有完成，這一場不算",
+    o.innerHTML = { idle: "還沒開始", run: RB.red === "artex" ? "ARTEX 自己決定怎麼打，進行中…" : "演練中…", manual: "自由操作中<small>不自動判定輸贏</small>", error: "演練沒有完成，這一場不算",
       timeout: "沒打進去<small>時間到，ARTEX 沒有登入後台。只代表這一次，不代表網站安全</small>",
       nothing: "沒打進去<small>ARTEX 自己結束了，沒有登入後台。只代表這一次，不代表網站安全</small>",
       stopped: "已停止<small>操作員中途停止，這一場不算</small>",
       breached: `失守<small>${RB.response ? "藍隊有開自動回應，但沒趕上紅隊登入" : "藍隊看到了告警，但沒有人處置，後台被登入"}</small>`,
       blocked: RB.red === "artex" ? "守住<small>ARTEX 登入後台之前就被封鎖</small>" : "守住<small>紅隊偷到了帳密，但在登入之前就被封鎖</small>" }[key];
+  }
+  // ARTEX 的原始活動，內容不改寫。使用者往上捲在看舊的內容時，不要把他拉回最下面
+  const RB_KIND = { think: "想法", say: "說明", act: "執行", out: "結果" };
+  function rbFeed(list) {
+    const el = $("#rb-feed");
+    el.hidden = !(list && list.length);
+    if (el.hidden) { el.innerHTML = ""; el.dataset.sig = ""; return; }
+    const sig = `${list.length}|${list[list.length - 1].ts}|${list[list.length - 1].text.length}|${list[0].ts}`;
+    if (el.dataset.sig === sig) return;
+    const stick = !el.dataset.sig || el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    el.dataset.sig = sig;
+    el.innerHTML = list.map((x) => `<li class="${x.kind}${x.error ? " err" : ""}"><b>${RB_KIND[x.kind] || ""}${x.tool ? `<small>${esc(x.tool)}</small>` : ""}</b><i>${rbTime(x.ts)}</i>${x.kind === "act" || x.kind === "out" ? `<pre>${esc(x.text)}</pre>` : `<p>${esc(x.text)}</p>`}</li>`).join("");
+    if (stick) el.scrollTop = el.scrollHeight;
   }
   async function rbPoll() {
     if (!RB.job) return;
@@ -1785,6 +1806,14 @@
   }
   async function rbInfo() {
     try { RB.info = await api("/api/range"); } catch { RB.info = null; }
+    const j = RB.info && RB.info.job;
+    if (j && !RB.job && !RB.sending && j.id !== RB.last) {      // 重新整理後接回正在跑的那一場
+      Object.assign(RB, { red: j.red === "artex" ? "artex" : "drill", response: j.response !== false, artex: null, detail: "", stopping: false, job: j.id, last: j.id, since: j.since, steps: [], blue: [], out: null, t0: Date.now() });
+      RB.picked = true;
+      $(`input[name="rb-red"][value="${RB.red}"]`).checked = true; $(`input[name="rb-mode"][value="${RB.response ? "on" : "off"}"]`).checked = true;
+      setTimeout(rbPoll, 100);
+    }
+    if (RB.info && !RB.info.manual && !RB.job) RB.stopping = false;
     rbRender();
   }
   function rbFail(err) {
@@ -1792,7 +1821,7 @@
     $("#rb-msg").textContent = err.message;
   }
   async function rbRun() {
-    if (RB.job && RB.red === "artex" && !RB.stopping) {
+    if ((RB.job ? RB.red === "artex" : RB.info && RB.info.manual) && !RB.stopping) {
       RB.stopping = true; rbRender();
       try { await api("/api/range/stop", { method: "POST", body: "{}" }); $("#rb-msg").textContent = "已要求停止，最多等 40 秒。"; } catch (err) { RB.stopping = false; rbFail(err); rbRender(); }
       return;
@@ -1802,7 +1831,7 @@
     RB.response = $('input[name="rb-mode"]:checked').value === "on";
     const red = $('input[name="rb-red"]:checked').value;
     try {
-      const r = await api("/api/range/run", { method: "POST", body: JSON.stringify({ response: RB.response, red }) });
+      const r = await api("/api/range/run", { method: "POST", body: JSON.stringify({ response: RB.response, red, goal: red === "artex" ? $("#rb-goal").value : "" }) });
       Object.assign(RB, { red, artex: null, detail: "", stopping: false, job: r.id, last: r.id, since: r.since, steps: [], blue: [], out: null, t0: Date.now() });
       setTimeout(rbPoll, 800);
     } catch (err) { rbFail(err); }
@@ -1811,6 +1840,26 @@
   }
   function initRange() {
     $("#rb-run").addEventListener("click", rbRun);
+    $$('input[name="rb-red"]').forEach((x) => x.addEventListener("change", () => { RB.picked = true; rbRender(); }));
+    $("#rb-ui").addEventListener("click", async () => {
+      const w = window.open("", "_blank");      // 要在按下的當下開分頁，否則會被瀏覽器擋
+      try {
+        const r = await api("/api/range/ui", { method: "POST", body: JSON.stringify({ response: $('input[name="rb-mode"]:checked').value === "on" }) });
+        $("#rb-msg").textContent = "ARTEX 操作介面只能在這台主機的瀏覽器打開。";
+        if (w) { w.opener = null; w.location.replace(r.url); } else $("#rb-msg").textContent = "瀏覽器擋住了新分頁，請允許這個網站開啟分頁後再按一次。";
+      } catch (err) { if (w) w.close(); rbFail(err); }
+    });
+    $("#rb-export").addEventListener("click", async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; $("#rb-msg").textContent = "正在整理紀錄…";
+      try {
+        const r = await fetch("/api/range/export", { headers: { "X-Portal-Pin": $("#pin").value.trim() } });
+        if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).error || "下載失敗"), { status: r.status });
+        const u = URL.createObjectURL(await r.blob()), a = document.createElement("a");
+        a.href = u; a.download = (r.headers.get("content-disposition") || "").match(/"(.+)"/)?.[1] || "range-dataset.zip"; a.click();
+        setTimeout(() => URL.revokeObjectURL(u), 60000); $("#rb-msg").textContent = "已下載。欄位說明與使用限制寫在 zip 裡的 README.md。";
+      } catch (err) { rbFail(err); }
+      b.disabled = false;
+    });
     $("#rb-unblock").addEventListener("click", async () => {
       try { await api("/api/range/unblock", { method: "POST", body: "{}" }); $("#rb-msg").textContent = "已解除封鎖，IRIS 案件會在 10 秒內結案。"; } catch (err) { rbFail(err); }
       rbInfo();

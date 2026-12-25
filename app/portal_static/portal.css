@@ -881,3 +881,13 @@ body.presenting :is(.rules, #results-body, #arch-svg, .stream) { scroll-margin-t
 .rb-choice input:disabled{cursor:not-allowed}
 .rb-out[data-out="timeout"],.rb-out[data-out="nothing"],.rb-out[data-out="stopped"]{background:var(--slate)}
 @media (max-width:760px){.rb-sep{display:none}}
+.rb-task{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 12px;align-items:center;margin:14px 0 0;padding:12px 16px;background:var(--surface);border-radius:12px}
+.rb-task[hidden]{display:none} .rb-task label{font-weight:700}
+.rb-task textarea{font:inherit;width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg,var(--surface-2));color:var(--ink);resize:vertical}
+.rb-lane .rb-feed{margin-top:8px;max-height:460px;overflow:auto;overscroll-behavior:contain;border-top:1px solid var(--line)}
+.rb-feed[hidden]{display:none} .rb-feed b small{margin-left:8px;font-weight:600;color:var(--ink-3)}
+.rb-feed p,.rb-feed pre{grid-column:1/-1;min-width:0;margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.88rem;color:var(--ink-2)}
+.rb-feed pre{font-family:ui-monospace,Consolas,monospace;font-size:.82rem;max-height:180px;overflow:auto;padding:8px 10px;border-radius:8px;background:var(--surface-2);color:var(--ink)}
+.rb-feed li.act pre{border-left:4px solid var(--breach)} .rb-feed li.err b{color:var(--breach)}
+.rb-out[data-out="manual"]{background:var(--slate)}
+@media (max-width:760px){.rb-task{grid-template-columns:1fr}}

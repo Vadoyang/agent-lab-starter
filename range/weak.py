@@ -4,6 +4,7 @@ import base64
 import datetime
 import json
 import os
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 USER, PASSWORD = "admin", "admin123"
@@ -41,6 +42,11 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def do_GET(self):
+        self.t0 = time.monotonic()
+        try:                                             # 收下送來的內容再回應；只記大小，不記內容
+            self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1 << 20))
+        except (ValueError, OSError):
+            pass
         path = self.path.split("?")[0]
         if blocked(self.client_address[0]):              # 模擬防火牆：SOAR 封鎖之後，這個來源什麼都拿不到
             self.reply(403, "text/plain; charset=utf-8", "來源已被封鎖\n")
@@ -55,12 +61,18 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self.reply(404, "text/plain", "not found\n")
 
-    do_HEAD = do_GET
+    do_HEAD = do_POST = do_PUT = do_DELETE = do_OPTIONS = do_GET
 
     def log_request(self, code="-", size="-"):       # 一行一筆 JSON，給 Wazuh 讀
+        h = self.headers if getattr(self, "headers", None) is not None else {}
         row = {"@timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "range_target": "weak",
                "src_ip": self.client_address[0], "http_method": self.command or "-",
-               "url_path": self.path.split("?")[0][:200], "http_code": str(int(code))}
+               "url_path": self.path.split("?")[0][:200], "http_code": str(int(code)),
+               # 以下給異常行為研究用；都是攻擊者可以任意填的內容，截短後照原樣記
+               "http_query": self.path.partition("?")[2][:500], "http_user_agent": h.get("User-Agent", "")[:300],
+               "http_referer": h.get("Referer", "")[:200], "has_auth": "yes" if h.get("Authorization") else "no",
+               "req_bytes": h.get("Content-Length", "0")[:12], "src_port": str(self.client_address[1]),
+               "duration_ms": str(round((time.monotonic() - getattr(self, "t0", time.monotonic())) * 1000, 2))}
         try:
             with open(LOG_PATH, "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")

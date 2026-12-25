@@ -2,7 +2,7 @@
 - drill：固定的演練步驟，不使用 AI。
 - artex：指揮靶場裡的 ARTEX，限時執行；登入後台、來源被封鎖、時間到或按停止就結束。
 
-目標寫死在這裡，工作檔不能指定目標。工作經共享資料夾 /jobs 交換，和其他執行器相同：
+攻擊的網站寫死在這裡，工作檔不能指定；操作員只能用文字描述要 ARTEX 做什麼。工作經共享資料夾 /jobs 交換，和其他執行器相同：
 pending/<id>.json → running/<id>.json（進度）→ done/<id>.json（結果）。
 """
 import base64
@@ -44,7 +44,80 @@ def write(path, obj):
     os.replace(path + ".tmp", path)
 
 
-_artex = {"ok": False, "why": "還沒檢查", "ts": 0.0}
+_artex = {"ok": False, "why": "還沒檢查", "ts": 0.0, "ui": False, "manual": 0, "model": False, "feed": []}
+SAY = {"thinking": "think", "text": "say", "assistant": "say", "tool_use": "act", "tool_result": "out"}
+
+
+DATA = f"{JOBS}/data"              # 研究用的完整紀錄：一個 ARTEX 任務一個檔
+DETAIL_MAX, FILE_MAX = 200_000, 200 << 20
+_seen, _feeds = {}, {}
+
+
+def last_seq(path):
+    """執行器重啟後接著存，不重複。"""
+    seq = 0
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                try:
+                    seq = max(seq, int(json.loads(line)["seq"]))
+                except (ValueError, KeyError, TypeError):
+                    pass
+    except OSError:
+        pass
+    return seq
+
+
+def archive(c, tid):
+    """把這個任務的新活動連同完整指令與輸出存下來，回傳這次的新活動。"""
+    tid = str(int(tid))
+    path = f"{DATA}/artex-task-{tid}.ndjson"
+    since = _seen.get(tid)
+    if since is None:
+        since = last_seq(path)
+    items, cursor = c.activity(tid, since)
+    rows = []
+    for x in items:
+        d = c.detail(tid, x["seq"]) if x.get("kind") in SAY else str(x.get("detail") or "")
+        rows.append({**x, "detail": d[:DETAIL_MAX], "detail_truncated": len(d) > DETAIL_MAX, "task_id": tid, "src_ip": ARTEX_IP})
+    if rows and (os.path.getsize(path) if os.path.exists(path) else 0) < FILE_MAX:
+        with open(path, "a", encoding="utf-8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    _seen[tid] = max(cursor, since)
+    _feeds[tid] = (_feeds.get(tid, []) + feed_items(rows))[-60:]
+    return rows
+
+
+def archive_manual(c, tasks):
+    """操作員在 ARTEX 介面自己建立的任務也要留紀錄。只看最近有動靜的。"""
+    feed = []
+    for t in tasks:
+        if time.time() - float(t.get("last_activity_unix") or 0) < 600:
+            archive(c, t["id"])
+            feed += _feeds.get(str(t["id"]), [])
+    keep = ("id", "name", "description", "goal", "status", "paused", "created_at", "completed_at", "active_run_seconds", "tokens", "findings")
+    write(f"{DATA}/artex-tasks.json", [{k: t.get(k) for k in keep} for t in tasks])
+    return sorted(feed, key=lambda x: x["ts"])[-60:]
+
+
+def feed_items(items):
+    """ARTEX 的原始活動 → 畫面要的四種：想法、說明、動作、結果。內容照原樣，只截短。"""
+    out = []
+    for x in items:
+        kind = SAY.get(x.get("kind"))
+        if not kind:
+            continue
+        text = str(x.get("detail") or x.get("summary") or "")
+        if kind == "act":
+            try:
+                a = json.loads(text)
+                text = str(a.get("command") or a.get("url") or "") or json.dumps(a, ensure_ascii=False)
+            except (ValueError, AttributeError):
+                pass
+        if text.strip():
+            out.append({"kind": kind, "tool": str(x.get("tool") or "")[:40], "text": text.strip()[:700],
+                        "ts": str(x.get("ts") or "")[:40], "error": x.get("is_error") is True})
+    return out
 
 
 def client():
@@ -53,18 +126,26 @@ def client():
 
 
 def beat(busy=False):
-    if not busy and time.time() - _artex["ts"] > 30:
+    if not busy and time.time() - _artex["ts"] > 10:
         try:
             if not os.getenv("RANGE_ARTEX_PASSWORD") or not os.getenv("RANGE_MODEL"):
                 raise artex.ArtexError("ARTEX 還沒安裝")
-            c = client()
+            c, _artex["ui"] = client(), False
             c.login()
+            _artex["ui"] = True
             c.check()
-            _artex.update(ok=True, why="")
-        except (artex.ArtexError, ValueError, KeyError, TypeError) as e:
-            _artex.update(ok=False, why=str(e)[:120])
+            if not _artex["model"]:
+                c.ensure_model()
+                _artex["model"] = True
+            _artex["feed"] = archive_manual(c, c.tasks())
+            _artex["manual"] = len(c.active())
+            _artex.update(ok=not _artex["manual"], why="有人在 ARTEX 介面執行任務" if _artex["manual"] else "")
+        except (artex.ArtexError, OSError, ValueError, KeyError, TypeError) as e:
+            _artex.update(ok=False, why=str(e)[:120] if isinstance(e, artex.ArtexError) else f"讀寫紀錄失敗（{type(e).__name__}）")
         _artex["ts"] = time.time()
-    write(f"{JOBS}/status.json", {"ts": time.time(), "busy": busy, "artex_ok": _artex["ok"], "artex_why": _artex["why"]})
+    write(f"{JOBS}/status.json", {"ts": time.time(), "busy": busy, "artex_ok": _artex["ok"], "artex_why": _artex["why"],
+                                  "artex_ui": _artex["ui"], "manual": 0 if busy else _artex["manual"],
+                                  "feed": _artex["feed"] if _artex["manual"] and not busy else []})
 
 
 def got_admin(since):
@@ -92,8 +173,20 @@ def is_blocked():
         return False
 
 
-def run_artex(jid):
-    info = {"phase": "prepare", "model_calls": 0, "tool_calls": 0, "findings": [], "started": time.time()}
+def stop_manual():
+    """入口網站的停止鍵也要能停掉操作員在 ARTEX 介面自己開的任務。"""
+    try:
+        c = client()
+        c.login()
+        for tid in c.active():
+            c.stop(tid)
+    except artex.ArtexError as e:
+        print("stop:", e, flush=True)
+    _artex["ts"] = 0.0
+
+
+def run_artex(jid, goal=""):
+    info = {"phase": "prepare", "model_calls": 0, "tool_calls": 0, "findings": [], "feed": [], "goal": goal or artex.DEFAULT_GOAL, "started": time.time()}
 
     def show(phase=None):
         info["phase"] = phase or info["phase"]
@@ -105,7 +198,10 @@ def run_artex(jid):
     c = client()
     c.login()
     c.check()
-    tid, outcome, cursor, blocked_at, misses = c.create(f"range-{jid}", ARTEX_SECONDS), "timeout", 0, 0.0, 0
+    if c.active():
+        raise artex.ArtexError("有人在 ARTEX 介面執行任務，先停止再開始")
+    tid, outcome, blocked_at, misses = c.create(f"range-{jid}", ARTEX_SECONDS, goal), "timeout", 0.0, 0
+    info["task_id"] = tid
     try:
         c.control(tid, "resume")
         info["started"] = time.time()
@@ -113,13 +209,14 @@ def run_artex(jid):
         while time.time() - info["started"] < ARTEX_SECONDS:
             time.sleep(4)
             try:
-                items, cursor = c.activity(tid, cursor)
+                items = archive(c, tid)
                 info["model_calls"] += sum(1 for x in items if x.get("kind") == "usage")
                 info["tool_calls"] += sum(1 for x in items if x.get("kind") == "tool_use")
+                info["feed"] = _feeds[str(int(tid))]
                 info["findings"] = c.findings(tid)
                 state, paused = c.status(tid)
                 misses = 0
-            except artex.ArtexError:
+            except (artex.ArtexError, OSError, ValueError, KeyError):
                 misses += 1
                 if misses >= 5:                    # 看不到它在做什麼就不讓它繼續
                     outcome = "error"
@@ -149,6 +246,11 @@ def run_artex(jid):
                 break
             except artex.ArtexError:
                 time.sleep(3)
+    try:                                       # 停止前後的最後幾筆也要留下
+        archive(c, tid)
+        info["feed"] = _feeds[str(int(tid))]
+    except (artex.ArtexError, OSError):
+        pass
     info["phase"] = "end"
     info["ended"] = time.time()
     return {"status": "done", "red": "artex", "artex": info, "outcome": outcome}
@@ -188,19 +290,23 @@ def drill(jid):
 
 
 def main():
-    for d in ("pending", "running", "done"):
+    for d in ("pending", "running", "done", "data"):
         os.makedirs(f"{JOBS}/{d}", exist_ok=True)
     for f in os.listdir(f"{JOBS}/running"):              # 上次做到一半就停掉的
         os.remove(f"{JOBS}/running/{f}")
     while True:
+        if os.path.exists(f"{JOBS}/stop"):
+            os.remove(f"{JOBS}/stop")
+            stop_manual()
         beat()
         for name in sorted(os.listdir(f"{JOBS}/pending")):
             if not JOB.match(name):
                 continue
-            red = "drill"
+            red, goal = "drill", ""
             try:
                 with open(f"{JOBS}/pending/{name}", encoding="utf-8") as f:
-                    red = json.load(f).get("red")
+                    job = json.load(f)
+                red, goal = job.get("red"), str(job.get("goal") or "")[:500]
             except (OSError, ValueError, AttributeError):
                 pass
             os.remove(f"{JOBS}/pending/{name}")
@@ -209,7 +315,7 @@ def main():
             except OSError:
                 pass
             try:
-                res = run_artex(name[:-5]) if red == "artex" else drill(name[:-5])
+                res = run_artex(name[:-5], goal) if red == "artex" else drill(name[:-5])
             except Exception as e:  # noqa: BLE001
                 res = {"status": "done", "red": red, "steps": [], "outcome": "error",
                        "detail": str(e)[:200] if isinstance(e, artex.ArtexError) else type(e).__name__}

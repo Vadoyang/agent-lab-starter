@@ -60,11 +60,11 @@ case "${1:-help}" in
       | inside sh -c 'umask 077; cat > /opt/artex/.env'
     inside docker compose --project-directory /opt/artex -f /opt/artex/docker-compose.yml up -d
     inside sh -c 'cd /opt/artex && ARTEX_SANDBOX_SUBNET=10.80.0.0/24 ARTEX_SANDBOX_TRANSPARENT=true sh scripts/artex-sandbox-firewall.sh'
-    rc up -d range-runner           # 讓執行器拿到密碼
+    rc up -d range-runner range-ui  # 讓執行器與介面轉接拿到密碼
     echo "[artex] 等 ARTEX 就緒…"
     for _ in $(seq 1 60); do
       s=$(python3 -c "import json;d=json.load(open('jobs/range/status.json'));print('OK' if d.get('artex_ok') else d.get('artex_why',''))" 2>/dev/null || true)
-      [ "$s" = OK ] && { echo "[artex] 就緒。到入口網站的「紅藍對抗」選 ARTEX。"; exit 0; }
+      [ "$s" = OK ] && { echo "[artex] 就緒。到入口網站的「紅藍對抗」操作。"; exit 0; }
       sleep 5
     done
     echo "[artex] 還沒就緒：$s"
@@ -73,7 +73,7 @@ case "${1:-help}" in
     ;;
   up)
     # 靶場容器用 nobody 執行，只給它們各自要寫的資料夾
-    mkdir -p logs/range logs/range-control jobs/range/pending jobs/range/running jobs/range/done
+    mkdir -p logs/range logs/range-control jobs/range/pending jobs/range/running jobs/range/done jobs/range/ui jobs/range/data
     [ -e logs/range/access.ndjson ] || : > logs/range/access.ndjson
     [ -e logs/range-control/state.json ] || echo '{"response": true, "blocked": []}' > logs/range-control/state.json
     chown -R 65534:65534 logs/range jobs/range
@@ -125,7 +125,7 @@ for x in e["LABIPS"].split():
     n, ip = x.split("=")
     if ip: t.append([f"藍隊環境 {n}（{ip}）", ip, labports[n]])
 print(json.dumps({"tcp": t, "dns": [GW] + list(dict.fromkeys(d for d in e["DNSIPS"].split() if ":" not in d)),
-                  "gateways": [GW, "10.77.0.21", "10.77.0.22", "10.77.0.30", "10.77.0.40"]}, ensure_ascii=False))
+                  "gateways": [GW, "10.77.0.21", "10.77.0.22", "10.77.0.30", "10.77.0.40", "10.77.0.50"]}, ensure_ascii=False))
 PY
 )
     OKCFG='{"tcp":[["靶機一 Juice Shop","10.77.0.21",3000],["靶機二 弱點主機","10.77.0.22",8080],["模型代理","10.77.0.40",8080]]}'

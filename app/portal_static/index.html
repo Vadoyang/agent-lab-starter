@@ -246,23 +246,29 @@
         <p>紅隊攻擊隔離靶場裡的弱點網站，藍隊用同一套 Wazuh、SOAR、IRIS 偵測與處置。</p>
       </div>
       <div class="rb-ctl">
-        <label class="rb-choice"><input type="radio" name="rb-red" value="drill" checked><span>紅隊<b>固定腳本</b></span></label>
-        <label class="rb-choice"><input type="radio" name="rb-red" value="artex"><span>紅隊<b>ARTEX</b></span></label>
+        <label class="rb-choice"><input type="radio" name="rb-red" value="artex"><span>紅隊<b>ARTEX（AI）</b></span></label>
+        <label class="rb-choice"><input type="radio" name="rb-red" value="drill" checked><span>紅隊<b>一分鐘腳本</b></span></label>
         <i class="rb-sep" aria-hidden="true"></i>
         <label class="rb-choice"><input type="radio" name="rb-mode" value="on" checked><span>藍隊自動回應<b>開啟</b></span></label>
         <label class="rb-choice"><input type="radio" name="rb-mode" value="off"><span>藍隊自動回應<b>關閉</b></span></label>
         <button type="button" class="rb-run" id="rb-run">開始演練</button>
       </div>
     </div>
+    <div class="rb-task" id="rb-task" hidden>
+      <label for="rb-goal">要 ARTEX 做什麼</label>
+      <textarea id="rb-goal" rows="2" maxlength="500" placeholder="留白就用預設任務：找出這個網站的弱點，確認能不能取得後台的存取權"></textarea>
+      <button type="button" class="btn" id="rb-ui">開啟 ARTEX 操作介面</button>
+    </div>
     <p class="form-msg" id="rb-msg" role="status" aria-live="polite"></p>
     <ul class="rb-state" id="rb-state"></ul>
     <p class="rb-out" id="rb-out" data-out="idle" role="status" aria-live="polite">還沒開始</p>
     <div class="rb-lanes">
-      <section class="rb-lane red" aria-labelledby="rb-red-h"><h3 id="rb-red-h">紅隊在做什麼</h3><ol id="rb-red"></ol></section>
+      <section class="rb-lane red" aria-labelledby="rb-red-h"><h3 id="rb-red-h">紅隊在做什麼</h3><ol id="rb-red"></ol><ol class="rb-feed" id="rb-feed" tabindex="0" aria-label="ARTEX 的想法、指令與結果" hidden></ol></section>
       <section class="rb-lane blue" aria-labelledby="rb-blue-h"><h3 id="rb-blue-h">藍隊看到什麼、做了什麼</h3><ol id="rb-blue"></ol></section>
     </div>
+    <button type="button" class="btn" id="rb-export">下載研究資料（zip）</button>
     <button type="button" class="btn" id="rb-unblock" hidden>解除封鎖並結案</button>
-    <p class="small muted">固定腳本每次做一樣的三步，不使用 AI。ARTEX 是 AI 自主滲透測試系統，用本地模型決定怎麼打，結果每次不同，最多跑 40 分鐘；登入後台、來源被封鎖或按「停止」就結束。兩者都只在隔離靶場裡打自建的弱點網站。網站存取紀錄、Wazuh 告警、SOAR 評分、封鎖與 IRIS 案件都是真的產生；封鎖做在靶機前面，是模擬的防火牆。</p>
+    <p class="small muted">ARTEX 是 AI 自主滲透測試系統，每一步由本地模型當場決定，結果每次不同；從這頁開始的最多跑 40 分鐘，登入後台、來源被封鎖或按「停止」就結束。在 ARTEX 操作介面自己建的任務沒有這些自動結束條件，請用「停止」結束；可以打的只有靶場裡的弱點網站 http://10.77.0.22:8080 和購物網站 http://10.77.0.21:3000，藍隊只監看前者。一分鐘腳本每次做一樣的三步，不使用 AI，趕時間時用。網站存取紀錄、Wazuh 告警、SOAR 評分、封鎖與 IRIS 案件都是真的產生；封鎖做在靶機前面，是模擬的防火牆。</p>
   </section>
 
   <section id="architecture" data-view="about" class="architecture">

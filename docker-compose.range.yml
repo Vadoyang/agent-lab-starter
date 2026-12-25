@@ -88,6 +88,22 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: "no"
 
+  range-ui:                # 讓這台電腦的瀏覽器打開 ARTEX 自己的操作介面；只轉送到 ARTEX，主機端只開 127.0.0.1
+    image: agentlab-range-weak
+    command: ["python", "/srv/ui.py"]
+    environment:
+      RANGE_ARTEX_PASSWORD: ${RANGE_ARTEX_PASSWORD:-}
+    volumes:
+      - ./jobs/range/ui:/tickets:ro
+    ports: ["127.0.0.1:8445:8787"]
+    networks: {range_net: {ipv4_address: 10.77.0.50}, range_front: {}}
+    sysctls: {net.ipv4.ip_forward: "0"}       # 不轉送封包，靶場裡的工具不能借它連出去
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
 networks:
   range_net:
     internal: true
@@ -96,6 +112,9 @@ networks:
     ipam: {config: [{subnet: 10.77.0.0/24}]}
 
   range_egress:
+    enable_ipv6: false
+
+  range_front:
     enable_ipv6: false
 
 volumes:
