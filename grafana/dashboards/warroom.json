@@ -1960,7 +1960,44 @@
               "id": "byName",
               "options": "對象"
             },
-            "properties": []
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "null": {
+                        "text": "沒有身分（未經驗證）",
+                        "color": "#8B95A7",
+                        "index": 0
+                      },
+                      "range:10.77.0.10": {
+                        "text": "ARTEX",
+                        "color": "#E5484D",
+                        "index": 1
+                      },
+                      "range:10.77.0.30": {
+                        "text": "腳本",
+                        "color": "#8B95A7",
+                        "index": 2
+                      },
+                      "soc-agent-01": {
+                        "text": "受治理 Agent",
+                        "color": "#2BB3A3",
+                        "index": 3
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
           }
         ]
       },
@@ -2502,7 +2539,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "rule.groups:agentlab AND rule.level:[5 TO 15] AND NOT data.range_target:*",
+          "query": "rule.groups:agentlab AND rule.level:[5 TO 15] AND NOT data.range_target:* AND NOT data.agent_id:range*",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [

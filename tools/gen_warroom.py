@@ -139,7 +139,7 @@ table("每一場的結果", 0, 32, 12, 8, "data.run_event:end",
       [("timestamp", "結束時間", 90), ("data.red", "紅隊", 90), ("data.blue_response", "自動回應", 90), ("data.run_outcome", "結果", 150), ("data.run_minutes", "分鐘", 70), ("data.task_id", "ARTEX 任務", None)], 50,
       maps={"data.run_outcome": OUTCOME, "data.red": {"artex": ("ARTEX", RED), "drill": ("腳本", GREY)}, "data.blue_response": {"on": ("開", TEAL), "off": ("關", GREY), "unknown": ("–", GREY)}})
 table("SOAR 評分與處置", 12, 32, 12, 8, "data.pep_action:*",
-      [("timestamp", "時間", 80), ("data.score", "分數", 60), ("data.pep_action", "處置", 190), ("data.rule_id", "規則", 80), ("data.agent_id", "對象", None)], 50, maps={"data.pep_action": PEP},
+      [("timestamp", "時間", 80), ("data.score", "分數", 60), ("data.pep_action", "處置", 190), ("data.rule_id", "規則", 80), ("data.agent_id", "對象", None)], 50, maps={"data.pep_action": PEP, "data.agent_id": {"null": ("沒有身分（未經驗證）", GREY), "range:10.77.0.10": ("ARTEX", RED), "range:10.77.0.30": ("腳本", GREY), "soc-agent-01": ("受治理 Agent", TEAL)}},
       desc="70 分以上自動封鎖，40～69 分通知 SOC。")
 
 # ---------------- AI Agent 治理
@@ -153,7 +153,7 @@ add("timeseries", "Agent 事件（受治理／未治理）", 0, 45, 12, 9, [q("r
     {"decimals": 0, "min": 0, "custom": {"drawStyle": "bars", "fillOpacity": 80, "lineWidth": 0, "stacking": {"mode": "normal", "group": "A"}}},
     [{"matcher": {"id": "byName", "options": k}, "properties": [{"id": "displayName", "value": t}, {"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]}
      for k, t, c in (("governed", "受治理", TEAL), ("baseline", "未治理", AMBER), ("soar", "SOAR", GREY))], maxDataPoints=70)
-table("治理告警", 12, 45, 12, 9, "rule.groups:agentlab AND rule.level:[5 TO 15] AND NOT data.range_target:*",
+table("治理告警", 12, 45, 12, 9, "rule.groups:agentlab AND rule.level:[5 TO 15] AND NOT data.range_target:* AND NOT data.agent_id:range*",
       [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("rule.description", "事件", None)], 50)
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "grafana", "dashboards", "warroom.json")
