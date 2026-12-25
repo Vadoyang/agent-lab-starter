@@ -105,7 +105,13 @@ def headline(run, steps, hosts, blocked):
     if hot:
         return "attack", f"{hot[0]['name']}有重要告警", f"SOAR 評分 {round(hot[0]['score'])}" + (f"，另有 {len(hot) - 1} 台也在告警" if len(hot) > 1 else "")
     if blocked:
-        return "held", "有來源還在封鎖中", "、".join(blocked[:4])
+        # 模擬的正常使用者被擋＝誤擋，直接講明；其他來源列出是誰
+        wrong = [ip for ip in blocked if node(ip) == "users"]
+        if wrong:
+            who = "模擬的管理員" if "10.77.0.101" in wrong else "模擬的正常使用者"
+            return "attack", "有正常使用者被誤擋", f"{who}（{'、'.join(wrong[:3])}）還在封鎖中"
+        names = {"10.77.0.10": "ARTEX", "10.77.0.30": "一分鐘腳本"} | {h["ip"]: h["name"] for h in hosts}
+        return "held", "有來源還在封鎖中", "、".join(names.get(ip, ip) for ip in blocked[:4])
     if off:
         return "attack", f"{len(off)} 台主機離線", "、".join(off)
     on = sum(h["agent"] is True for h in hosts)
