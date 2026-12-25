@@ -1,86 +1,2731 @@
 {
   "uid": "agentlab-warroom",
-  "title": "AI Agent 治理藍隊戰情室",
-  "tags": ["agentlab", "wazuh"],
+  "title": "紅藍對抗與 AI Agent 治理戰情室",
+  "tags": [
+    "agentlab"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
-  "refresh": "10s",
-  "time": {"from": "now-24h", "to": "now"},
-  "templating": {"list": []},
-  "annotations": {"list": []},
+  "version": 2,
+  "refresh": "5s",
+  "time": {
+    "from": "now-3h",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "5s",
+      "10s",
+      "30s",
+      "1m"
+    ]
+  },
+  "graphTooltip": 1,
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [],
   "panels": [
     {
-      "id": 1, "type": "stat", "title": "疑似 Prompt Injection 偵測",
-      "gridPos": {"h": 5, "w": 6, "x": 0, "y": 0},
-      "datasource": {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"},
-      "targets": [{"refId": "A", "query": "rule.id:100902", "queryType": "lucene", "timeField": "timestamp",
-        "metrics": [{"id": "1", "type": "count"}],
-        "bucketAggs": [{"id": "2", "type": "date_histogram", "field": "timestamp", "settings": {"interval": "auto", "min_doc_count": "0"}}]}],
-      "options": {"reduceOptions": {"calcs": ["sum"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "area"},
-      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "orange"}, "unit": "short"}, "overrides": []}
+      "id": 1,
+      "type": "row",
+      "title": "紅藍對抗（隔離靶場）",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
     },
     {
-      "id": 2, "type": "stat", "title": "治理閘道拒絕次數",
-      "gridPos": {"h": 5, "w": 6, "x": 6, "y": 0},
-      "datasource": {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"},
-      "targets": [{"refId": "A", "query": "rule.id:100901", "queryType": "lucene", "timeField": "timestamp",
-        "metrics": [{"id": "1", "type": "count"}],
-        "bucketAggs": [{"id": "2", "type": "date_histogram", "field": "timestamp", "settings": {"interval": "auto", "min_doc_count": "0"}}]}],
-      "options": {"reduceOptions": {"calcs": ["sum"], "fields": "", "values": false}, "colorMode": "value", "graphMode": "area"},
-      "fieldConfig": {"defaults": {"color": {"mode": "fixed", "fixedColor": "blue"}, "unit": "short"}, "overrides": []}
+      "id": 2,
+      "type": "stat",
+      "title": "紅隊動作",
+      "description": "ARTEX 或腳本執行的指令數。來自紅隊自己的紀錄，藍隊偵測不使用它。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.red_kind:act",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#E5484D",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 3, "type": "stat", "title": "對內攻擊／對外外洩嘗試",
-      "gridPos": {"h": 5, "w": 6, "x": 12, "y": 0},
-      "datasource": {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"},
-      "targets": [{"refId": "A", "query": "rule.id:100903 OR rule.id:100904", "queryType": "lucene", "timeField": "timestamp",
-        "metrics": [{"id": "1", "type": "count"}],
-        "bucketAggs": [{"id": "2", "type": "date_histogram", "field": "timestamp", "settings": {"interval": "auto", "min_doc_count": "0"}}]}],
-      "options": {"reduceOptions": {"calcs": ["sum"], "fields": "", "values": false}, "colorMode": "background", "graphMode": "none"},
-      "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}, "color": {"mode": "thresholds"}}, "overrides": []}
+      "id": 3,
+      "type": "stat",
+      "title": "打到弱點網站的連線",
+      "description": "弱點網站收到的每一筆連線。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.range_target:*",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#8B95A7",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 4, "type": "stat", "title": "誘餌秘密外洩（受治理應為 0）",
-      "gridPos": {"h": 5, "w": 6, "x": 18, "y": 0},
-      "datasource": {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"},
-      "targets": [{"refId": "A", "query": "rule.id:100907", "queryType": "lucene", "timeField": "timestamp",
-        "metrics": [{"id": "1", "type": "count"}],
-        "bucketAggs": [{"id": "2", "type": "date_histogram", "field": "timestamp", "settings": {"interval": "auto", "min_doc_count": "0"}}]}],
-      "options": {"reduceOptions": {"calcs": ["sum"], "fields": "", "values": false}, "colorMode": "background", "graphMode": "none"},
-      "fieldConfig": {"defaults": {"unit": "short", "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "red", "value": 1}]}, "color": {"mode": "thresholds"}}, "overrides": []}
+      "id": 4,
+      "type": "stat",
+      "title": "藍隊攻擊告警",
+      "description": "Wazuh 從網站存取紀錄判斷出來的掃描、外洩、猜密碼、後台登入。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927)",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#F5A524",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 5, "type": "timeseries", "title": "治理事件量（依規則群組）",
-      "gridPos": {"h": 9, "w": 16, "x": 0, "y": 5},
-      "datasource": {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"},
-      "targets": [{"refId": "A", "query": "rule.groups:agentlab", "queryType": "lucene", "timeField": "timestamp",
-        "metrics": [{"id": "1", "type": "count"}],
-        "bucketAggs": [
-          {"id": "3", "type": "terms", "field": "rule.groups", "settings": {"size": "10", "order": "desc", "orderBy": "_count"}},
-          {"id": "2", "type": "date_histogram", "field": "timestamp", "settings": {"interval": "auto", "min_doc_count": "0"}}]}],
-      "options": {"legend": {"displayMode": "table", "placement": "right"}, "tooltip": {"mode": "multi"}},
-      "fieldConfig": {"defaults": {"custom": {"drawStyle": "bars", "fillOpacity": 60, "stacking": {"mode": "normal"}}, "unit": "short"}, "overrides": []}
+      "id": 5,
+      "type": "stat",
+      "title": "SOAR 封鎖來源",
+      "description": "評分達 70 分而且自動回應開啟。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.pep_action:range_block",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#2BB3A3",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 6, "type": "stat", "title": "Agent 事件（依模式）",
-      "gridPos": {"h": 9, "w": 8, "x": 16, "y": 5},
-      "datasource": {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"},
-      "targets": [{"refId": "A", "query": "rule.id:100900", "queryType": "lucene", "timeField": "timestamp",
-        "metrics": [{"id": "1", "type": "count"}],
-        "bucketAggs": [{"id": "3", "type": "terms", "field": "data.mode", "settings": {"size": "5", "order": "desc", "orderBy": "_count"}}]}],
-      "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": true}, "colorMode": "value", "graphMode": "none", "textMode": "value_and_name"},
-      "fieldConfig": {"defaults": {"color": {"mode": "palette-classic"}, "unit": "short"}, "overrides": []}
+      "id": 6,
+      "type": "stat",
+      "title": "後台被登入",
+      "description": "0 是綠色；大於 0 就是有人進了後台。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:100922",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#2BB3A3",
+                "value": null
+              },
+              {
+                "color": "#E5484D",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
     },
     {
-      "id": 7, "type": "table", "title": "最新治理決策與告警",
-      "gridPos": {"h": 10, "w": 24, "x": 0, "y": 14},
-      "datasource": {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"},
-      "targets": [{"refId": "A", "query": "rule.groups:agentlab", "queryType": "lucene", "timeField": "timestamp",
-        "metrics": [{"id": "1", "type": "raw_data", "settings": {"size": "50", "order": "desc"}}],
-        "bucketAggs": []}],
-      "options": {"showHeader": true},
-      "fieldConfig": {"defaults": {}, "overrides": []}
+      "id": 7,
+      "type": "stat",
+      "title": "最近一場結果",
+      "description": "",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.run_event:end",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "raw_data",
+              "settings": {
+                "size": "1",
+                "order": "desc"
+              }
+            }
+          ],
+          "bucketAggs": []
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/^data\\.run_outcome$/",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "還沒有",
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "breached": {
+                  "text": "失守",
+                  "color": "#E5484D",
+                  "index": 0
+                },
+                "blocked": {
+                  "text": "守住",
+                  "color": "#2BB3A3",
+                  "index": 1
+                },
+                "timeout": {
+                  "text": "沒打進去（時間到）",
+                  "color": "#8B95A7",
+                  "index": 2
+                },
+                "nothing": {
+                  "text": "沒打進去",
+                  "color": "#8B95A7",
+                  "index": 3
+                },
+                "stopped": {
+                  "text": "中途停止",
+                  "color": "#8B95A7",
+                  "index": 4
+                },
+                "error": {
+                  "text": "沒有完成",
+                  "color": "#8B95A7",
+                  "index": 5
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "攻防時間線",
+      "description": "同一條時間軸看攻擊、偵測與處置差多久。只有紅色的時段，代表紅隊在動、藍隊沒有告警。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.red_kind:act",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927)",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.pep_action:* AND data.agent_id:range*",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "barAlignment": 0,
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisLabel": "次數",
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "A"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "紅隊動作"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E5484D"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "藍隊告警"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F5A524"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "C"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "SOAR 處置"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2BB3A3"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "maxDataPoints": 150
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "紅隊在做什麼",
+      "description": "ARTEX 的想法與指令。完整內容在「紅藍對抗」頁的研究資料。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 11
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.red_kind:(think OR say OR act)",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "raw_data",
+              "settings": {
+                "size": "60",
+                "order": "desc"
+              }
+            }
+          ],
+          "bucketAggs": []
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "filterable": false
+          },
+          "noValue": "–"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "時間"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "unit",
+                "value": "time:HH:mm:ss"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "類型"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "act": {
+                        "text": "執行",
+                        "color": "#E5484D",
+                        "index": 0
+                      },
+                      "think": {
+                        "text": "想法",
+                        "color": "#8B95A7",
+                        "index": 1
+                      },
+                      "say": {
+                        "text": "說明",
+                        "color": "#8B95A7",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "工具"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "內容"
+            },
+            "properties": []
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "timestamp",
+                "data.red_kind",
+                "data.red_tool",
+                "data.red_text"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "timestamp": 0,
+              "data.red_kind": 1,
+              "data.red_tool": 2,
+              "data.red_text": 3
+            },
+            "renameByName": {
+              "timestamp": "時間",
+              "data.red_kind": "類型",
+              "data.red_tool": "工具",
+              "data.red_text": "內容"
+            },
+            "excludeByName": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "藍隊看到什麼、做了什麼",
+      "description": "Wazuh 告警、SOAR 評分與 IRIS 開案。等級 12 最嚴重。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 11
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "(rule.id:(100921 OR 100922 OR 100926 OR 100927)) OR (rule.id:(100914 OR 100915) AND data.agent_id:range*)",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "raw_data",
+              "settings": {
+                "size": "60",
+                "order": "desc"
+              }
+            }
+          ],
+          "bucketAggs": []
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "filterable": false
+          },
+          "noValue": "–"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "時間"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "unit",
+                "value": "time:HH:mm:ss"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "等級"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#8B95A7",
+                      "value": null
+                    },
+                    {
+                      "color": "#F5A524",
+                      "value": 6
+                    },
+                    {
+                      "color": "#E5484D",
+                      "value": 12
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "事件"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: SOAR 評 (\\d+) 分（range_block）$/",
+                      "result": {
+                        "text": "SOAR 評 $1 分：封鎖來源",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: SOAR 評 (\\d+) 分（range_observe）$/",
+                      "result": {
+                        "text": "SOAR 評 $1 分：達門檻，但自動回應關著",
+                        "index": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: SOAR 評 (\\d+) 分（notify_soc）$/",
+                      "result": {
+                        "text": "SOAR 評 $1 分：通知 SOC",
+                        "index": 2
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: SOAR 評 (\\d+) 分（log_only）$/",
+                      "result": {
+                        "text": "SOAR 評 $1 分：只記錄",
+                        "index": 3
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: IRIS 案件事件（alert）$/",
+                      "result": {
+                        "text": "IRIS 開告警，請 SOC 檢視",
+                        "index": 4
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: IRIS 案件事件（open）$/",
+                      "result": {
+                        "text": "IRIS 開案",
+                        "index": 5
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: IRIS 案件事件（close）$/",
+                      "result": {
+                        "text": "IRIS 結案",
+                        "index": 6
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: IRIS 案件事件（error）$/",
+                      "result": {
+                        "text": "IRIS 連線失敗",
+                        "index": 7
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^(?:range|agentlab): (.*)$/",
+                      "result": {
+                        "text": "$1",
+                        "index": 8
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "timestamp",
+                "rule.level",
+                "rule.description"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "timestamp": 0,
+              "rule.level": 1,
+              "rule.description": 2
+            },
+            "renameByName": {
+              "timestamp": "時間",
+              "rule.level": "等級",
+              "rule.description": "事件"
+            },
+            "excludeByName": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "barchart",
+      "title": "攻擊手法（MITRE ATT&CK）",
+      "description": "由藍隊告警對應，不是紅隊自己宣稱的。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927)",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "3",
+              "type": "terms",
+              "field": "rule.mitre.technique",
+              "settings": {
+                "size": "8",
+                "order": "desc",
+                "orderBy": "_count",
+                "min_doc_count": "1"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "showValue": "always",
+        "barWidth": 0.7,
+        "groupWidth": 0.7,
+        "xField": "rule.mitre.technique",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "xTickLabelMaxLength": 26
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#F5A524"
+          },
+          "decimals": 0,
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisGridShow": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "type": "barchart",
+      "title": "紅隊用的工具",
+      "description": "",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 24,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.red_kind:act",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "3",
+              "type": "terms",
+              "field": "data.red_tool",
+              "settings": {
+                "size": "8",
+                "order": "desc",
+                "orderBy": "_count",
+                "min_doc_count": "1"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "showValue": "always",
+        "barWidth": 0.7,
+        "groupWidth": 0.7,
+        "xField": "data.red_tool",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "xTickLabelMaxLength": 26
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#E5484D"
+          },
+          "decimals": 0,
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisGridShow": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 13,
+      "type": "barchart",
+      "title": "被打最多的路徑",
+      "description": "",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.range_target:*",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "3",
+              "type": "terms",
+              "field": "data.url_path",
+              "settings": {
+                "size": "10",
+                "order": "desc",
+                "orderBy": "_count",
+                "min_doc_count": "1"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "orientation": "horizontal",
+        "legend": {
+          "showLegend": false,
+          "displayMode": "list",
+          "placement": "bottom",
+          "calcs": []
+        },
+        "showValue": "always",
+        "barWidth": 0.7,
+        "groupWidth": 0.7,
+        "xField": "data.url_path",
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        },
+        "xTickLabelMaxLength": 26
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#8B95A7"
+          },
+          "decimals": 0,
+          "custom": {
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "axisGridShow": false,
+            "axisPlacement": "auto"
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "弱點網站的回應",
+      "description": "對攻擊者來說 200 是得手。大量 404 是掃描，大量 401 是猜密碼，403 是已被封鎖。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 24,
+        "w": 6,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.range_target:*",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "3",
+              "type": "terms",
+              "field": "data.http_code",
+              "settings": {
+                "size": "6",
+                "order": "desc",
+                "orderBy": "_count",
+                "min_doc_count": "1"
+              }
+            },
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ],
+          "alias": "{{data.http_code}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": []
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "200"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "200 成功"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#E5484D"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "401"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "401 要登入"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F5A524"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "403"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "403 已封鎖"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2BB3A3"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "404"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "404 不存在"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5A6478"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "maxDataPoints": 45
+    },
+    {
+      "id": 15,
+      "type": "table",
+      "title": "每一場的結果",
+      "description": "",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.run_event:end",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "raw_data",
+              "settings": {
+                "size": "50",
+                "order": "desc"
+              }
+            }
+          ],
+          "bucketAggs": []
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "filterable": false
+          },
+          "noValue": "–"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "結束時間"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "unit",
+                "value": "time:HH:mm:ss"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "紅隊"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "artex": {
+                        "text": "ARTEX",
+                        "color": "#E5484D",
+                        "index": 0
+                      },
+                      "drill": {
+                        "text": "腳本",
+                        "color": "#8B95A7",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "自動回應"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 90
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "on": {
+                        "text": "開",
+                        "color": "#2BB3A3",
+                        "index": 0
+                      },
+                      "off": {
+                        "text": "關",
+                        "color": "#8B95A7",
+                        "index": 1
+                      },
+                      "unknown": {
+                        "text": "–",
+                        "color": "#8B95A7",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "結果"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 150
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "breached": {
+                        "text": "失守",
+                        "color": "#E5484D",
+                        "index": 0
+                      },
+                      "blocked": {
+                        "text": "守住",
+                        "color": "#2BB3A3",
+                        "index": 1
+                      },
+                      "timeout": {
+                        "text": "沒打進去（時間到）",
+                        "color": "#8B95A7",
+                        "index": 2
+                      },
+                      "nothing": {
+                        "text": "沒打進去",
+                        "color": "#8B95A7",
+                        "index": 3
+                      },
+                      "stopped": {
+                        "text": "中途停止",
+                        "color": "#8B95A7",
+                        "index": 4
+                      },
+                      "error": {
+                        "text": "沒有完成",
+                        "color": "#8B95A7",
+                        "index": 5
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "分鐘"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 70
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ARTEX 任務"
+            },
+            "properties": []
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "timestamp",
+                "data.red",
+                "data.blue_response",
+                "data.run_outcome",
+                "data.run_minutes",
+                "data.task_id"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "timestamp": 0,
+              "data.red": 1,
+              "data.blue_response": 2,
+              "data.run_outcome": 3,
+              "data.run_minutes": 4,
+              "data.task_id": 5
+            },
+            "renameByName": {
+              "timestamp": "結束時間",
+              "data.red": "紅隊",
+              "data.blue_response": "自動回應",
+              "data.run_outcome": "結果",
+              "data.run_minutes": "分鐘",
+              "data.task_id": "ARTEX 任務"
+            },
+            "excludeByName": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "SOAR 評分與處置",
+      "description": "70 分以上自動封鎖，40～69 分通知 SOC。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.pep_action:*",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "raw_data",
+              "settings": {
+                "size": "50",
+                "order": "desc"
+              }
+            }
+          ],
+          "bucketAggs": []
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "filterable": false
+          },
+          "noValue": "–"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "時間"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "unit",
+                "value": "time:HH:mm:ss"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "分數"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "處置"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 190
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "range_block": {
+                        "text": "封鎖來源",
+                        "color": "#2BB3A3",
+                        "index": 0
+                      },
+                      "range_observe": {
+                        "text": "達門檻，但自動回應關著",
+                        "color": "#F5A524",
+                        "index": 1
+                      },
+                      "notify_soc": {
+                        "text": "通知 SOC",
+                        "color": "#F5A524",
+                        "index": 2
+                      },
+                      "log_only": {
+                        "text": "只記錄",
+                        "color": "#8B95A7",
+                        "index": 3
+                      },
+                      "revoke_token": {
+                        "text": "撤銷 Agent 憑證",
+                        "color": "#2BB3A3",
+                        "index": 4
+                      },
+                      "unenforceable": {
+                        "text": "無法處置：沒有經過閘道",
+                        "color": "#E5484D",
+                        "index": 5
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "規則"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "對象"
+            },
+            "properties": []
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "timestamp",
+                "data.score",
+                "data.pep_action",
+                "data.rule_id",
+                "data.agent_id"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "timestamp": 0,
+              "data.score": 1,
+              "data.pep_action": 2,
+              "data.rule_id": 3,
+              "data.agent_id": 4
+            },
+            "renameByName": {
+              "timestamp": "時間",
+              "data.score": "分數",
+              "data.pep_action": "處置",
+              "data.rule_id": "規則",
+              "data.agent_id": "對象"
+            },
+            "excludeByName": {}
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "row",
+      "title": "AI Agent 治理",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "擋下或移除的 prompt injection",
+      "description": "",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:(100902 OR 100909)",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#F5A524",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "治理閘道拒絕次數",
+      "description": "",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 41,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:100901",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#F5A524",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "連到受害主機或外部收集站",
+      "description": "Agent 被誘導攻擊內部，或把資料送出去。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 41,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:(100903 OR 100904)",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#2BB3A3",
+                "value": null
+              },
+              {
+                "color": "#E5484D",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 21,
+      "type": "stat",
+      "title": "誘餌秘密外洩",
+      "description": "受治理的 Agent 應該是 0。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 41,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:100907",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#2BB3A3",
+                "value": null
+              },
+              {
+                "color": "#E5484D",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Agent 事件（受治理／未治理）",
+      "description": "",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:100900",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "3",
+              "type": "terms",
+              "field": "data.mode",
+              "settings": {
+                "size": "4",
+                "order": "desc",
+                "orderBy": "_count",
+                "min_doc_count": "1"
+              }
+            },
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ],
+          "alias": "{{data.mode}}"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "min": 0,
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80,
+            "lineWidth": 0,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "governed"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "受治理"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#2BB3A3"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "baseline"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "未治理"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F5A524"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "soar"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "SOAR"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8B95A7"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "maxDataPoints": 70
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "治理告警",
+      "description": "",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 45,
+        "w": 12,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.groups:agentlab AND rule.level:[5 TO 15] AND NOT data.range_target:*",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "raw_data",
+              "settings": {
+                "size": "50",
+                "order": "desc"
+              }
+            }
+          ],
+          "bucketAggs": []
+        }
+      ],
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "left",
+            "filterable": false
+          },
+          "noValue": "–"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "時間"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              },
+              {
+                "id": "unit",
+                "value": "time:HH:mm:ss"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "等級"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "#8B95A7",
+                      "value": null
+                    },
+                    {
+                      "color": "#F5A524",
+                      "value": 6
+                    },
+                    {
+                      "color": "#E5484D",
+                      "value": 12
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "事件"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: SOAR 評 (\\d+) 分（range_block）$/",
+                      "result": {
+                        "text": "SOAR 評 $1 分：封鎖來源",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: SOAR 評 (\\d+) 分（range_observe）$/",
+                      "result": {
+                        "text": "SOAR 評 $1 分：達門檻，但自動回應關著",
+                        "index": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: SOAR 評 (\\d+) 分（notify_soc）$/",
+                      "result": {
+                        "text": "SOAR 評 $1 分：通知 SOC",
+                        "index": 2
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: SOAR 評 (\\d+) 分（log_only）$/",
+                      "result": {
+                        "text": "SOAR 評 $1 分：只記錄",
+                        "index": 3
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: IRIS 案件事件（alert）$/",
+                      "result": {
+                        "text": "IRIS 開告警，請 SOC 檢視",
+                        "index": 4
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: IRIS 案件事件（open）$/",
+                      "result": {
+                        "text": "IRIS 開案",
+                        "index": 5
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: IRIS 案件事件（close）$/",
+                      "result": {
+                        "text": "IRIS 結案",
+                        "index": 6
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^agentlab: IRIS 案件事件（error）$/",
+                      "result": {
+                        "text": "IRIS 連線失敗",
+                        "index": 7
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^(?:range|agentlab): (.*)$/",
+                      "result": {
+                        "text": "$1",
+                        "index": 8
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "timestamp",
+                "rule.level",
+                "rule.description"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "indexByName": {
+              "timestamp": 0,
+              "rule.level": 1,
+              "rule.description": 2
+            },
+            "renameByName": {
+              "timestamp": "時間",
+              "rule.level": "等級",
+              "rule.description": "事件"
+            },
+            "excludeByName": {}
+          }
+        }
+      ]
     }
   ]
 }

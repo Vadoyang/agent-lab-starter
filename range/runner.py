@@ -6,6 +6,7 @@
 pending/<id>.json → running/<id>.json（進度）→ done/<id>.json（結果）。
 """
 import base64
+import datetime
 import json
 import os
 import re
@@ -48,9 +49,34 @@ _artex = {"ok": False, "why": "還沒檢查", "ts": 0.0, "ui": False, "manual": 
 SAY = {"thinking": "think", "text": "say", "assistant": "say", "tool_use": "act", "tool_result": "out"}
 
 
+REDLOG = os.getenv("RANGE_REDLOG", "/redlog/artex.ndjson")   # Wazuh 會收；供戰情室對照，不拿來偵測
 DATA = f"{JOBS}/data"              # 研究用的完整紀錄：一個 ARTEX 任務一個檔
 DETAIL_MAX, FILE_MAX = 200_000, 200 << 20
 _seen, _feeds = {}, {}
+
+
+def redlog(**kw):
+    """紅隊自己的動作紀錄。欄位名稱刻意和藍隊規則用的（mode、role、decision…）錯開，不會被當成攻擊告警。"""
+    try:
+        with open(REDLOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"@timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), **kw}, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print("redlog:", type(e).__name__, flush=True)
+
+
+def red_rows(rows):
+    """ARTEX 的新活動送一份給 Wazuh。只送剛發生的：Wazuh 以收到的時間排序，補送舊資料會排錯時間。"""
+    for x in rows:
+        try:
+            if time.time() - datetime.datetime.fromisoformat(str(x.get("ts")).replace("Z", "+00:00")).timestamp() > 300:
+                continue
+        except ValueError:
+            continue
+        base = {"range_red": "artex", "task_id": str(x.get("task_id")), "red_ip": ARTEX_IP, "red_time": str(x.get("ts"))}
+        if x.get("kind") == "usage":
+            redlog(**base, red_kind="usage", tokens_in=str(x.get("input_tokens") or 0), tokens_out=str(x.get("output_tokens") or 0))
+        for f in feed_items([x]):
+            redlog(**base, red_kind=f["kind"], red_tool=f["tool"] or "-", red_error="yes" if f["error"] else "no", red_text=f["text"][:300])
 
 
 def last_seq(path):
@@ -83,6 +109,7 @@ def archive(c, tid):
     if rows and (os.path.getsize(path) if os.path.exists(path) else 0) < FILE_MAX:
         with open(path, "a", encoding="utf-8") as f:
             f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+    red_rows(rows)
     _seen[tid] = max(cursor, since)
     _feeds[tid] = (_feeds.get(tid, []) + feed_items(rows))[-60:]
     return rows
@@ -91,8 +118,8 @@ def archive(c, tid):
 def archive_manual(c, tasks):
     """操作員在 ARTEX 介面自己建立的任務也要留紀錄。只看最近有動靜的。"""
     feed = []
-    for t in tasks:
-        if time.time() - float(t.get("last_activity_unix") or 0) < 600:
+    for t in tasks:              # 第一次看到的任務整個補存，之後只看最近有動靜的
+        if str(t["id"]) not in _seen or time.time() - float(t.get("last_activity_unix") or 0) < 600:
             archive(c, t["id"])
             feed += _feeds.get(str(t["id"]), [])
     keep = ("id", "name", "description", "goal", "status", "paused", "created_at", "completed_at", "active_run_seconds", "tokens", "findings")
@@ -259,11 +286,15 @@ def run_artex(jid, goal=""):
     return {"status": "done", "red": "artex", "artex": info, "outcome": outcome}
 
 
+STEP = {"recon": "讀 robots.txt", "leak": "下載備份檔", "wait": "停頓，等藍隊反應", "login": "用偷到的帳密登入後台"}
+
+
 def drill(jid):
     steps = []
 
     def step(key, code, ok):
         steps.append({"key": key, "code": code, "ok": ok, "ts": time.time()})
+        redlog(range_red="drill", red_ip="10.77.0.30", red_kind="act", red_tool="script", red_error="no", red_text=f"{STEP[key]}（回應 {code}）")
         write(f"{JOBS}/running/{jid}.json", {"status": "running", "steps": steps})
         beat(True)
 
@@ -305,11 +336,12 @@ def main():
         for name in sorted(os.listdir(f"{JOBS}/pending")):
             if not JOB.match(name):
                 continue
-            red, goal = "drill", ""
+            red, goal, response = "drill", "", None
             try:
                 with open(f"{JOBS}/pending/{name}", encoding="utf-8") as f:
                     job = json.load(f)
                 red, goal = job.get("red"), str(job.get("goal") or "")[:500]
+                response = job.get("response")
             except (OSError, ValueError, AttributeError):
                 pass
             os.remove(f"{JOBS}/pending/{name}")
@@ -317,12 +349,18 @@ def main():
                 os.remove(f"{JOBS}/stop")
             except OSError:
                 pass
+            run = {"range_run": name[:-5], "red": "artex" if red == "artex" else "drill",
+                   "blue_response": {True: "on", False: "off"}.get(response, "unknown")}
+            t0 = time.time()
+            redlog(**run, run_event="start")
             try:
                 res = run_artex(name[:-5], goal) if red == "artex" else drill(name[:-5])
             except Exception as e:  # noqa: BLE001
                 res = {"status": "done", "red": red, "steps": [], "outcome": "error",
                        "detail": str(e)[:200] if isinstance(e, artex.ArtexError) else type(e).__name__}
             _artex["ts"] = 0.0
+            redlog(**run, run_event="end", run_outcome=str(res.get("outcome")), run_minutes=str(round((time.time() - t0) / 60, 1)),
+                   task_id=str((res.get("artex") or {}).get("task_id") or "-"))
             write(f"{JOBS}/done/{name}", res)
             try:
                 os.remove(f"{JOBS}/running/{name}")

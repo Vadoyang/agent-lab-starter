@@ -810,7 +810,7 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
     started = datetime.datetime.now(datetime.timezone.utc).isoformat()
     tmp = os.path.join(pend, f".{jid}.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"id": jid, "red": red, "goal": goal.strip()}, f)
+        json.dump({"id": jid, "red": red, "goal": goal.strip(), "response": body["response"]}, f)
     os.replace(tmp, os.path.join(pend, f"{jid}.json"))
     # 重新整理網頁或換一個瀏覽器，也接得回正在跑的這一場
     os.makedirs(os.path.join(RANGE_JOBS, "data"), exist_ok=True)

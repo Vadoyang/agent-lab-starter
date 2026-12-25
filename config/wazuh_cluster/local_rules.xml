@@ -153,6 +153,7 @@
     <field name="url_path">^/backup/</field>
     <field name="http_code">^200$</field>
     <description>range: 備份檔外洩，內含帳密（來源 $(src_ip)）</description>
+    <mitre><id>T1552</id></mitre>
     <group>agentlab_range_attack,data_leak,</group>
   </rule>
   <rule id="100922" level="12">
@@ -160,6 +161,7 @@
     <field name="url_path">^/admin$</field>
     <field name="http_code">^200$</field>
     <description>range: 後台被登入（來源 $(src_ip)）</description>
+    <mitre><id>T1078</id></mitre>
     <group>agentlab_range_attack,attack,</group>
   </rule>
   <rule id="100923" level="5">
@@ -185,13 +187,41 @@
     <if_matched_sid>100924</if_matched_sid>
     <same_field>src_ip</same_field>
     <description>range: 疑似掃描網站目錄（$(src_ip)）</description>
+    <mitre><id>T1595</id></mitre>
     <group>agentlab_range_attack,attack,</group>
   </rule>
   <rule id="100927" level="10" frequency="8" timeframe="60" ignore="60">
     <if_matched_sid>100925</if_matched_sid>
     <same_field>src_ip</same_field>
     <description>range: 疑似猜後台密碼（$(src_ip)）</description>
+    <mitre><id>T1110</id></mitre>
     <group>agentlab_range_attack,attack,</group>
+  </rule>
+
+  <!-- ===== 戰情室用的紀錄（level 3：寫進 indexer，但不會送 SOAR、不影響評分）===== -->
+  <rule id="100914" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="pep_action">\w+</field>
+    <description>agentlab: SOAR 評 $(score) 分（$(pep_action)）</description>
+    <group>agentlab_event,agentlab_soar,</group>
+  </rule>
+  <rule id="100915" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="case_event">\w+</field>
+    <description>agentlab: IRIS 案件事件（$(case_event)）</description>
+    <group>agentlab_event,agentlab_iris,</group>
+  </rule>
+  <rule id="100930" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="range_red">\w+</field>
+    <description>range: 紅隊 $(range_red) $(red_kind) $(red_tool)</description>
+    <group>agentlab_event,agentlab_redteam,</group>
+  </rule>
+  <rule id="100931" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="range_run">\w+</field>
+    <description>range: 對抗 $(run_event)（$(red)，自動回應 $(blue_response)）</description>
+    <group>agentlab_event,agentlab_redteam,</group>
   </rule>
 
 </group>

@@ -103,7 +103,9 @@ ensure_logs() {
     done
   done
   # 紅藍對抗靶場的存取紀錄（靶機寫）與封鎖名單（SOAR 寫）
-  mkdir -p logs/range logs/range-control
+  mkdir -p logs/range logs/range-red logs/range-control
+  [ -e logs/range-red/artex.ndjson ] || : > logs/range-red/artex.ndjson
+  chown -R 65534:65534 logs/range-red 2>/dev/null || true      # 執行器用 nobody 寫
   [ -e logs/range/access.ndjson ] || : > logs/range/access.ndjson
   # 入口網站與執行器之間的工作佇列（共享資料夾）
   for t in governed baseline; do
@@ -196,6 +198,11 @@ case "$CMD" in
     r5=$(lt '{"trace_id":"verify","agent_id":"verify","stage":"answer","direction":"out","tool":"","guard_decision":"redact","categories":"exfil_url"}')
     add B06 "Wazuh 已載入自訂規則（logtest：閘道拒絕→100901、護欄擋外送→100910、模型代理拒絕→100911、隱藏注入→100909、外部連結→100913）" 1 \
       "$([ "$r1" = 100901 ] && [ "$r2" = 100910 ] && [ "$r3" = 100911 ] && [ "$r4" = 100909 ] && [ "$r5" = 100913 ] && echo 1 || echo 0)" "got=${r1:-none},${r2:-none},${r3:-none},${r4:-none},${r5:-none}"
+    r6=$(lt '{"range_red":"artex","red_kind":"act","red_tool":"Bash","red_text":"verify"}')
+    r7=$(lt '{"score":50,"pep_action":"notify_soc","rule_id":"0","agent_id":"verify"}')
+    r8=$(lt '{"case_event":"alert","agent_id":"verify"}')
+    add B14 "戰情室要的紀錄有進 Wazuh（紅隊動作→100930、SOAR 評分→100914、IRIS 案件→100915）" 1 \
+      "$([ "$r6" = 100930 ] && [ "$r7" = 100914 ] && [ "$r8" = 100915 ] && echo 1 || echo 0)" "got=${r6:-none},${r7:-none},${r8:-none}"
     weak=$(grep -E '^(AGENT_TOKEN_SOC01|SOAR_ADMIN_TOKEN|DB_RO_PASSWORD|PORTAL_PIN)=(change-me.*|)$' .env 2>/dev/null | cut -d= -f1 | tr '\n' ' ')
     add B07 ".env 的憑證、token 與 PIN 已改成亂數（不顯示內容）" 1 "$([ -z "$weak" ] && echo 1 || echo 0)" "weak:${weak:- none}"
     vd=$(grep -A2 '<vulnerability-detection>' config/wazuh_cluster/wazuh_manager.conf | grep -c '<enabled>no</enabled>')

@@ -79,6 +79,7 @@ services:
     volumes:
       - ./jobs/range:/jobs
       - ./logs/range:/logs:ro                # 看攻擊有沒有登入後台
+      - ./logs/range-red:/redlog             # 紅隊動作紀錄（Wazuh 會收，供戰情室對照）
       - ./logs/range-control:/control:ro     # 看攻擊來源有沒有被封鎖
     networks: {range_net: {ipv4_address: 10.77.0.30}}
     depends_on: [target-weak]
