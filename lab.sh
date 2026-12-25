@@ -187,7 +187,7 @@ case "$CMD" in
     add B04 "vm.max_map_count ≥ 262144 且重開機後仍生效" 1 "$([ "${mmc:-0}" -ge 262144 ] && [ -n "$persist" ] && echo 1 || echo 0)" "current=$mmc persisted=${persist:-no}"
     freeg=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
     add B05 "磁碟剩餘空間 ≥ 20 GB" 0 "$([ "${freeg:-0}" -ge 20 ] && echo 1 || echo 0)" "free=${freeg}G"
-    lt() { printf '%s\n' "$1" | compose exec -T wazuh.manager /var/ossec/bin/wazuh-logtest 2>&1 | grep -o "id: '[0-9]*'" | head -1 | tr -dc 0-9; }
+    lt() { printf '%s\n' "$1" | compose exec -T wazuh.manager /var/ossec/bin/wazuh-logtest 2>&1 | awk '/Phase 3/{f=1} f' | grep -oE "(^|[[:space:]])id: '[0-9]+'" | head -1 | tr -dc 0-9; }   # 只看 Phase 3 的規則編號，不會誤讀事件裡的 rule_id
     L1='{"trace_id":"verify","agent_id":"verify","tool":"x","decision":"deny","reason":"verify"}'
     r1=$(lt "$L1")
     # 剛更新完時 Wazuh 還在載入規則，logtest 沒有回應：最多等 90 秒（只等就緒，不放寬比對結果）
