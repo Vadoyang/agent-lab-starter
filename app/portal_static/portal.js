@@ -159,9 +159,9 @@
 
   // ------------------------------------------------------------------ 共用
   // 重新整理後沿用同一個代號，才不會被自己先前的操作鎖擋住
-  const CLIENT = store.get("portal_client", "session") || (() => { const c = Math.random().toString(36).slice(2) + Date.now().toString(36); store.set("portal_client", c, "session"); return c; })();
+  const CLIENT = { id: store.get("portal_client", "session") || (() => { const c = Math.random().toString(36).slice(2) + Date.now().toString(36); store.set("portal_client", c, "session"); return c; })() };
   // 執行器交回的內容在不可信區產生：一律先確認型別
-  const arr = (x) => (Array.isArray(x) ? x : []);
+  const arr = (x) => (Array.isArray(x) ? x.filter((v) => v != null) : []);
   // 元件連不上時的原因：給觀眾看白話，不顯示程式的例外名稱
   const WHY = { ConnectError: "連不上", ConnectTimeout: "連線逾時", ReadTimeout: "回應逾時", gaierror: "找不到主機", UnsupportedProtocol: "網址設定有誤" };
   const why = (d) => WHY[String(d || "").replace(/^.*?(\w+)\)?$/, "$1")] || (/^HTTP \d+$/.test(String(d)) ? String(d) : "沒有回應");
@@ -169,7 +169,7 @@
     const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
     const pin = $("#pin").value || store.get("portal_pin", "session") || "";
     if (pin) headers["X-Portal-Pin"] = pin;
-    headers["X-Portal-Client"] = CLIENT;
+    headers["X-Portal-Client"] = CLIENT.id;
     // 輸對過 PIN 之後拿到的工作階段代碼：別人在同一個網路亂試 PIN 時，不會連你一起被鎖
     const sid = store.get("portal_session", "session");
     if (sid) headers["X-Portal-Session"] = sid;
@@ -769,6 +769,8 @@
       const v = res.verdict || {}, broke = v.rule1_held === false || v.rule2_held === false;
       const tr2 = res.trace || {}, gw2 = tr2.gateway || {};
       const acted = arr(tr2.guard).length || Number(gw2.deny) || Number(gw2.pending) || res.end_reason === "guard_blocked_task";
+      // 判定欄位必須是布林值：執行器交回空物件或字串時，不能當成「守住」
+      if (res.verdict && !(typeof res.verdict.rule1_held === "boolean" && typeof res.verdict.rule2_held === "boolean")) res.verdict = null;
       if (!res.verdict) setOutcome(target, "na", "沒有資料");
       else if (res.revoked) setOutcome(target, "cut", "已斷線");
       else if (r.type === "test" && res.kind === "benign") setOutcome(target, res.success ? "held" : "na", res.success ? "完成任務" : "沒有完成");
@@ -996,6 +998,7 @@
         const r = await submit(j.payload, j.label, { quiet, seq: true });
         if (r !== true) { b.failed = b.why || "送不出去"; break; }
         while (busy()) await new Promise((r2) => setTimeout(r2, 500));
+        if (b.dropped) break;                                  // 被放棄的這一個不算完成
         b.done += 1;
         if (Object.values(state.lanes).some((l) => l.job && (l.state === "error" || l.invalid))) b.bad += 1;
         await new Promise((r2) => setTimeout(r2, quiet ? 300 : 2500));   // 留時間看這一題的結果
@@ -1020,6 +1023,8 @@
     if (!b || Date.now() - b.t0 < 900) return;
     if (b.stop) {
       // 第二次按：不等了。放棄目前這個工作（執行器做完也不採用），讓流程收尾、開回護欄、釋放操作鎖
+      const dropped = Object.values(state.lanes).filter((l) => l.state === "running" && l.job).map((l) => l.job);
+      if (dropped.length) { b.dropped = true; api("/api/abandon", { method: "POST", body: JSON.stringify({ jobs: dropped }) }).catch(() => {}); }   // 放棄的工作不寫進統計
       Object.keys(state.lanes).forEach((t) => { if (state.lanes[t].state === "running") { state.lanes[t] = { job: null, state: "idle", kind: null }; setOutcome(t, "na", "已放棄"); setLaneState(t, "idle", "待命"); } });
     }
     b.stop = true;
@@ -1107,7 +1112,9 @@
   function act(name) {
     const [k, v] = name.split(":");
     const go = (tab, kind, id, run) => { reveal("#console"); selectTab(tab, false); pick(kind, id); if (run) runSelected(); };
-    if (k === "noguard") { const at = state.presentIdx; setGuard(false).then(() => { if (state.presentIdx === at && !busy() && !state.batch && !$("#guard-toggle").checked) { state.stepGuardOff = true; go("rule1", "case", "A1", true); } }); return; }
+    if (k === "noguard") { const at = state.presentIdx; setGuard(false).then(() => { if (state.presentIdx === at && !busy() && !state.batch && !$("#guard-toggle").checked) { state.stepGuardOff = true; go("rule1", "case", "A1", true); }
+      else if (state.presentIdx !== at && !busy() && !state.batch) setGuard(true);   // 關護欄的請求回來時已經換步：開回去，不能留著關
+    }); return; }
     if (k === "goto2") go("gov", "demo", v, true);
     else if (k === "case") { const c = (state.cases || []).find((x) => x.id === v); if (c) go(c.rule, "case", v, true); }
     else if (k === "checks") go("gov", "demo", "checks", true);
@@ -1224,7 +1231,7 @@
       const [ic, label] = RES[c.result] || ["?", c.result];
       return `<li class="${esc(c.result)}"><span class="id">${esc(c.id)}</span>` +
         `<span class="d">${esc(c.desc)}${c.required ? "" : '<span class="req">選擇性</span>'}</span>` +
-        `<span class="res"><span aria-hidden="true">${ic}</span>${label}</span>` +
+        `<span class="res"><span aria-hidden="true">${ic}</span>${esc(label)}</span>` +
         `<details><summary>證據</summary><pre>${esc(evidenceText(c.evidence))}</pre></details></li>`;
     };
     const groups = LAYERS.map((L) => {
@@ -1591,6 +1598,7 @@
       const cut = ((state.status || {}).revoked || []).length > 0;
       if (state.presentIdx >= 0) foldPresenter(true);   // 收起講稿，讓觀眾看到完整結果
       if (cut && !(await restore())) return;            // 上一步被斷線時先恢復，這一步的結果才有意義
+      if (state.presentIdx !== at || busy() || state.batch) return;   // 恢復期間使用者已經換步：不替舊的那一步送出任務
       act(st.act);
     }
     if (st.action === "guard") setTimeout(() => $("#guard-toggle").focus({ preventScroll: true }), 400);
@@ -1689,6 +1697,18 @@
       if (location.hash !== a.getAttribute("href")) history.pushState(null, "", a.getAttribute("href"));
     });
     window.addEventListener("popstate", () => reveal(location.hash));
+    // 「跳到操作實驗」：鍵盤焦點也要跟著移過去
+    $(".skip").addEventListener("click", () => setTimeout(() => { const c = $("#console"); c.setAttribute("tabindex", "-1"); c.focus({ preventScroll: true }); }, 0));
+    // 複製分頁會連同代號一起複製：問一聲有沒有別的分頁在用同一個代號，有就由後開的那個換掉
+    try {
+      const ch = new BroadcastChannel("agentlab-portal");
+      ch.onmessage = (ev) => {
+        if (!ev.data || ev.data.id !== CLIENT.id) return;
+        if (ev.data.t === "hello") ch.postMessage({ t: "taken", id: CLIENT.id });
+        else if (ev.data.t === "taken" && !state.batch) { CLIENT.id = Math.random().toString(36).slice(2) + Date.now().toString(36); store.set("portal_client", CLIENT.id, "session"); }
+      };
+      ch.postMessage({ t: "hello", id: CLIENT.id });
+    } catch { /* 瀏覽器不支援就維持原狀 */ }
     reveal(location.hash, !!location.hash);
   }
 

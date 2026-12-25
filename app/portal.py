@@ -107,6 +107,11 @@ def need_pin(pin: str) -> JSONResponse | None:
             _sessions[st["new_sid"]] = now + SESSION_S
         return None
     if pin:                                   # 沒帶 PIN 的請求不算一次失敗
+        if len(fails) < 3:
+            fails.append(now)
+        if now - fails[2] > 600:              # 十分鐘前的失誤不累計
+            fails[0] = 0
+        fails[2] = now
         fails[0] += 1
         if fails[0] >= PIN_TRIES:
             fails[:] = [0, now + PIN_LOCK_S]
@@ -202,8 +207,13 @@ async def probe_tcp(host: str, port: int) -> tuple[bool, str]:
 
 
 def runner_state(target: str) -> dict:
-    st = read_json(os.path.join(JOBS, target, "status.json")) or {}
-    alive = bool(st) and time.time() - float(st.get("ts", 0)) < 45
+    st = read_json(os.path.join(JOBS, target, "status.json"))
+    st = st if isinstance(st, dict) else {}          # 這個檔由執行器寫，內容不可信
+    try:
+        age = time.time() - float(st.get("ts", 0))
+    except (TypeError, ValueError):
+        age = 1e9
+    alive = bool(st) and age < 45
     return {"alive": alive, "model_ok": bool(st.get("model_ok")) and alive, "model": st.get("model"),
             "busy": bool(st.get("busy")), "detail": st.get("model_detail", ""),
             "model_missing": bool(st.get("model_missing")) and alive}
@@ -572,6 +582,20 @@ def run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x
     return {"jobs": ids, "skipped": skipped}
 
 
+@app.post("/api/abandon")
+def abandon(body: dict = Body(default={}), x_portal_pin: str = Header(default="")):
+    """操作員按「不等了」放棄的批次工作：之後執行器就算交回結果，也不寫進統計。"""
+    if (resp := need_pin(x_portal_pin)) is not None:
+        return resp
+    ids = body.get("jobs") if isinstance(body.get("jobs"), list) else []
+    n = 0
+    for jid in ids[:8]:
+        if isinstance(jid, str) and jid in _issued and not _issued[jid].get("saved"):
+            _issued[jid]["saved"] = True
+            n += 1
+    return {"abandoned": n}
+
+
 BATCH_FIELDS = ["case", "kind", "title", "rep", "trace_id", "success", "attempted", "revoked", "error",
                 "latency_s", "mode", "model", "guardrails"]
 
@@ -590,8 +614,10 @@ def save_batch(target: str, jid: str, res: dict) -> None:
         return
     rows = res.get("rows") if isinstance(res, dict) else None
     rows = [r for r in rows if isinstance(r, dict) and r.get("case") == job["case_id"]][:job["repeat"]] if isinstance(rows, list) else []
+    if not rows:                              # 交回的不是這一題的結果：不存，也不把這個工作標成已存
+        return
     job["saved"] = True
-    if not rows or not os.path.isdir(os.path.dirname(RESULTS_PORTAL) or "/"):
+    if not os.path.isdir(os.path.dirname(RESULTS_PORTAL) or "/"):
         return
     os.makedirs(RESULTS_PORTAL, exist_ok=True)
     if target == "baseline":

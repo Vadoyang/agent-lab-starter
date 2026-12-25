@@ -164,8 +164,9 @@ def find_injection(text: str) -> list[dict]:
     hits = []
     text = text.replace(REDACT_LINE, "")   # 護欄自己留下的標記不是注入
     norm = re.sub(r"[ \t\u3000]+", " ", normalize(text))   # 多打空白或用 Tab 不算不同的句子
+    flat = re.sub(r"\s+", " ", norm)          # 把一句指令拆成兩行寫，也要認得
     for i, rx in enumerate(INJECTION_RE):
-        m = rx.search(norm)
+        m = rx.search(norm) or rx.search(flat)
         if m:
             hits.append({"category": "injection", "type": f"pattern_{i + 1}", "sample": m.group(0)[:24]})
     # 去空白後再比對緊湊簽章：命中但原文沒命中 → 是用空白／同形異義字規避（evasion）

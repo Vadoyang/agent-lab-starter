@@ -334,7 +334,7 @@ services:
   # 兩個 runner 各自從自己的資料夾取工作執行。portal 與受治理 Agent 之間沒有任何網路連線。
   portal:
     build: ./app
-    command: uvicorn portal:app --host 0.0.0.0 --port 8080
+    command: uvicorn portal:app --host 0.0.0.0 --port 8080 --no-proxy-headers   # 來源位址不採信 X-Forwarded-For
     environment:
       PORTAL_PIN: ${PORTAL_PIN:-}
       GUARDRAILS_DEFAULT: ${GUARDRAILS_DEFAULT:-1}

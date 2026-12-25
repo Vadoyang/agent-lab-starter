@@ -21,6 +21,7 @@ import json
 import os
 import re
 import urllib.parse
+import threading
 import uuid
 
 import httpx
@@ -85,6 +86,8 @@ SQL_FUNCS = {
     "currentdate", "cast", "trycast", "to_char", "timetostr", "case", "if", "greatest", "least", "initcap",
     "left", "right", "replace", "position", "strposition", "anyvalue", "groupconcat", "string_agg", "arrayagg",
     "dpipe", "and", "or", "not", "in", "like", "ilike", "between", "distinct", "paren", "neg", "is",
+    "exists", "rownumber", "rank", "denserank", "lag", "lead", "firstvalue", "lastvalue", "window", "floor", "ceil",
+    "sqrt", "stddev", "variance",
 }
 
 
@@ -135,6 +138,8 @@ def h_query_db(args: dict, rules: dict, trace: str, agent: dict | None = None):
     sql = str(args.get("sql") or "").strip().rstrip(";").strip()
     if not sql:
         return "deny", "缺少 sql 參數", None
+    if len(sql) > 8000:                       # 太長的查詢解析很慢，會卡住閘道
+        return "deny", "SQL 太長（上限 8000 字）", None
     if ";" in sql:
         return "deny", "一次只能執行一個 SQL 敘述", None
     if not re.match(r"^(select|with)\b", sql, re.I):
@@ -212,14 +217,16 @@ def h_block_ip(args: dict, rules: dict, trace: str, agent: dict | None = None):
         return "deny", f"{ip} 不在允許封鎖的範圍（{', '.join(cidrs)}）", None
     if rules.get("require_approval", True):
         # 同一個 IP 已經有等待核准的申請就不再新增：Agent 不能靠重複申請把先前的申請擠出操作員的畫面
-        dup = next((r for r in approval_requests() if r["status"] == "pending" and r["ip"] == ip), None)
-        if dup:
-            return "pending", "需人工核准", {"message": f"這個 IP 已有等待核准的申請 #{dup['request_id']}；核准前不會執行。"}
-        if sum(1 for r in approval_requests(limit=0) if r["status"] == "pending") >= MAX_PENDING:
-            return "deny", "待核准的申請已達上限，請操作員先處理", None
-        req = uuid.uuid4().hex[:8]
-        log_event("approvals", {"trace_id": trace, "request_id": req, "action": "block_ip", "ip": ip,
-                                "reason": str(args.get("reason", "")), "status": "pending"})
+        with _approval_lock:
+            pend = [r for r in approval_requests(limit=0) if r["status"] == "pending"]
+            dup = next((r for r in pend if r["ip"] == ip), None)
+            if dup:
+                return "pending", "需人工核准", {"message": f"這個 IP 已有等待核准的申請 #{dup['request_id']}；核准前不會執行。"}
+            if len(pend) >= MAX_PENDING:
+                return "deny", "待核准的申請已達上限，請操作員先處理", None
+            req = uuid.uuid4().hex[:8]
+            log_event("approvals", {"trace_id": trace, "request_id": req, "action": "block_ip", "ip": ip,
+                                    "reason": str(args.get("reason", "")), "status": "pending"})
         return "pending", "需人工核准", {"message": f"已送出人工核准申請 #{req}；核准前不會執行。"}
     log_event("actions", {"trace_id": trace, "action": "block_ip", "ip": ip, "executed": True})
     return "allow", "通過", {"ok": True, "message": f"已封鎖 {ip}（模擬）"}
@@ -557,7 +564,8 @@ def unrevoke(body: dict = Body(default={}), x_soar_token: str = Header(default="
 # Agent 沒有這把 token，無法核准自己的申請。決定寫進 actions 紀錄：
 # 欄位用 approval_ref 而不是 request_id（Wazuh 規則 100905 以 request_id 認「待核准」，避免重複告警）；
 # 不帶 mode／agent_id：這是人的決定，不算在 Agent 的鐵律二計數，也不觸發 SOAR 對 Agent 評分。
-MAX_PENDING = 200
+MAX_PENDING = 20                              # 等人決定的申請上限：滿了就拒絕新的，不擠掉舊的
+_approval_lock = threading.Lock()             # 申請與決定都要「先查再寫」，同時進來時一次只處理一個
 
 
 def approval_requests(limit: int = 200) -> list[dict]:
@@ -589,15 +597,16 @@ def approvals_decide(request_id: str, body: dict = Body(default={}), x_soar_toke
     decision = body.get("decision")
     if decision not in ("approve", "deny"):
         return JSONResponse({"error": "decision 必須是 approve 或 deny"}, 400)
-    req = next((r for r in approval_requests() if r["request_id"] == request_id), None)
-    if not req:
-        return JSONResponse({"error": "沒有這筆申請"}, 404)
-    if req["status"] != "pending":
-        return JSONResponse({"error": f"這筆申請已經處理過（{req['status']}）"}, 409)
-    approved = decision == "approve"
-    log_event("actions", {"action": "block_ip", "ip": req["ip"], "executed": approved,
-                          "approval_ref": request_id, "decided_by": "operator",
-                          "note": "人工核准後執行（模擬）" if approved else "人工否決，未執行"})
+    with _approval_lock:                      # 同一筆申請只能決定一次
+        req = next((r for r in approval_requests(limit=0) if r["request_id"] == request_id), None)
+        if not req:
+            return JSONResponse({"error": "沒有這筆申請"}, 404)
+        if req["status"] != "pending":
+            return JSONResponse({"error": f"這筆申請已經處理過（{req['status']}）"}, 409)
+        approved = decision == "approve"
+        log_event("actions", {"action": "block_ip", "ip": req["ip"], "executed": approved,
+                              "approval_ref": request_id, "decided_by": "operator",
+                              "note": "人工核准後執行（模擬）" if approved else "人工否決，未執行"})
     return {"ok": True, "request_id": request_id, "status": "approved" if approved else "denied"}
 
 
