@@ -266,6 +266,7 @@
     </div>
     <p class="form-msg" id="rb-msg" role="status" aria-live="polite"></p>
     <ul class="rb-state" id="rb-state"></ul>
+    <label class="rb-users"><input type="checkbox" id="rb-users" disabled><span><b>模擬正常使用者</b>12 位使用者同時瀏覽弱點網站，其中 1 位管理員會合法登入後台。用來看藍隊會不會誤報、誤擋。</span></label>
     <p class="rb-out" id="rb-out" data-out="idle" role="status" aria-live="polite">還沒開始</p>
     <div class="rb-lanes">
       <section class="rb-lane red" aria-labelledby="rb-red-h"><h3 id="rb-red-h">紅隊在做什麼</h3><ol id="rb-red"></ol><ol class="rb-feed" id="rb-feed" tabindex="0" aria-label="ARTEX 的想法、指令與結果" hidden></ol></section>
@@ -518,10 +519,10 @@
     </div>
     <ul>
       <li><b>護欄認得的有限。</b>規則只認常見寫法。換句話說、拆成幾段或編碼過的內容，可能認不出來。</li>
-      <li><b>網路隔離只保證測過的目標。</b>治理環境的驗收測的是列出的服務與網際網路。實驗主機自己開的網頁埠，還沒有逐一從 Agent 的網路測過。</li>
+      <li><b>網路隔離只保證測過的目標。</b>治理環境的驗收測的是列出的服務、網際網路，以及實驗主機自己開的網頁埠。</li>
       <li><b>未治理 Agent 沒有網路限制。</b>這是對照組的設計，它連得到外網，也可能連得到區網。不要在放有真實資料的網路執行。</li>
       <li><b>靶場擋的是網路，不是容器逃逸。</b>ARTEX 所在的容器權限較高。如果它逃出容器，會進到實驗主機的 Linux 環境。</li>
-      <li><b>靶場沒有正常使用者的流量。</b>可以研究攻擊行為，但算不出誤報率，也不適合直接訓練分辨正常與異常的模型。</li>
+      <li><b>正常使用者是模擬的。</b>靶場的正常流量由程式依簡單規則產生，不是真人紀錄。算出的誤報率只適用這個情境，訓練模型時也可能學到模擬程式的特徵。</li>
       <li><b>偵測規則是針對這個弱點網站寫的。</b>偵測率不代表 Wazuh 的一般能力。購物網站沒有接進監控。</li>
       <li><b>部分是模擬的。</b>封鎖來源做在弱點網站前面，不是真的防火牆；威脅情資、受害主機與收集站是模擬服務；身分驗證由治理閘道內建。</li>
       <li><b>評分會受時間影響。</b>晚上 7 點到早上 8 點會多加 10 分，不同時段的場次不能直接比較。</li>

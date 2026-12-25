@@ -89,6 +89,21 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: "no"
 
+  range-users:             # 模擬正常使用者，入口網站可開關。只連弱點網站；每位使用者有自己的來源 IP（.101～.112）
+    image: agentlab-range-weak
+    command: ["python", "/srv/users.py"]
+    user: "0:0"
+    volumes:
+      - ./jobs/range/users:/switch:ro
+    networks: {range_net: {ipv4_address: 10.77.0.60}}
+    depends_on: [target-weak]
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]       # 只用來在自己的網卡加來源位址
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
   range-ui:                # 讓這台電腦的瀏覽器打開 ARTEX 自己的操作介面；只轉送到 ARTEX，主機端只開 127.0.0.1
     image: agentlab-range-weak
     command: ["python", "/srv/ui.py"]

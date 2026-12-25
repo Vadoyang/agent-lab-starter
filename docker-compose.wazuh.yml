@@ -487,7 +487,11 @@ services:
 
 networks:
   svc_net: {internal: true}
-  agent_net: {internal: true}
+  # 只用 internal 不夠：主機在這個網段仍有位址，Agent 可以經它連到主機自己開的網頁埠（靶場 2026-12-25 實測過同樣的問題）。
+  # isolated 讓主機在這個網段沒有位址。需要 Docker 28 以上。
+  agent_net:
+    internal: true
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
   egress_net: {}
   ui_net: {}
   iris_net: {internal: true}       # IRIS 內部（資料庫、佇列、背景工作）

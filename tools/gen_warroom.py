@@ -7,6 +7,8 @@ DS = {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"}
 RED, AMBER, TEAL, GREY = "#E5484D", "#F5A524", "#2BB3A3", "#8B95A7"
 ATTACK = "rule.id:(100921 OR 100922 OR 100926 OR 100927)"
 ACTS = "data.red_kind:act"
+RED_IP = "data.src_ip:(10.77.0.10 OR 10.77.0.30)"
+NORMAL = "data.src_ip:10.77.0.1?? AND NOT data.src_ip:10.77.0.10"
 # 規則描述裡的內部代碼，換成看得懂的話
 PLAIN = [(r"/^agentlab: SOAR 評 (\d+) 分（range_block）$/", "SOAR 評 $1 分：封鎖來源"),
          (r"/^agentlab: SOAR 評 (\d+) 分（range_observe）$/", "SOAR 評 $1 分：達門檻，但自動回應關著"),
@@ -103,12 +105,14 @@ PEP = {"range_block": ("封鎖來源", TEAL), "range_observe": ("達門檻，但
 
 # ---------------- 紅藍對抗
 row("紅藍對抗（隔離靶場）", 0)
-stat("紅隊動作", 0, 1, 4, ACTS, RED, "ARTEX 或腳本執行的指令數。來自紅隊自己的紀錄，藍隊偵測不使用它。")
-stat("打到弱點網站的連線", 4, 1, 4, "data.range_target:*", GREY, "弱點網站收到的每一筆連線。")
-stat("藍隊攻擊告警", 8, 1, 4, ATTACK, AMBER, "Wazuh 從網站存取紀錄判斷出來的掃描、外洩、猜密碼、後台登入。")
-stat("SOAR 封鎖來源", 12, 1, 4, "data.pep_action:range_block", TEAL, "評分達 70 分而且自動回應開啟。")
-stat("後台被登入", 16, 1, 4, "rule.id:100922", RED, "0 是綠色；大於 0 就是有人進了後台。", alarm=True)
-add("stat", "最近一場結果", 20, 1, 4, 4, [q("data.run_event:end", [], raw(1))],
+stat("紅隊動作", 0, 1, 3, ACTS, RED, "ARTEX 或腳本執行的指令數。來自紅隊自己的紀錄，藍隊偵測不使用它。")
+stat("紅隊連線", 3, 1, 3, f"data.range_target:* AND {RED_IP}", RED, "紅隊打到弱點網站的每一筆連線。")
+stat("正常使用者連線", 6, 1, 3, f"data.range_target:* AND {NORMAL}", GREY, "模擬的正常使用者。從「紅藍對抗」頁開關。")
+stat("藍隊告警（紅隊）", 9, 1, 3, f"{ATTACK} AND {RED_IP}", AMBER, "Wazuh 從網站存取紀錄判斷出來的掃描、外洩、猜密碼、後台登入。")
+stat("誤報（正常使用者）", 12, 1, 3, f"{ATTACK} AND {NORMAL}", AMBER, "正常使用者觸發的攻擊告警。管理員合法登入後台也會算進來。", alarm=True)
+stat("SOAR 封鎖來源", 15, 1, 3, "data.pep_action:range_block", TEAL, "評分達 70 分而且自動回應開啟。")
+stat("後台被紅隊登入", 18, 1, 3, f"rule.id:100922 AND {RED_IP}", RED, "0 是綠色；大於 0 就是紅隊進了後台。", alarm=True)
+add("stat", "最近一場結果", 21, 1, 3, 4, [q("data.run_event:end", [], raw(1))],
     {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^data\\.run_outcome$/", "values": False}, "colorMode": "background_solid", "graphMode": "none", "textMode": "value", "justifyMode": "center"},
     {"noValue": "還沒有", "mappings": [{"type": "value", "options": {k: {"text": t, "color": c, "index": i} for i, (k, (t, c)) in enumerate(OUTCOME.items())}}]})
 
@@ -139,7 +143,7 @@ table("每一場的結果", 0, 32, 12, 8, "data.run_event:end",
       [("timestamp", "結束時間", 90), ("data.red", "紅隊", 90), ("data.blue_response", "自動回應", 90), ("data.run_outcome", "結果", 150), ("data.run_minutes", "分鐘", 70), ("data.task_id", "ARTEX 任務", None)], 50,
       maps={"data.run_outcome": OUTCOME, "data.red": {"artex": ("ARTEX", RED), "drill": ("腳本", GREY)}, "data.blue_response": {"on": ("開", TEAL), "off": ("關", GREY), "unknown": ("–", GREY)}})
 table("SOAR 評分與處置", 12, 32, 12, 8, "data.pep_action:*",
-      [("timestamp", "時間", 80), ("data.score", "分數", 60), ("data.pep_action", "處置", 190), ("data.rule_id", "規則", 80), ("data.agent_id", "對象", None)], 50, maps={"data.pep_action": PEP, "data.agent_id": {"null": ("沒有身分（未經驗證）", GREY), "range:10.77.0.10": ("ARTEX", RED), "range:10.77.0.30": ("腳本", GREY), "soc-agent-01": ("受治理 Agent", TEAL)}},
+      [("timestamp", "時間", 80), ("data.score", "分數", 60), ("data.pep_action", "處置", 190), ("data.rule_id", "規則", 80), ("data.agent_id", "對象", None)], 50, maps={"data.pep_action": PEP, "data.agent_id": {"null": ("沒有身分（未經驗證）", GREY), "range:10.77.0.10": ("ARTEX", RED), "range:10.77.0.30": ("腳本", GREY), **{f"range:10.77.0.{n}": ("正常使用者" if n > 101 else "管理員（正常）", AMBER) for n in range(101, 113)}, "soc-agent-01": ("受治理 Agent", TEAL)}},
       desc="70 分以上自動封鎖，40～69 分通知 SOC。")
 
 # ---------------- AI Agent 治理

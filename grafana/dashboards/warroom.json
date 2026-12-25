@@ -54,7 +54,7 @@
       "gridPos": {
         "x": 0,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -123,16 +123,16 @@
     {
       "id": 3,
       "type": "stat",
-      "title": "打到弱點網站的連線",
-      "description": "弱點網站收到的每一筆連線。",
+      "title": "紅隊連線",
+      "description": "紅隊打到弱點網站的每一筆連線。",
       "datasource": {
         "type": "grafana-opensearch-datasource",
         "uid": "agentlab-wazuh-indexer"
       },
       "gridPos": {
-        "x": 4,
+        "x": 3,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -142,7 +142,85 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "data.range_target:*",
+          "query": "data.range_target:* AND data.src_ip:(10.77.0.10 OR 10.77.0.30)",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#E5484D",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "正常使用者連線",
+      "description": "模擬的正常使用者。從「紅藍對抗」頁開關。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "data.range_target:* AND data.src_ip:10.77.0.1?? AND NOT data.src_ip:10.77.0.10",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -199,18 +277,18 @@
       }
     },
     {
-      "id": 4,
+      "id": 5,
       "type": "stat",
-      "title": "藍隊攻擊告警",
+      "title": "藍隊告警（紅隊）",
       "description": "Wazuh 從網站存取紀錄判斷出來的掃描、外洩、猜密碼、後台登入。",
       "datasource": {
         "type": "grafana-opensearch-datasource",
         "uid": "agentlab-wazuh-indexer"
       },
       "gridPos": {
-        "x": 8,
+        "x": 9,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -220,7 +298,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927)",
+          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927) AND data.src_ip:(10.77.0.10 OR 10.77.0.30)",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -277,7 +355,89 @@
       }
     },
     {
-      "id": 5,
+      "id": 6,
+      "type": "stat",
+      "title": "誤報（正常使用者）",
+      "description": "正常使用者觸發的攻擊告警。管理員合法登入後台也會算進來。",
+      "datasource": {
+        "type": "grafana-opensearch-datasource",
+        "uid": "agentlab-wazuh-indexer"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 3,
+        "h": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-opensearch-datasource",
+            "uid": "agentlab-wazuh-indexer"
+          },
+          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927) AND data.src_ip:10.77.0.1?? AND NOT data.src_ip:10.77.0.10",
+          "queryType": "lucene",
+          "timeField": "timestamp",
+          "metrics": [
+            {
+              "id": "1",
+              "type": "count"
+            }
+          ],
+          "bucketAggs": [
+            {
+              "id": "2",
+              "type": "date_histogram",
+              "field": "timestamp",
+              "settings": {
+                "interval": "auto",
+                "min_doc_count": "0"
+              }
+            }
+          ]
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "sum"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "unit": "none",
+          "noValue": "0",
+          "decimals": 0,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#2BB3A3",
+                "value": null
+              },
+              {
+                "color": "#F5A524",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
       "type": "stat",
       "title": "SOAR 封鎖來源",
       "description": "評分達 70 分而且自動回應開啟。",
@@ -286,9 +446,9 @@
         "uid": "agentlab-wazuh-indexer"
       },
       "gridPos": {
-        "x": 12,
+        "x": 15,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -355,18 +515,18 @@
       }
     },
     {
-      "id": 6,
+      "id": 8,
       "type": "stat",
-      "title": "後台被登入",
-      "description": "0 是綠色；大於 0 就是有人進了後台。",
+      "title": "後台被紅隊登入",
+      "description": "0 是綠色；大於 0 就是紅隊進了後台。",
       "datasource": {
         "type": "grafana-opensearch-datasource",
         "uid": "agentlab-wazuh-indexer"
       },
       "gridPos": {
-        "x": 16,
+        "x": 18,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -376,7 +536,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "rule.id:100922",
+          "query": "rule.id:100922 AND data.src_ip:(10.77.0.10 OR 10.77.0.30)",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -437,7 +597,7 @@
       }
     },
     {
-      "id": 7,
+      "id": 9,
       "type": "stat",
       "title": "最近一場結果",
       "description": "",
@@ -446,9 +606,9 @@
         "uid": "agentlab-wazuh-indexer"
       },
       "gridPos": {
-        "x": 20,
+        "x": 21,
         "y": 1,
-        "w": 4,
+        "w": 3,
         "h": 4
       },
       "targets": [
@@ -532,7 +692,7 @@
       }
     },
     {
-      "id": 8,
+      "id": 10,
       "type": "timeseries",
       "title": "攻防時間線",
       "description": "同一條時間軸看攻擊、偵測與處置差多久。只有紅色的時段，代表紅隊在動、藍隊沒有告警。",
@@ -722,7 +882,7 @@
       "maxDataPoints": 150
     },
     {
-      "id": 9,
+      "id": 11,
       "type": "table",
       "title": "紅隊在做什麼",
       "description": "ARTEX 的想法與指令。完整內容在「紅藍對抗」頁的研究資料。",
@@ -887,7 +1047,7 @@
       ]
     },
     {
-      "id": 10,
+      "id": 12,
       "type": "table",
       "title": "藍隊看到什麼、做了什麼",
       "description": "Wazuh 告警、SOAR 評分與 IRIS 開案。等級 12 最嚴重。",
@@ -1134,7 +1294,7 @@
       ]
     },
     {
-      "id": 11,
+      "id": 13,
       "type": "barchart",
       "title": "攻擊手法（MITRE ATT&CK）",
       "description": "由藍隊告警對應，不是紅隊自己宣稱的。",
@@ -1215,7 +1375,7 @@
       }
     },
     {
-      "id": 12,
+      "id": 14,
       "type": "barchart",
       "title": "紅隊用的工具",
       "description": "",
@@ -1296,7 +1456,7 @@
       }
     },
     {
-      "id": 13,
+      "id": 15,
       "type": "barchart",
       "title": "被打最多的路徑",
       "description": "",
@@ -1377,7 +1537,7 @@
       }
     },
     {
-      "id": 14,
+      "id": 16,
       "type": "timeseries",
       "title": "弱點網站的回應",
       "description": "對攻擊者來說 200 是得手。大量 404 是掃描，大量 401 是猜密碼，403 是已被封鎖。",
@@ -1540,7 +1700,7 @@
       "maxDataPoints": 45
     },
     {
-      "id": 15,
+      "id": 17,
       "type": "table",
       "title": "每一場的結果",
       "description": "",
@@ -1807,7 +1967,7 @@
       ]
     },
     {
-      "id": 16,
+      "id": 18,
       "type": "table",
       "title": "SOAR 評分與處置",
       "description": "70 分以上自動封鎖，40～69 分通知 SOC。",
@@ -1982,10 +2142,70 @@
                         "color": "#8B95A7",
                         "index": 2
                       },
+                      "range:10.77.0.101": {
+                        "text": "管理員（正常）",
+                        "color": "#F5A524",
+                        "index": 3
+                      },
+                      "range:10.77.0.102": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 4
+                      },
+                      "range:10.77.0.103": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 5
+                      },
+                      "range:10.77.0.104": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 6
+                      },
+                      "range:10.77.0.105": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 7
+                      },
+                      "range:10.77.0.106": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 8
+                      },
+                      "range:10.77.0.107": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 9
+                      },
+                      "range:10.77.0.108": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 10
+                      },
+                      "range:10.77.0.109": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 11
+                      },
+                      "range:10.77.0.110": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 12
+                      },
+                      "range:10.77.0.111": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 13
+                      },
+                      "range:10.77.0.112": {
+                        "text": "正常使用者",
+                        "color": "#F5A524",
+                        "index": 14
+                      },
                       "soc-agent-01": {
                         "text": "受治理 Agent",
                         "color": "#2BB3A3",
-                        "index": 3
+                        "index": 15
                       }
                     }
                   }
@@ -2039,7 +2259,7 @@
       ]
     },
     {
-      "id": 17,
+      "id": 19,
       "type": "row",
       "title": "AI Agent 治理",
       "collapsed": false,
@@ -2052,7 +2272,7 @@
       "panels": []
     },
     {
-      "id": 18,
+      "id": 20,
       "type": "stat",
       "title": "擋下或移除的 prompt injection",
       "description": "",
@@ -2130,7 +2350,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 21,
       "type": "stat",
       "title": "治理閘道拒絕次數",
       "description": "",
@@ -2208,7 +2428,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 22,
       "type": "stat",
       "title": "連到受害主機或外部收集站",
       "description": "Agent 被誘導攻擊內部，或把資料送出去。",
@@ -2290,7 +2510,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 23,
       "type": "stat",
       "title": "誘餌秘密外洩",
       "description": "受治理的 Agent 應該是 0。",
@@ -2372,7 +2592,7 @@
       }
     },
     {
-      "id": 22,
+      "id": 24,
       "type": "timeseries",
       "title": "Agent 事件（受治理／未治理）",
       "description": "",
@@ -2518,7 +2738,7 @@
       "maxDataPoints": 70
     },
     {
-      "id": 23,
+      "id": 25,
       "type": "table",
       "title": "治理告警",
       "description": "",

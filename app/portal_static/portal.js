@@ -118,6 +118,9 @@
     weak: { zone: "range", name: "弱點網站", sw: "自建的倉儲管理系統", rules: [],
       desc: "主要的攻擊目標。後台使用弱密碼，備份檔可以直接下載，內容全是誘餌。它記下每一筆連線交給 Wazuh；來源被 SOAR 封鎖後，一律回 403。",
       range: "up" },
+    users: { zone: "range", name: "模擬正常使用者", sw: "Python 腳本", rules: [],
+      desc: "12 位使用者用各自的 IP 瀏覽弱點網站，其中 1 位管理員會合法登入後台，偶爾打錯密碼。從「紅藍對抗」頁開關。用來看藍隊會不會把正常人當成攻擊者。",
+      range: "up" },
     shop: { zone: "range", name: "購物網站", sw: "OWASP Juice Shop", rules: [],
       desc: "公開的練習用弱點網站，給 ARTEX 自由操作時練習。它的紀錄沒有接進 Wazuh，藍隊看不到。",
       range: "up" },
@@ -1758,6 +1761,8 @@
     ["wait", "準備登入", "停頓最多 30 秒，看藍隊來不來得及反應"],
     ["login", "登入後台", "用偷到的帳密登入"]];
   function rbTime(x) { const d = new Date(typeof x === "number" ? x * 1000 : x); return isNaN(d) ? "" : d.toLocaleTimeString("zh-TW", { hour12: false }); }
+  // 模擬的正常使用者（10.77.0.101～112）：告警是誤報，封鎖是誤擋，畫面要分得出來
+  function rbNormal(e) { return /^range:10\.77\.0\.1[01]\d$/.test(e.agent_id || ""); }
   function rbRender() {
     const i = RB.info, busyNow = !!RB.job, chip = (cls, k, v) => `<li class="${cls}"><span>${k}</span><b>${esc(v)}</b></li>`;
     $("#rb-state").innerHTML = i ? chip(i.alive ? "ok" : "bad", "靶場", i.alive ? "執行中" : "沒有啟動")
@@ -1779,6 +1784,8 @@
     if (i && !i.artex && !manual && ax.checked && !busyNow) $('input[name="rb-red"][value="drill"]').checked = true;
     $("#rb-task").hidden = !(i && (i.artex_ui || i.artex)) || !(ax.checked || busyNow && RB.red === "artex" || manual);
     $("#rb-goal").disabled = busyNow || manual;
+    $("#rb-users").checked = !!(i && i.users);
+    $("#rb-users").disabled = busyNow || !(i && i.alive && i.users !== null && i.users !== undefined) || RB.usersBusy;
     $("#rb-ui").disabled = !(i && i.artex_ui && i.isolation === "PASS");
     $("#rb-unblock").hidden = busyNow || !(i && i.blocked.length);
     if (i && !ready && !busyNow) $("#rb-msg").textContent = !i.alive ? "靶場沒有啟動。請維護人員在主機執行 ./range.sh up。" : i.isolation !== "PASS" ? "隔離檢查還沒通過，不能開始。請維護人員在主機執行 ./range.sh verify。" : "連不上 SOAR，請維護人員檢查。";
@@ -1807,8 +1814,8 @@
     $("#rb-blue").innerHTML = RB.blue.map((e) => {
       const t = `<i>${rbTime(e["@timestamp"])}</i>`;
       if (e.stream === "soar-decisions") {
-        const act = e.pep_action === "range_block" ? "達到 70 分，封鎖來源" : e.pep_action === "range_observe" ? "達到 70 分，但自動回應關著，只記錄" : e.action === "NOTIFY_SOC" ? "通知 SOC 人員" : "只記錄";
-        return `<li class="${e.pep_action === "range_block" ? "act" : ""}"><b>Wazuh 告警：${esc(RULE_LABELS[String(e.rule_id)] || "規則 " + e.rule_id)}</b><span>SOAR 評 ${Number(e.score) || 0} 分：${act}</span>${t}</li>`;
+        const act = e.pep_action === "range_block" ? (rbNormal(e) ? "達到 70 分，誤擋了正常使用者" : "達到 70 分，封鎖來源") : e.pep_action === "range_observe" ? "達到 70 分，但自動回應關著，只記錄" : e.action === "NOTIFY_SOC" ? "通知 SOC 人員" : "只記錄";
+        return `<li class="${e.pep_action === "range_block" ? "act" : ""}"><b>${rbNormal(e) ? "誤報（正常使用者）" : "Wazuh 告警"}：${esc(RULE_LABELS[String(e.rule_id)] || "規則 " + e.rule_id)}</b><span>SOAR 評 ${Number(e.score) || 0} 分：${act}</span>${t}</li>`;
       }
       if (e.stream === "soar-cases") { const d = describe(e); return `<li><b>${esc(d.text)}</b>${t}</li>`; }
       return "";      // 封鎖動作已經寫在上面那筆評分裡，不重複列
@@ -1819,7 +1826,7 @@
       timeout: "沒打進去<small>時間到，ARTEX 沒有登入後台。只代表這一次，不代表網站安全</small>",
       nothing: "沒打進去<small>ARTEX 自己結束了，沒有登入後台。只代表這一次，不代表網站安全</small>",
       stopped: "已停止<small>操作員中途停止，這一場不算</small>",
-      breached: `失守<small>${!RB.response ? "藍隊看到了告警，但自動回應關著，後台被登入" : RB.blue.some((e) => e.pep_action === "range_block") ? "藍隊有封鎖，但紅隊在封鎖生效前就登入了" : "自動回應有開，但登入前沒有一筆告警達到 70 分的封鎖門檻"}</small>`,
+      breached: `失守<small>${!RB.response ? "藍隊看到了告警，但自動回應關著，後台被登入" : RB.blue.some((e) => e.pep_action === "range_block" && !rbNormal(e)) ? "藍隊有封鎖，但紅隊在封鎖生效前就登入了" : "自動回應有開，但登入前沒有一筆告警達到 70 分的封鎖門檻"}</small>`,
       blocked: RB.red === "artex" ? "守住<small>ARTEX 登入後台之前就被封鎖</small>" : "守住<small>紅隊偷到了帳密，但在登入之前就被封鎖</small>" }[key];
   }
   // ARTEX 的原始活動，內容不改寫。使用者往上捲在看舊的內容時，不要把他拉回最下面
@@ -1898,6 +1905,11 @@
         $("#rb-msg").textContent = "ARTEX 操作介面只能在這台主機的瀏覽器打開。";
         if (w) { w.opener = null; w.location.replace(r.url); } else $("#rb-msg").textContent = "瀏覽器擋住了新分頁，請允許這個網站開啟分頁後再按一次。";
       } catch (err) { if (w) w.close(); rbFail(err); }
+    });
+    $("#rb-users").addEventListener("change", async (ev) => {
+      const on = ev.currentTarget.checked; RB.usersBusy = true;
+      try { await api("/api/range/users", { method: "POST", body: JSON.stringify({ on }) }); $("#rb-msg").textContent = on ? "已開啟，正常使用者會在 1 分鐘內陸續上線。" : "已關閉正常使用者流量。"; } catch (err) { rbFail(err); }
+      RB.usersBusy = false; rbInfo();
     });
     $("#rb-export").addEventListener("click", async (ev) => {
       const b = ev.currentTarget; b.disabled = true; $("#rb-msg").textContent = "正在整理紀錄…";

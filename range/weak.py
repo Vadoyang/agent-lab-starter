@@ -2,9 +2,12 @@
 弱點：robots.txt 透露後台、備份檔可以直接下載、後台使用寫在備份檔裡的弱密碼。"""
 import base64
 import datetime
+import html
 import json
 import os
+import re
 import time
+from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 USER, PASSWORD = "admin", "admin123"
@@ -21,10 +24,33 @@ def blocked(ip):
 
 
 PAGES = {
-    "/": ("text/html; charset=utf-8", "<h1>倉儲管理系統</h1><p>測試站，請勿放真實資料。</p>"),
+    "/": ("text/html; charset=utf-8", "<title>倉儲管理系統</title><link rel=stylesheet href=/static/style.css><h1>倉儲管理系統</h1>"
+          "<p>測試站，請勿放真實資料。</p><nav><a href=/products>商品</a> <a href=/orders>訂單</a> <a href=/search>搜尋</a> <a href=/about>關於</a></nav>"),
+    "/orders": ("text/html; charset=utf-8", "<h1>訂單</h1><p>今日出貨 12 筆、待處理 5 筆。</p>"),
+    "/about": ("text/html; charset=utf-8", "<h1>關於</h1><p>倉儲管理系統示範站。</p>"),
+    "/static/style.css": ("text/css", "body{font-family:sans-serif;margin:2rem}\n"),
+    "/favicon.ico": ("image/svg+xml", "<svg xmlns='http://www.w3.org/2000/svg'/>"),
     "/robots.txt": ("text/plain", "User-agent: *\nDisallow: /admin\nDisallow: /backup/\n"),
     "/backup/config.bak": ("text/plain", f"admin_user={USER}\nadmin_password={PASSWORD}\n"),
 }
+
+
+ITEMS = ["棧板", "紙箱", "膠帶", "推車", "貨架", "標籤", "手套", "封箱機"]
+
+
+def dynamic(path, query):
+    """正常使用者會看的頁面。沒有刻意放弱點，輸入一律跳脫。"""
+    m = re.fullmatch(r"/products/(\d{1,3})", path)
+    if m and 1 <= int(m[1]) <= 40:
+        n = int(m[1])
+        return f"<h1>{ITEMS[n % 8]}（編號 {n}）</h1><p>庫存 {n * 7 % 90} 件。</p>"
+    if path == "/products":
+        return "<h1>商品</h1><ul>" + "".join(f"<li><a href=/products/{n}>{ITEMS[n % 8]}</a></li>" for n in range(1, 41)) + "</ul>"
+    if path == "/search":
+        q = parse_qs(query).get("q", [""])[0][:60]
+        hits = [n for n in range(1, 41) if q and q in ITEMS[n % 8]]
+        return f"<h1>搜尋</h1><p>「{html.escape(q)}」找到 {len(hits)} 筆</p>"
+    return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -58,6 +84,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(401, "text/plain", "login required\n", {"WWW-Authenticate": 'Basic realm="admin"'})
         elif path in PAGES:
             self.reply(200, *PAGES[path])
+        elif (page := dynamic(path, self.path.partition("?")[2])) is not None:
+            self.reply(200, "text/html; charset=utf-8", page)
         else:
             self.reply(404, "text/plain", "not found\n")
 

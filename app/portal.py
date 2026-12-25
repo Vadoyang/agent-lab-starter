@@ -783,7 +783,8 @@ def range_info() -> dict:
     last = last if isinstance(last, dict) and JOB_ID.match(str(last.get("id"))) else None
     job = last if last and any(os.path.exists(os.path.join(RANGE_JOBS, d, f"{last['id']}.json")) for d in ("pending", "running")) else None
     ago = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).isoformat()
-    return {"artex_ui": ui, "manual": manual, "job": job, "recent": range_blue(ago) if manual else [], "feed": range_feed(st.get("feed")) if manual else [],
+    us = read_json(os.path.join(RANGE_JOBS, "users", "users.json"))
+    return {"users": us.get("on") is True if isinstance(us, dict) else None, "artex_ui": ui, "manual": manual, "job": job, "recent": range_blue(ago) if manual else [], "feed": range_feed(st.get("feed")) if manual else [],
             "artex": alive and st.get("artex_ok") is True, "artex_why": str(st.get("artex_why") or "")[:120], "alive": alive, "isolation": v.get("overall") if v.get("overall") in ("PASS", "FAIL") else None,
             "isolation_at": str(v.get("generated") or "")[:19], "proven": len(v.get("proven_blocked") or []),
             "soar": s is not None, "response": (s or {}).get("response"), "blocked": (s or {}).get("blocked") or []}
@@ -827,7 +828,7 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
     # 重新整理網頁或換一個瀏覽器，也接得回正在跑的這一場
     os.makedirs(os.path.join(RANGE_JOBS, "data"), exist_ok=True)
     with open(os.path.join(RANGE_JOBS, "data", "runs.ndjson"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"id": jid, "red": red, "started": started, "blue_auto_response": body["response"], "goal": goal.strip()}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"id": jid, "red": red, "started": started, "blue_auto_response": body["response"], "normal_users": info["users"] is True, "goal": goal.strip()}, ensure_ascii=False) + "\n")
     with open(os.path.join(RANGE_JOBS, "last.json"), "w", encoding="utf-8") as f:
         json.dump({"id": jid, "red": red, "since": started, "response": body["response"]}, f)
     return {"id": jid, "since": started}
@@ -877,9 +878,10 @@ RANGE_README = """# 紅藍對抗資料集
 | blue/wazuh-alerts.ndjson | Wazuh 對靶場的告警（規則 100920～100927；最多最近 10000 筆） |
 | blue/soar-*.ndjson、blue/actions.ndjson | SOAR 評分、IRIS 案件、封鎖與解除 |
 
-標記：src_ip 10.77.0.10 是 ARTEX，10.77.0.30 是固定腳本；同一時段若有多個 ARTEX 任務，只用 IP 分不開，要對照 red/ 的時間。
+標記：src_ip 10.77.0.10 是 ARTEX，10.77.0.30 是固定腳本，10.77.0.101～112 是模擬的正常使用者（.101 是管理員，會合法登入後台）；同一時段若有多個 ARTEX 任務，只用 IP 分不開，要對照 red/ 的時間。
 限制：
-- 沒有正常使用者流量。只能研究攻擊行為本身，不能拿來算誤報率或訓練分辨正常與異常的模型。
+- 正常使用者是簡化的模擬，不是真人紀錄，只在入口網站開啟時才有。拿來訓練模型時，學到的可能是模擬程式的特徵；誤報率也只適用這個模擬情境。
+- runs.json 的 normal_users 標示那一場有沒有開啟正常流量。
 - 只有一個模型、一個靶機；結果不能推論到其他環境。
 - 規則是針對這個靶機寫的，偵測率不代表 Wazuh 的一般能力。
 - Juice Shop（10.77.0.21）沒有接藍隊紀錄。
@@ -959,6 +961,25 @@ def range_ui(body: dict = Body(default={}), x_portal_pin: str = Header(default="
     with open(os.path.join(d, t), "w", encoding="utf-8"):
         pass
     return {"url": f"http://localhost:8445/_lab/open?t={t}"}
+
+
+@app.post("/api/range/users")
+def range_users(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+    """開關模擬的正常使用者流量。對抗進行中不能切換，否則同一場前後條件不同。"""
+    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+        return resp
+    if not isinstance(body.get("on"), bool):
+        return JSONResponse({"error": "on 必須是 true 或 false"}, 400)
+    info = range_info()
+    if info["users"] is None:
+        return JSONResponse({"error": "靶場還沒有模擬使用者。請維護人員在主機執行 ./range.sh up"}, 409)
+    if info["job"]:
+        return JSONResponse({"error": "對抗進行中，結束後再切換"}, 409)
+    path = os.path.join(RANGE_JOBS, "users", "users.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"on": body["on"]}, f)
+    os.replace(path + ".tmp", path)
+    return {"on": body["on"]}
 
 
 @app.post("/api/range/stop")

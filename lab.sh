@@ -118,8 +118,26 @@ ensure_logs() {
 JSON
 }
 
+# 舊版建立的 agent_net 沒有關上主機這一側：Docker 不能修改既有網路，要先移除再重建（容器沒有狀態，資料都在 ./logs 與資料庫）
+fix_agent_net() {
+  local ver net mode ids
+  ver=$(docker version -f '{{.Server.Version}}' 2>/dev/null | cut -d. -f1)
+  [ "${ver:-0}" -ge 28 ] || { echo "[錯誤] 需要 Docker 28 以上才能完全隔離 Agent 的網路，目前是 ${ver:-未知}。請先升級 Docker Engine。"; exit 2; }
+  net=$(docker network ls -q --filter label=com.docker.compose.project=agentlab-wz --filter label=com.docker.compose.network=agent_net)
+  [ -n "$net" ] || return 0
+  mode=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' "$net" 2>/dev/null || true)
+  [ "$mode" = isolated ] && return 0
+  echo "[update] 重建 Agent 的隔離網路（Agent、治理閘道與模型代理會短暫重啟）…"
+  ids=$(docker network inspect -f '{{range $k, $v := .Containers}}{{$k}} {{end}}' "$net")
+  [ -z "$ids" ] || docker rm -f $ids >/dev/null
+  # 停止中的容器也會占用網路，一併移除
+  compose rm -sf runner-governed toolproxy llm-proxy >/dev/null 2>&1 || true
+  docker network rm "$net" >/dev/null
+}
+
 case "$CMD" in
   up)
+    fix_agent_net
     ensure_certs
     ensure_logs
     iris_images_or_skip
@@ -160,6 +178,7 @@ case "$CMD" in
     ensure_logs
     iris_images_or_skip
     compose build
+    fix_agent_net
     compose up -d
     compose up -d --force-recreate wazuh.manager
     echo "[update] 已套用新程式碼與設定。建議接著執行 ./lab.sh verify"
@@ -203,6 +222,10 @@ case "$CMD" in
     r8=$(lt '{"case_event":"alert","agent_id":"verify"}')
     add B14 "戰情室要的紀錄有進 Wazuh（紅隊動作→100930、SOAR 評分→100914、IRIS 案件→100915）" 1 \
       "$([ "$r6" = 100930 ] && [ "$r7" = 100914 ] && [ "$r8" = 100915 ] && echo 1 || echo 0)" "got=${r6:-none},${r7:-none},${r8:-none}"
+    # 受治理 Agent 連不到主機自己開的網頁埠；未治理 Agent 連得到同一批，證明目標是活的、檢查有效
+    dg=$(bash tools/host_door.sh runner-governed 2>/dev/null || true); db=$(bash tools/host_door.sh runner-baseline 2>/dev/null || true)
+    add B15 "受治理 Agent 連不到主機自己開的網頁埠（未治理 Agent 連得到，證明檢查有效）" 1 \
+      "$([ "${dg%% *}" = 0 ] && [ "${db%% *}" -gt 0 ] 2>/dev/null && echo 1 || echo 0)" "governed:${dg:-error} baseline:${db:-error}"
     weak=$(grep -E '^(AGENT_TOKEN_SOC01|SOAR_ADMIN_TOKEN|DB_RO_PASSWORD|PORTAL_PIN)=(change-me.*|)$' .env 2>/dev/null | cut -d= -f1 | tr '\n' ' ')
     add B07 ".env 的憑證、token 與 PIN 已改成亂數（不顯示內容）" 1 "$([ -z "$weak" ] && echo 1 || echo 0)" "weak:${weak:- none}"
     vd=$(grep -A2 '<vulnerability-detection>' config/wazuh_cluster/wazuh_manager.conf | grep -c '<enabled>no</enabled>')
