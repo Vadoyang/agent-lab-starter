@@ -5,10 +5,10 @@ import os
 
 DS = {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"}
 RED, AMBER, TEAL, GREY = "#E5484D", "#F5A524", "#2BB3A3", "#8B95A7"
-ATTACK = "rule.id:(100921 OR 100922 OR 100926 OR 100927)"
+ATTACK = "(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15]))"
 ACTS = "data.red_kind:act"
-RED_IP = "data.src_ip:(10.77.0.10 OR 10.77.0.30)"
-NORMAL = "data.src_ip:10.77.0.1?? AND NOT data.src_ip:10.77.0.10"
+RED_IP = "(data.src_ip:(10.77.0.10 OR 10.77.0.30) OR data.srcip:(10.77.0.10 OR 10.77.0.30))"      # 內建規則的欄位叫 srcip
+NORMAL = "(data.src_ip:10.77.0.1?? OR data.srcip:10.77.0.1??)"
 # 規則描述裡的內部代碼，換成看得懂的話
 PLAIN = [(r"/^agentlab: SOAR 評 (\d+) 分（range_block）$/", "SOAR 評 $1 分：封鎖來源"),
          (r"/^agentlab: SOAR 評 (\d+) 分（range_observe）$/", "SOAR 評 $1 分：達門檻，但自動回應關著"),
@@ -106,7 +106,7 @@ PEP = {"range_block": ("封鎖來源", TEAL), "range_observe": ("達門檻，但
 # ---------------- 紅藍對抗
 row("紅藍對抗（隔離靶場）", 0)
 stat("紅隊動作", 0, 1, 3, ACTS, RED, "ARTEX 或腳本執行的指令數。來自紅隊自己的紀錄，藍隊偵測不使用它。")
-stat("紅隊連線", 3, 1, 3, f"data.range_target:* AND {RED_IP}", RED, "紅隊打到弱點網站的每一筆連線。")
+stat("紅隊連線", 3, 1, 3, f"data.range_target:* AND {RED_IP}", RED, "紅隊打到弱點網站的每一筆連線。購物網站只有觸發規則的連線才有紀錄，不算在這裡。")
 stat("正常使用者連線", 6, 1, 3, f"data.range_target:* AND {NORMAL}", GREY, "模擬的正常使用者。從「紅藍對抗」頁開關。")
 stat("藍隊告警（紅隊）", 9, 1, 3, f"{ATTACK} AND {RED_IP}", AMBER, "Wazuh 從網站存取紀錄判斷出來的掃描、外洩、猜密碼、後台登入。")
 stat("誤報（正常使用者）", 12, 1, 3, f"{ATTACK} AND {NORMAL}", AMBER, "正常使用者觸發的攻擊告警。管理員合法登入後台也會算進來。", alarm=True)

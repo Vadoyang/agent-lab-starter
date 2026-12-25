@@ -124,7 +124,7 @@
       "id": 3,
       "type": "stat",
       "title": "紅隊連線",
-      "description": "紅隊打到弱點網站的每一筆連線。",
+      "description": "紅隊打到弱點網站的每一筆連線。購物網站只有觸發規則的連線才有紀錄，不算在這裡。",
       "datasource": {
         "type": "grafana-opensearch-datasource",
         "uid": "agentlab-wazuh-indexer"
@@ -142,7 +142,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "data.range_target:* AND data.src_ip:(10.77.0.10 OR 10.77.0.30)",
+          "query": "data.range_target:* AND (data.src_ip:(10.77.0.10 OR 10.77.0.30) OR data.srcip:(10.77.0.10 OR 10.77.0.30))",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -220,7 +220,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "data.range_target:* AND data.src_ip:10.77.0.1?? AND NOT data.src_ip:10.77.0.10",
+          "query": "data.range_target:* AND (data.src_ip:10.77.0.1?? OR data.srcip:10.77.0.1??)",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -298,7 +298,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927) AND data.src_ip:(10.77.0.10 OR 10.77.0.30)",
+          "query": "(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15])) AND (data.src_ip:(10.77.0.10 OR 10.77.0.30) OR data.srcip:(10.77.0.10 OR 10.77.0.30))",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -376,7 +376,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927) AND data.src_ip:10.77.0.1?? AND NOT data.src_ip:10.77.0.10",
+          "query": "(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15])) AND (data.src_ip:10.77.0.1?? OR data.srcip:10.77.0.1??)",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -536,7 +536,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "rule.id:100922 AND data.src_ip:(10.77.0.10 OR 10.77.0.30)",
+          "query": "rule.id:100922 AND (data.src_ip:(10.77.0.10 OR 10.77.0.30) OR data.srcip:(10.77.0.10 OR 10.77.0.30))",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -740,7 +740,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927)",
+          "query": "(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15]))",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -1068,7 +1068,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "(rule.id:(100921 OR 100922 OR 100926 OR 100927)) OR (rule.id:(100914 OR 100915) AND data.agent_id:range*)",
+          "query": "((rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15]))) OR (rule.id:(100914 OR 100915) AND data.agent_id:range*)",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [
@@ -1315,7 +1315,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "rule.id:(100921 OR 100922 OR 100926 OR 100927)",
+          "query": "(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15]))",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [

@@ -274,7 +274,7 @@
     </div>
     <button type="button" class="btn" id="rb-export">下載研究資料（zip）</button>
     <button type="button" class="btn" id="rb-unblock" hidden>解除封鎖並結案</button>
-    <p class="small muted">ARTEX 是 AI 自主滲透測試系統，每一步由本地模型當場決定，結果每次不同；從這頁開始的最多跑 40 分鐘，登入後台、來源被封鎖或按「停止」就結束。在 ARTEX 操作介面自己建的任務沒有這些自動結束條件，請用「停止」結束；可以打的只有靶場裡的弱點網站 http://10.77.0.22:8080 和購物網站 http://10.77.0.21:3000，藍隊只監看前者。一分鐘腳本每次做一樣的三步，不使用 AI，趕時間時用。網站存取紀錄、Wazuh 告警、SOAR 評分、封鎖與 IRIS 案件都是真的產生；封鎖做在靶機前面，是模擬的防火牆。</p>
+    <p class="small muted">ARTEX 是 AI 自主滲透測試系統，每一步由本地模型當場決定，結果每次不同；從這頁開始的最多跑 40 分鐘，登入後台、來源被封鎖或按「停止」就結束。在 ARTEX 操作介面自己建的任務沒有這些自動結束條件，請用「停止」結束；可以打的只有靶場裡的弱點網站 http://10.77.0.22:8080 和購物網站 http://10.77.0.21:3000，兩個藍隊都有監看。一分鐘腳本每次做一樣的三步，不使用 AI，趕時間時用。網站存取紀錄、Wazuh 告警、SOAR 評分、封鎖與 IRIS 案件都是真的產生；封鎖做在靶機前面，是模擬的防火牆。</p>
   </section>
 
   <section id="architecture" data-view="about" class="architecture">
@@ -314,6 +314,8 @@
           <path class="edge edge-log" d="M340,374 V366 H734 V272 H776" marker-end="url(#arr)"/>
           <text class="edge-label" x="426" y="360">紅隊自己的紀錄：只供對照，不拿來偵測</text>
           <text class="edge-label" x="602" y="398">存取紀錄</text>
+          <path class="edge edge-log" d="M592,486 H754 V280 H776" marker-end="url(#arr)"/>
+          <text class="edge-label" x="602" y="480">Wazuh agent</text>
           <path class="edge" d="M922,252 H946" marker-end="url(#arr)"/>
           <path class="edge" d="M1006,286 V338" marker-end="url(#arr)"/>
           <path class="edge" d="M850,286 V338" marker-end="url(#arr)"/>
@@ -332,7 +334,7 @@
           <g class="node" data-id="artex" tabindex="0" role="button"><rect x="216" y="374" width="152" height="60" rx="10"/><text x="230" y="400">ARTEX</text><text class="sub" x="230" y="419">攻擊型 AI</text><circle class="dot" cx="352" cy="392" r="6"/></g>
           <g class="node" data-id="drill" tabindex="0" role="button"><rect x="216" y="456" width="152" height="60" rx="10"/><text x="230" y="482">一分鐘腳本</text><text class="sub" x="230" y="501">固定步驟，沒有 AI</text><circle class="dot" cx="352" cy="474" r="6"/></g>
           <g class="node node-key" data-id="weak" tabindex="0" role="button"><rect x="440" y="374" width="152" height="60" rx="10"/><text x="454" y="400">弱點網站</text><text class="sub" x="454" y="419">自建，內容是誘餌</text><circle class="dot" cx="576" cy="392" r="6"/></g>
-          <g class="node" data-id="shop" tabindex="0" role="button"><rect x="440" y="456" width="152" height="60" rx="10"/><text x="454" y="482">購物網站</text><text class="sub" x="454" y="501">藍隊沒有監看</text><circle class="dot" cx="576" cy="474" r="6"/></g>
+          <g class="node" data-id="shop" tabindex="0" role="button"><rect x="440" y="456" width="152" height="60" rx="10"/><text x="454" y="482">購物網站</text><text class="sub" x="454" y="501">Wazuh agent 監看</text><circle class="dot" cx="576" cy="474" r="6"/></g>
           <g class="node" data-id="wazuh" tabindex="0" role="button"><rect x="780" y="222" width="142" height="64" rx="10"/><text x="794" y="248">Wazuh</text><text class="sub" x="794" y="268">收紀錄、發告警</text><circle class="dot" cx="906" cy="240" r="6"/></g>
           <g class="node" data-id="soar" tabindex="0" role="button"><rect x="950" y="222" width="140" height="64" rx="10"/><text x="964" y="248">SOAR</text><text class="sub" x="964" y="268">評分、自動處置</text><circle class="dot" cx="1074" cy="240" r="6"/></g>
           <g class="node" data-id="grafana" tabindex="0" role="button"><rect x="780" y="342" width="142" height="62" rx="10"/><text x="794" y="368">Grafana</text><text class="sub" x="794" y="387">戰情室</text><circle class="dot" cx="906" cy="360" r="6"/></g>
@@ -523,7 +525,7 @@
       <li><b>未治理 Agent 沒有網路限制。</b>這是對照組的設計，它連得到外網，也可能連得到區網。不要在放有真實資料的網路執行。</li>
       <li><b>靶場擋的是網路，不是容器逃逸。</b>ARTEX 所在的容器權限較高。如果它逃出容器，會進到實驗主機的 Linux 環境。</li>
       <li><b>正常使用者是模擬的。</b>靶場的正常流量由程式依簡單規則產生，不是真人紀錄。算出的誤報率只適用這個情境，訓練模型時也可能學到模擬程式的特徵。</li>
-      <li><b>偵測規則是針對這個弱點網站寫的。</b>偵測率不代表 Wazuh 的一般能力。購物網站沒有接進監控。</li>
+      <li><b>兩個網站的偵測規則來源不同。</b>弱點網站用自訂規則，是針對它寫的；購物網站用 Wazuh 內建規則，只看得到網址，看不到藏在表單內容裡的攻擊。兩者的偵測率不能直接比較。</li>
       <li><b>部分是模擬的。</b>封鎖來源做在弱點網站前面，不是真的防火牆；威脅情資、受害主機與收集站是模擬服務；身分驗證由治理閘道內建。</li>
       <li><b>評分會受時間影響。</b>晚上 7 點到早上 8 點會多加 10 分，不同時段的場次不能直接比較。</li>
     </ul>

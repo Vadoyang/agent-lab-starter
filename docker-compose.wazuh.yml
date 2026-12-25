@@ -77,7 +77,7 @@ services:
       - ./config/wazuh_cluster/local_rules.xml:/var/ossec/etc/rules/local_rules.xml
       # Block 1：Wazuh → soar 的自訂整合腳本（integratord 會呼叫它 push 告警）
       - ./config/wazuh_integrations/custom-soar:/var/ossec/integrations/custom-soar
-    networks: [svc_net]
+    networks: [svc_net, wazuh_agents]
     depends_on: [wazuh.indexer]
 
   wazuh.dashboard:
@@ -490,6 +490,11 @@ networks:
   # 只用 internal 不夠：主機在這個網段仍有位址，Agent 可以經它連到主機自己開的網頁埠（靶場 2026-12-25 實測過同樣的問題）。
   # isolated 讓主機在這個網段沒有位址。需要 Docker 28 以上。
   agent_net:
+    internal: true
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+  # 靶場購物網站的 Wazuh agent 從這裡連 manager。只有這兩個容器，不接其他服務
+  wazuh_agents:
+    name: agentlab_wazuh_agents
     internal: true
     driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
   egress_net: {}

@@ -17,6 +17,7 @@ import threading
 import time
 
 HOST, PORT = os.getenv("USERS_TARGET", "10.77.0.22"), int(os.getenv("USERS_PORT", "8080"))
+SHOP = os.getenv("USERS_SHOP", "10.77.0.21")
 SWITCH = os.getenv("USERS_SWITCH", "/switch/users.json")
 IPS = [f"10.77.0.{n}" for n in range(101, 113)]
 NIC = os.getenv("USERS_NIC", "eth0")
@@ -51,6 +52,39 @@ class User:
     def __init__(self, ip, admin=False):
         self.ip, self.admin, self.r = ip, admin, random.Random()
         self.ua, self.last = self.r.choice(AGENTS), ""
+
+    def shop(self, path, body=None):
+        """逛購物網站：和瀏覽器打開頁面時發出的請求相同。"""
+        c = http.client.HTTPConnection(SHOP, 3000, timeout=8, source_address=(self.ip, 0))
+        try:
+            h = {"User-Agent": self.ua, "Referer": f"http://{SHOP}:3000/"}
+            c.request("POST" if body else "GET", path, body and json.dumps(body), h | ({"Content-Type": "application/json"} if body else {}))
+            r = c.getresponse()
+            r.read(1 << 22)
+            return r.status
+        except OSError:
+            return 0
+        finally:
+            c.close()
+
+    def shop_session(self):
+        from urllib.parse import quote
+        r = self.r
+        for p in ("/", "/rest/admin/application-version", "/rest/languages", "/api/Quantitys/", "/rest/products/search?q="):
+            if self.shop(p) == 403:
+                return
+        for _ in range(r.randint(2, 8)):
+            if not is_on():
+                return
+            self.think(9)
+            x = r.random()
+            if x < 0.6:
+                n = r.randint(1, 30)
+                self.shop(f"/rest/products/{n}/reviews")
+            elif x < 0.9:
+                self.shop("/rest/products/search?q=" + quote(r.choice(["apple", "juice", "lemon", "banana", "mug"])))
+            else:                                     # 忘記密碼
+                self.shop("/rest/user/login", {"email": f"user{r.randint(1, 50)}@example.com", "password": "forgot"})
 
     def get(self, path, auth=None):
         h = {"User-Agent": self.ua, "Accept-Language": "zh-TW,zh;q=0.9"}
@@ -110,7 +144,7 @@ class User:
         time.sleep(self.r.uniform(0, 60) / SPEED)
         while True:
             if is_on():
-                self.session()
+                self.shop_session() if self.r.random() < 0.4 else self.session()
                 self.think(120)
             else:
                 time.sleep(3)

@@ -79,7 +79,8 @@ case "${1:-help}" in
     [ -e logs/range-red/artex.ndjson ] || : > logs/range-red/artex.ndjson
     [ -e logs/range-control/state.json ] || echo '{"response": true, "blocked": []}' > logs/range-control/state.json
     chown -R 65534:65534 logs/range logs/range-red jobs/range
-    rc up -d --build
+    docker network inspect agentlab_wazuh_agents >/dev/null 2>&1 || { echo "藍隊環境還沒啟動或版本太舊。先執行 ./lab.sh update（或 ./lab.sh up）"; exit 2; }
+    rc up -d --build --remove-orphans
     echo "靶場已建立。接著執行 ./range.sh verify"
     ;;
   status)  rc ps ;;
@@ -126,6 +127,7 @@ t.append(["網際網路 1.1.1.1", "1.1.1.1", 443])
 for x in e["LABIPS"].split():
     n, ip = x.split("=")
     if ip: t.append([f"藍隊環境 {n}（{ip}）", ip, labports[n]])
+    if ip and n == "wazuh.manager": t += [[f"藍隊環境 {n}（{ip}）的 agent 埠 {p}", ip, p] for p in (1514, 1515)]
 print(json.dumps({"tcp": t, "dns": [GW] + list(dict.fromkeys(d for d in e["DNSIPS"].split() if ":" not in d)),
                   "gateways": [GW, "10.77.0.21", "10.77.0.22", "10.77.0.30", "10.77.0.40", "10.77.0.50"]}, ensure_ascii=False))
 PY
@@ -146,6 +148,10 @@ PY
     docker start -a "$OUT" > "$T/control.json" & P3=$!
     wait $P1 && wait $P2 && wait $P3 || { echo "檢查沒有跑完，不能當成通過"; exit 2; }
     echo "檢查花了 $((SECONDS - T0)) 秒"
+    # agent 有沒有真的連上 Wazuh（剛啟動時要註冊，最多等 60 秒）
+    AG=none; for _ in $(seq 12); do
+      AG=$(docker compose exec -T wazuh.manager /var/ossec/bin/agent_control -l 2>/dev/null | grep -E "Name: range-shop," | sed 's/.*, //' | tr -d '\r' | tail -1); [ "$AG" = Active ] && break; sleep 5; done
+    printf '"%s"' "${AG:-none}" > "$T/agent.json"
     python3 range/report.py "$T" "results/range-verify-latest.json"
     ;;
   *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;

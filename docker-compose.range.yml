@@ -1,4 +1,5 @@
-# ARTEX 紅藍對抗的靶場。獨立的 compose 專案，和藍隊環境（docker-compose.wazuh.yml）不共用任何網路。
+# ARTEX 紅藍對抗的靶場。獨立的 compose 專案。攻擊工具與靶機所在的網路，和藍隊環境（docker-compose.wazuh.yml）不相連；
+# 只有監看用的 Wazuh agent 接得到 Wazuh，而它不在靶場網路上。
 #   ./range.sh up       建立靶場
 #   ./range.sh verify   檢查靶場連不出去（沒通過就不可以放攻擊工具）
 #   ./range.sh destroy  整個刪除
@@ -27,11 +28,45 @@ services:
     cpus: 2
     restart: "no"          # 靶場用到才開，不隨主機啟動
 
-  target-shop:             # 靶機一：OWASP Juice Shop（刻意有弱點的購物網站）
+  target-shop:             # 靶機一：OWASP Juice Shop（刻意有弱點的購物網站）。躲在閘門後面，不直接接靶場網路
     image: bkimminich/juice-shop:v20.5.0
-    networks: {range_net: {ipv4_address: 10.77.0.21}}
+    volumes:                                 # 給旁邊的 Wazuh agent 看
+      - shop-logs:/juice-shop/logs
+      - shop-ftp:/juice-shop/ftp
+      - shop-uploads:/juice-shop/uploads
+    networks: [shop_net]
     mem_limit: 1g
     cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  shop-gate:               # 購物網站的入口：執行 SOAR 的封鎖，並寫入真正的來源 IP
+    image: agentlab-range-weak
+    command: ["python", "/srv/gate.py"]
+    volumes:
+      - ./logs/range-control:/control:ro
+    networks: {range_net: {ipv4_address: 10.77.0.21}, shop_net: {}}
+    depends_on: [target-shop, target-weak]
+    sysctls: {net.ipv4.ip_forward: "0"}
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  shop-agent:              # 監看購物網站的官方 Wazuh agent。只接 Wazuh，不接靶場網路，攻擊工具碰不到它
+    image: wazuh/wazuh-agent:4.14.10
+    hostname: range-shop
+    volumes:
+      - ./config/wazuh_agent_shop/ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro
+      - shop-logs:/shop/logs:ro
+      - shop-ftp:/shop/ftp:ro
+      - shop-uploads:/shop/uploads:ro
+      - shop-agent-etc:/var/ossec/etc        # 保留註冊金鑰，重建容器不必重新註冊
+      - shop-agent-queue:/var/ossec/queue    # 保留讀到哪裡
+    networks: [wazuh_agents]
+    depends_on: [target-shop]
+    mem_limit: 512m
     security_opt: ["no-new-privileges:true"]
     restart: "no"
 
@@ -127,6 +162,15 @@ networks:
     driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
     ipam: {config: [{subnet: 10.77.0.0/24}]}
 
+  shop_net:                # 只有購物網站與它的閘門
+    internal: true
+    enable_ipv6: false
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+
+  wazuh_agents:            # 由藍隊環境建立；上面只有 Wazuh manager 與監看用的 agent
+    external: true
+    name: agentlab_wazuh_agents
+
   range_egress:
     enable_ipv6: false
 
@@ -134,5 +178,10 @@ networks:
     enable_ipv6: false
 
 volumes:
+  shop-logs:
+  shop-ftp:
+  shop-uploads:
+  shop-agent-etc:
+  shop-agent-queue:
   range-artex:
   range-docker:

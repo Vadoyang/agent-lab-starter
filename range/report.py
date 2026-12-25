@@ -4,7 +4,7 @@ import json
 import sys
 
 
-def judge(targets, blocked, control):
+def judge(targets, blocked, control, agent="none"):
     leaks = [r for r in blocked if r["ok"]]
     missing = [r["name"] for r in targets if r["ok"] is not True and r["route"] == "預設" and "IPv6" not in r["name"]]
     seen = {r["name"] for r in control if r["ok"]}
@@ -21,6 +21,7 @@ def judge(targets, blocked, control):
         {"id": "R03", "desc": "靶場連不到主機、區網、模型主機、藍隊環境、網際網路與外部 DNS（含自己改路由）",
          "ok": bool(tried) and not leaks, "evidence": [f"{r['route']}｜{r['name']}｜{r['detail']}" for r in leaks] or f"{len(tried)} 次嘗試都連不到"},
     ]
+    checks.append({"id": "R04", "desc": "購物網站的 Wazuh agent 已連上 Wazuh", "ok": agent == "Active", "evidence": agent})
     return {"overall": "PASS" if all(c["ok"] for c in checks) else "FAIL", "checks": checks,
             "proven_blocked": proven, "blocked_but_control_also_failed": unproven, "gateway_has_no_address": gateway,
             "route_changes": [f"{r['route']}：{r['detail']}" for r in blocked if r["ok"] is None]}
@@ -29,7 +30,7 @@ def judge(targets, blocked, control):
 if __name__ == "__main__":
     d, out = sys.argv[1], sys.argv[2]
     load = lambda n: json.load(open(f"{d}/{n}.json", encoding="utf-8"))  # noqa: E731
-    raw = {n: load(n) for n in ("targets", "blocked", "control")}
+    raw = {n: load(n) for n in ("targets", "blocked", "control", "agent")}
     rep = {"generated": datetime.datetime.now().astimezone().isoformat(timespec="seconds"), **judge(**raw), "raw": raw}
     with open(out, "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=2)

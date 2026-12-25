@@ -80,6 +80,7 @@ def history_count(agent_id: str) -> int:
 
 # ---------- 紅藍對抗靶場：攻擊來源不是受治理 Agent，處置方式是在靶機前封鎖來源 IP ----------
 RANGE_STATE = os.getenv("RANGE_STATE_PATH", "/logs/range-control/state.json")
+SHOP_AGENT = "range-shop"        # 靶場購物網站旁邊的 Wazuh agent
 RANGE_NET = ipaddress.ip_network("10.77.0.0/24")
 _range_lock = threading.Lock()
 
@@ -160,6 +161,8 @@ def score_alert(alert: dict) -> dict:
     level = int(rule.get("level", 0) or 0)
     groups = rule.get("groups", []) or []
     gset = set(groups)
+    if (alert.get("agent") or {}).get("name") == SHOP_AGENT:      # 內建規則的欄位叫 srcip
+        data = {**data, "range_target": "shop", "src_ip": data.get("srcip")}
     agent_id = resolve_identity(data)
     ts = alert.get("timestamp") or data.get("@timestamp") or datetime.datetime.now().isoformat()
 
