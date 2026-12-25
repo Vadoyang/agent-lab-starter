@@ -1771,7 +1771,7 @@
       timeout: "沒打進去<small>時間到，ARTEX 沒有登入後台。只代表這一次，不代表網站安全</small>",
       nothing: "沒打進去<small>ARTEX 自己結束了，沒有登入後台。只代表這一次，不代表網站安全</small>",
       stopped: "已停止<small>操作員中途停止，這一場不算</small>",
-      breached: `失守<small>${RB.response ? "藍隊有開自動回應，但沒趕上紅隊登入" : "藍隊看到了告警，但沒有人處置，後台被登入"}</small>`,
+      breached: `失守<small>${!RB.response ? "藍隊看到了告警，但自動回應關著，後台被登入" : RB.blue.some((e) => e.pep_action === "range_block") ? "藍隊有封鎖，但紅隊在封鎖生效前就登入了" : "自動回應有開，但登入前沒有一筆告警達到 70 分的封鎖門檻"}</small>`,
       blocked: RB.red === "artex" ? "守住<small>ARTEX 登入後台之前就被封鎖</small>" : "守住<small>紅隊偷到了帳密，但在登入之前就被封鎖</small>" }[key];
   }
   // ARTEX 的原始活動，內容不改寫。使用者往上捲在看舊的內容時，不要把他拉回最下面
