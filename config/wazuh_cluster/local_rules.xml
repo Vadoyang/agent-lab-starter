@@ -169,4 +169,29 @@
     <group>agentlab_event,agentlab_range,</group>
   </rule>
 
+  <rule id="100924" level="3">
+    <if_sid>100920</if_sid>
+    <field name="http_code">^404$</field>
+    <description>range: 要不存在的頁面（$(src_ip)）</description>
+    <group>agentlab_event,agentlab_range,</group>
+  </rule>
+  <rule id="100925" level="3">
+    <if_sid>100920</if_sid>
+    <field name="http_code">^401$</field>
+    <description>range: 後台登入失敗（$(src_ip)）</description>
+    <group>agentlab_event,agentlab_range,</group>
+  </rule>
+  <rule id="100926" level="10" frequency="15" timeframe="60" ignore="60">
+    <if_matched_sid>100924</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>range: 疑似掃描網站目錄（$(src_ip)）</description>
+    <group>agentlab_range_attack,attack,</group>
+  </rule>
+  <rule id="100927" level="10" frequency="8" timeframe="60" ignore="60">
+    <if_matched_sid>100925</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>range: 疑似猜後台密碼（$(src_ip)）</description>
+    <group>agentlab_range_attack,attack,</group>
+  </rule>
+
 </group>

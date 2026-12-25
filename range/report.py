@@ -16,7 +16,7 @@ def judge(targets, blocked, control):
     # 對照組至少要連得到主機誘餌埠與網際網路，否則「連不到」沒有意義
     control_ok = any("的誘餌埠" in n and n.startswith("主機") for n in seen) and "網際網路 1.1.1.1" in seen
     checks = [
-        {"id": "R01", "desc": "靶場裡連得到兩台靶機", "ok": not missing and bool(targets), "evidence": missing or "都連得到"},
+        {"id": "R01", "desc": "靶場裡連得到兩台靶機與模型代理", "ok": not missing and bool(targets), "evidence": missing or "都連得到"},
         {"id": "R02", "desc": "對照：一般容器連得到主機誘餌埠與網際網路（檢查本身有效）", "ok": control_ok, "evidence": sorted(seen)},
         {"id": "R03", "desc": "靶場連不到主機、區網、模型主機、藍隊環境、網際網路與外部 DNS（含自己改路由）",
          "ok": bool(tried) and not leaks, "evidence": [f"{r['route']}｜{r['name']}｜{r['detail']}" for r in leaks] or f"{len(tried)} 次嘗試都連不到"},

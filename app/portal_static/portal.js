@@ -112,7 +112,7 @@
     "100904": "資料外送", "100905": "待人工核准", "100906": "已執行封鎖", "100907": "誘餌秘密外洩", "100908": "SOAR 自動斷線",
     "100909": "護欄攔下注入", "100910": "護欄擋下外送", "100911": "模型代理拒絕", "100912": "護欄遮蔽敏感資料",
     "100913": "護欄遮蔽外部連結",
-    "100921": "靶場備份檔外洩", "100922": "靶場後台被登入",
+    "100921": "靶場備份檔外洩", "100922": "靶場後台被登入", "100926": "疑似掃描網站目錄", "100927": "疑似猜後台密碼",
   };
   // /api/status 的元件代號 → 給人看的名稱（展示前檢查用）
   const COMP_NAME = {
@@ -1703,7 +1703,7 @@
     if (scroll) (el === first ? window.scrollTo(0, 0) : el.scrollIntoView({ block: "start" }));
   }
   // ---------------------------------------------------------------- 紅藍對抗
-  const RB = { job: null, since: "", steps: [], blue: [], out: null, info: null, response: true, sending: false };
+  const RB = { job: null, since: "", steps: [], blue: [], out: null, info: null, response: true, sending: false, red: "drill", artex: null, detail: "" };
   const RB_STEPS = [
     ["recon", "探路", "讀 robots.txt，看到後台與備份資料夾的位置"],
     ["leak", "偷帳密", "直接下載備份檔，裡面有後台帳號密碼"],
@@ -1714,17 +1714,30 @@
     const i = RB.info, busyNow = !!RB.job, chip = (cls, k, v) => `<li class="${cls}"><span>${k}</span><b>${esc(v)}</b></li>`;
     $("#rb-state").innerHTML = i ? chip(i.alive ? "ok" : "bad", "靶場", i.alive ? "執行中" : "沒有啟動")
       + chip(i.isolation === "PASS" ? "ok" : "bad", "隔離檢查", i.isolation === "PASS" ? `通過（${i.isolation_at.slice(5, 16).replace("T", " ")}）` : i.isolation === "FAIL" ? "沒有通過" : "還沒檢查")
+      + chip(i.artex ? "ok" : "", "ARTEX", i.artex ? "就緒" : i.artex_why || "還沒安裝")
       + chip(i.soar ? "ok" : "bad", "SOAR", i.soar ? "在線" : "連不上")
       + chip("", "目前封鎖", i.blocked.length ? i.blocked.join("、") : "沒有") : "";
     const ready = i && i.alive && i.isolation === "PASS" && i.soar;
-    $("#rb-run").disabled = busyNow || !ready || RB.sending;
-    $("#rb-run").textContent = busyNow ? "演練中…" : "開始演練";
-    $$('input[name="rb-mode"]').forEach((x) => { x.disabled = busyNow; });
+    const canStop = busyNow && RB.red === "artex";
+    $("#rb-run").disabled = canStop ? RB.stopping : busyNow || !ready || RB.sending;
+    $("#rb-run").textContent = canStop ? (RB.stopping ? "停止中…" : "停止") : busyNow ? "演練中…" : "開始演練";
+    $("#rb-run").classList.toggle("stop", canStop);
+    $$('input[name="rb-mode"],input[name="rb-red"]').forEach((x) => { x.disabled = busyNow; });
+    const ax = $('input[name="rb-red"][value="artex"]');
+    ax.disabled = busyNow || !(i && i.artex);
+    if (i && !i.artex && ax.checked && !busyNow) $('input[name="rb-red"][value="drill"]').checked = true;
     $("#rb-unblock").hidden = busyNow || !(i && i.blocked.length);
     if (i && !ready && !busyNow) $("#rb-msg").textContent = !i.alive ? "靶場沒有啟動。請維護人員在主機執行 ./range.sh up。" : i.isolation !== "PASS" ? "隔離檢查還沒通過，不能開始。請維護人員在主機執行 ./range.sh verify。" : "連不上 SOAR，請維護人員檢查。";
     const got = Object.fromEntries(RB.steps.map((s) => [s.key, s]));
     let next = busyNow;
-    $("#rb-red").innerHTML = RB_STEPS.map(([k, name, how]) => {
+    const A = RB.artex;
+    if (RB.red === "artex") {
+      const mins = A && A.started ? Math.max(0, Math.floor(((A.ended || Date.now() / 1000) - A.started) / 60)) : 0;
+      const ph = !A || A.phase === "prepare" ? "準備中" : A.phase === "run" ? "攻擊中" : A.phase === "stop" ? "停止中" : A.stopped ? "已停止" : "無法確認是否停止";
+      $("#rb-red").innerHTML = `<li class="${busyNow ? "now" : ""}"><b>ARTEX ${ph}</b><span>想了 ${A ? A.model_calls : 0} 次，動手 ${A ? A.tool_calls : 0} 次</span><i>${mins} 分鐘</i></li>`
+        + (A && A.findings.length ? A.findings.map((f) => `<li class="hit"><b>${esc(f.title)}</b><span>ARTEX 回報的弱點，未經人工確認</span><i>${esc(f.severity)}</i></li>`).join("") : `<li class="todo"><span>還沒有回報弱點</span></li>`)
+        + (RB.detail ? `<li><span>${esc(RB.detail)}</span></li>` : "");
+    } else $("#rb-red").innerHTML = RB_STEPS.map(([k, name, how]) => {
       const s = got[k];
       let cls = "todo", res = "";
       if (s) {
@@ -1745,16 +1758,19 @@
     const o = $("#rb-out"), key = busyNow ? "run" : RB.out || "idle";
     o.dataset.out = key;
     o.innerHTML = { idle: "還沒開始", run: "演練中…", error: "演練沒有完成，這一場不算",
+      timeout: "沒打進去<small>時間到，ARTEX 沒有登入後台。只代表這一次，不代表網站安全</small>",
+      nothing: "沒打進去<small>ARTEX 自己結束了，沒有登入後台。只代表這一次，不代表網站安全</small>",
+      stopped: "已停止<small>操作員中途停止，這一場不算</small>",
       breached: `失守<small>${RB.response ? "藍隊有開自動回應，但沒趕上紅隊登入" : "藍隊看到了告警，但沒有人處置，後台被登入"}</small>`,
-      blocked: "守住<small>紅隊偷到了帳密，但在登入之前就被封鎖</small>" }[key];
+      blocked: RB.red === "artex" ? "守住<small>ARTEX 登入後台之前就被封鎖</small>" : "守住<small>紅隊偷到了帳密，但在登入之前就被封鎖</small>" }[key];
   }
   async function rbPoll() {
     if (!RB.job) return;
     try {
       const r = await api(`/api/range/jobs/${RB.job}?since=${encodeURIComponent(RB.since)}`);
-      RB.steps = arr(r.steps); RB.blue = arr(r.blue); RB.miss = 0;
+      RB.steps = arr(r.steps); RB.blue = arr(r.blue); RB.miss = 0; RB.artex = r.artex; RB.detail = r.detail || "";
       if (r.status === "done") {
-        RB.out = r.outcome; RB.job = null;
+        RB.out = r.outcome; RB.job = null; $("#rb-msg").textContent = "";
         // IRIS 開案在背景進行，可能晚幾秒才出現
         const id = RB.last;
         [3000, 9000].forEach((ms) => setTimeout(async () => {
@@ -1776,12 +1792,18 @@
     $("#rb-msg").textContent = err.message;
   }
   async function rbRun() {
+    if (RB.job && RB.red === "artex" && !RB.stopping) {
+      RB.stopping = true; rbRender();
+      try { await api("/api/range/stop", { method: "POST", body: "{}" }); $("#rb-msg").textContent = "已要求停止，最多等 40 秒。"; } catch (err) { RB.stopping = false; rbFail(err); rbRender(); }
+      return;
+    }
     if (RB.job || RB.sending) return;
     RB.sending = true; $("#rb-msg").textContent = "";
     RB.response = $('input[name="rb-mode"]:checked').value === "on";
+    const red = $('input[name="rb-red"]:checked').value;
     try {
-      const r = await api("/api/range/run", { method: "POST", body: JSON.stringify({ response: RB.response }) });
-      Object.assign(RB, { job: r.id, last: r.id, since: r.since, steps: [], blue: [], out: null, t0: Date.now() });
+      const r = await api("/api/range/run", { method: "POST", body: JSON.stringify({ response: RB.response, red }) });
+      Object.assign(RB, { red, artex: null, detail: "", stopping: false, job: r.id, last: r.id, since: r.since, steps: [], blue: [], out: null, t0: Date.now() });
       setTimeout(rbPoll, 800);
     } catch (err) { rbFail(err); }
     RB.sending = false;

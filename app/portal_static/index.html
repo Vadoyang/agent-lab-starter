@@ -246,6 +246,9 @@
         <p>紅隊攻擊隔離靶場裡的弱點網站，藍隊用同一套 Wazuh、SOAR、IRIS 偵測與處置。</p>
       </div>
       <div class="rb-ctl">
+        <label class="rb-choice"><input type="radio" name="rb-red" value="drill" checked><span>紅隊<b>固定腳本</b></span></label>
+        <label class="rb-choice"><input type="radio" name="rb-red" value="artex"><span>紅隊<b>ARTEX</b></span></label>
+        <i class="rb-sep" aria-hidden="true"></i>
         <label class="rb-choice"><input type="radio" name="rb-mode" value="on" checked><span>藍隊自動回應<b>開啟</b></span></label>
         <label class="rb-choice"><input type="radio" name="rb-mode" value="off"><span>藍隊自動回應<b>關閉</b></span></label>
         <button type="button" class="rb-run" id="rb-run">開始演練</button>
@@ -259,7 +262,7 @@
       <section class="rb-lane blue" aria-labelledby="rb-blue-h"><h3 id="rb-blue-h">藍隊看到什麼、做了什麼</h3><ol id="rb-blue"></ol></section>
     </div>
     <button type="button" class="btn" id="rb-unblock" hidden>解除封鎖並結案</button>
-    <p class="small muted">目前的紅隊是固定的三步演練腳本，不使用 AI，也不是 ARTEX；ARTEX 還沒有安裝。網站的存取紀錄、Wazuh 告警、SOAR 評分、封鎖與 IRIS 案件都是真的產生。封鎖做在靶機前面，是模擬的防火牆。</p>
+    <p class="small muted">固定腳本每次做一樣的三步，不使用 AI。ARTEX 是 AI 自主滲透測試系統，用本地模型決定怎麼打，結果每次不同，最多跑 40 分鐘；登入後台、來源被封鎖或按「停止」就結束。兩者都只在隔離靶場裡打自建的弱點網站。網站存取紀錄、Wazuh 告警、SOAR 評分、封鎖與 IRIS 案件都是真的產生；封鎖做在靶機前面，是模擬的防火牆。</p>
   </section>
 
   <section id="architecture" data-view="about" class="architecture">

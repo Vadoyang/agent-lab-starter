@@ -19,7 +19,9 @@ services:
     # 重疊時靶場連 172.17.0.1 會連到自己，檢查就測不到主機真正的位址（2026-12-25 實測）
     command: ["dockerd", "--host=unix:///var/run/docker.sock", "--bip=10.78.0.1/24",
               "--default-address-pool=base=10.79.0.0/16,size=24"]
-    volumes: [range-docker:/var/lib/docker]                       # 不掛載任何主機資料夾
+    volumes:                                                       # 不掛載任何主機資料夾
+      - range-docker:/var/lib/docker
+      - range-artex:/opt/artex
     networks: {range_net: {ipv4_address: 10.77.0.10}}
     mem_limit: 12g
     cpus: 2
@@ -46,10 +48,38 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: "no"
 
-  range-runner:            # 紅隊演練腳本：固定步驟、固定目標（靶機二），由入口網站下工作
+  range-llm:               # 靶場唯一通往外面的路：只轉送白名單內的模型呼叫，不轉送封包
+    image: agentlab-range-llm
+    build: ./app
+    command: uvicorn llmproxy:app --host 0.0.0.0 --port 8080 --log-level warning --no-proxy-headers
+    environment:
+      LLM_UPSTREAM: ${RANGE_LLM_UPSTREAM:-}
+      MODEL: ${RANGE_MODEL:-}
+      LLM_ALLOWED_MODELS: ${RANGE_MODEL:-}
+      LLM_TIMEOUT: "900"
+      LOG_DIR: /tmp
+      ES_URL: ""
+      PYTHONDONTWRITEBYTECODE: "1"
+    networks: {range_net: {ipv4_address: 10.77.0.40}, range_egress: {}}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    sysctls: {net.ipv4.ip_forward: "0"}       # 靶場裡的工具就算把路由指過來，也不會被轉出去
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  range-runner:            # 紅隊執行器：固定演練腳本，或指揮 ARTEX。目標寫死是靶機二，由入口網站下工作
     image: agentlab-range-weak
     command: ["python", "/srv/runner.py"]
-    volumes: [./jobs/range:/jobs]
+    environment:
+      RANGE_ARTEX_PASSWORD: ${RANGE_ARTEX_PASSWORD:-}
+      RANGE_MODEL: ${RANGE_MODEL:-}
+    volumes:
+      - ./jobs/range:/jobs
+      - ./logs/range:/logs:ro                # 看攻擊有沒有登入後台
+      - ./logs/range-control:/control:ro     # 看攻擊來源有沒有被封鎖
     networks: {range_net: {ipv4_address: 10.77.0.30}}
     depends_on: [target-weak]
     mem_limit: 128m
@@ -65,5 +95,9 @@ networks:
     driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
     ipam: {config: [{subnet: 10.77.0.0/24}]}
 
+  range_egress:
+    enable_ipv6: false
+
 volumes:
+  range-artex:
   range-docker:

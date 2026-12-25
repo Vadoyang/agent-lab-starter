@@ -34,3 +34,6 @@ CLAUDE.local.md
 
 # DFIR-IRIS 網頁入口的自簽憑證：每台自己產生
 /config/iris_certs/
+
+# 靶場的密碼：每台自己產生
+/range/secrets.env

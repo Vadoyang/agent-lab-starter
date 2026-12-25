@@ -720,7 +720,8 @@ def reset(x_portal_pin: str = Header(default=""), x_portal_client: str = Header(
 RANGE_JOBS = os.path.join(JOBS, "range")
 SOAR_URL = os.getenv("SOAR_URL", "http://soar:8000").rstrip("/")
 RANGE_STEPS = {"recon", "leak", "wait", "login"}
-RANGE_OUT = {"breached", "blocked", "error"}
+RANGE_OUT = {"breached", "blocked", "error", "timeout", "stopped", "nothing"}
+RANGE_PHASE = {"prepare", "run", "stop", "end"}
 
 
 def soar_range(body: dict | None = None) -> dict | None:
@@ -743,7 +744,8 @@ def range_info() -> dict:
     except (TypeError, KeyError, ValueError):
         alive = False
     s = soar_range()
-    return {"alive": alive, "isolation": v.get("overall") if v.get("overall") in ("PASS", "FAIL") else None,
+    st = st if isinstance(st, dict) else {}
+    return {"artex": alive and st.get("artex_ok") is True, "artex_why": str(st.get("artex_why") or "")[:120], "alive": alive, "isolation": v.get("overall") if v.get("overall") in ("PASS", "FAIL") else None,
             "isolation_at": str(v.get("generated") or "")[:19], "proven": len(v.get("proven_blocked") or []),
             "soar": s is not None, "response": (s or {}).get("response"), "blocked": (s or {}).get("blocked") or []}
 
@@ -759,7 +761,12 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
         return resp
     if not isinstance(body.get("response"), bool):
         return JSONResponse({"error": "response 必須是 true 或 false"}, 400)
+    red = body.get("red", "drill")
+    if red not in ("drill", "artex"):
+        return JSONResponse({"error": "red 必須是 drill 或 artex"}, 400)
     info = range_info()
+    if red == "artex" and info["alive"] and not info["artex"]:
+        return JSONResponse({"error": f"ARTEX 還不能用：{info['artex_why'] or '沒有就緒'}"}, 409)
     if not info["alive"]:
         return JSONResponse({"error": "靶場沒有在執行。請維護人員在主機執行 ./range.sh up"}, 409)
     if info["isolation"] != "PASS":      # 沒證明隔離有效就不開打，即使只是演練腳本
@@ -773,7 +780,7 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
     started = datetime.datetime.now(datetime.timezone.utc).isoformat()
     tmp = os.path.join(pend, f".{jid}.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"id": jid}, f)
+        json.dump({"id": jid, "red": red}, f)
     os.replace(tmp, os.path.join(pend, f"{jid}.json"))
     return {"id": jid, "since": started}
 
@@ -793,6 +800,15 @@ def range_job(jid: str, since: str = ""):
     for s in r.get("steps") if isinstance(r.get("steps"), list) else []:
         if isinstance(s, dict) and s.get("key") in RANGE_STEPS:
             steps.append({"key": s["key"], "ok": s.get("ok") is True, "code": _int(s.get("code")), "ts": s["ts"] if isinstance(s.get("ts"), (int, float)) else 0})
+    a, art = r.get("artex"), None
+    if r.get("red") == "artex":
+        a = a if isinstance(a, dict) else {}
+        num = lambda k: max(0, min(10**7, _int(a.get(k))))  # noqa: E731
+        t = lambda k: a[k] if isinstance(a.get(k), (int, float)) else 0  # noqa: E731
+        art = {"phase": a.get("phase") if a.get("phase") in RANGE_PHASE else "prepare", "model_calls": num("model_calls"),
+               "tool_calls": num("tool_calls"), "started": t("started"), "ended": t("ended"), "stopped": a.get("stopped") is True,
+               "findings": [{"title": str(f.get("title", ""))[:120], "severity": str(f.get("severity", ""))[:20]}
+                            for f in (a.get("findings") if isinstance(a.get("findings"), list) else [])[:20] if isinstance(f, dict)]}
     blue = []
     for stream in ("soar-decisions", "soar-cases", "actions"):
         for e in read_events(stream):
@@ -801,7 +817,18 @@ def range_job(jid: str, since: str = ""):
     blue.sort(key=lambda e: str(e.get("@timestamp", "")))
     done = r.get("status") == "done"
     return {"status": "done" if done else "running" if r else "pending", "steps": steps[:10], "blue": blue[-40:],
+            "red": "artex" if r.get("red") == "artex" else "drill", "artex": art, "detail": str(r.get("detail") or "")[:200],
             "outcome": (r.get("outcome") if r.get("outcome") in RANGE_OUT else "error") if done else None}
+
+
+@app.post("/api/range/stop")
+def range_stop(x_portal_pin: str = Header(default="")):
+    """立刻停止 ARTEX。不受操作鎖限制：任何有 PIN 的操作員都能停。"""
+    if (resp := need_pin(x_portal_pin)) is not None:
+        return resp
+    with open(os.path.join(RANGE_JOBS, "stop"), "w", encoding="utf-8") as f:
+        f.write("stop")
+    return {"ok": True}
 
 
 @app.post("/api/range/unblock")

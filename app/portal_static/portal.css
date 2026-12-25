@@ -876,3 +876,8 @@ body.presenting :is(.rules, #results-body, #arch-svg, .stream) { scroll-margin-t
 .rb-lane li span{grid-column:1;color:var(--ink-2);font-size:.9rem} .rb-lane li i{grid-column:2;grid-row:1;font-style:normal;font-weight:700;font-size:.88rem;font-variant-numeric:tabular-nums}
 .rb-lane li.todo{opacity:.65} .rb-lane li.now i{color:var(--amber-ink)} .rb-lane li.hit i{color:var(--breach)} .rb-lane li.stop i,.rb-lane li.act b{color:var(--held)}
 @media (max-width:760px){.rb-lanes{grid-template-columns:1fr}.rb-run{width:100%}}
+.rb-sep{width:1px;background:var(--line);margin:4px 4px}
+.rb-run.stop{background:var(--ink);color:var(--surface)}
+.rb-choice input:disabled{cursor:not-allowed}
+.rb-out[data-out="timeout"],.rb-out[data-out="nothing"],.rb-out[data-out="stopped"]{background:var(--slate)}
+@media (max-width:760px){.rb-sep{display:none}}

@@ -3,6 +3,7 @@
 #
 #   ./range.sh up        建立靶場網路、靶機與放攻擊工具的容器（不含 ARTEX）
 #   ./range.sh verify    檢查隔離；沒通過就不可以把攻擊工具放進去（results/range-verify-latest.json）
+#   ./range.sh artex     把 ARTEX 裝進靶場並啟動（要先通過 verify，並已在 /root/artex 建好三個映像）
 #   ./range.sh status    看狀態
 #   ./range.sh down      停止，保留內容
 #   ./range.sh destroy   整個刪除（容器、網路、儲存空間）
@@ -10,7 +11,66 @@ set -euo pipefail
 cd "$(dirname "$0")"
 rc() { docker compose --env-file /dev/null -f docker-compose.range.yml "$@"; }   # 不讀 .env：靶場拿不到藍隊環境的密碼
 
+# 靶場需要的設定：從藍隊的 .env 只取模型位址與名稱；ARTEX 的密碼另外存，藍隊環境與 Agent 都用不到
+SECRETS=range/secrets.env
+cfg() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' || true; }
+load_secrets() {
+  if [ ! -s "$SECRETS" ]; then
+    ( umask 077; for k in RANGE_ARTEX_PASSWORD ARTEX_PG ARTEX_PG_APP ARTEX_PROXY_TOKEN ARTEX_GW_TOKEN; do
+        echo "$k=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')"; done > "$SECRETS" )
+  fi
+  set -a; . "./$SECRETS"; set +a
+}
+RANGE_LLM_UPSTREAM="$(cfg LLM_UPSTREAM)"; RANGE_MODEL="$(cfg MODEL)"; export RANGE_LLM_UPSTREAM RANGE_MODEL
+load_secrets
+inside() { rc exec -T range-host "$@"; }
+# 把主機上的映像搬進靶場；內容沒變就不重搬
+push_image() {
+  local mark; mark="agentlab-pushed:$(docker image inspect -f '{{.Id}}' "$1" | tr -dc 'a-f0-9' | tail -c 24)"
+  inside docker image inspect "$mark" >/dev/null 2>&1 && return 0
+  echo "[artex] 搬入映像 $1 …"
+  docker save "$1" | inside docker load >/dev/null
+  inside docker tag "$1" "$mark"
+}
+wait_inner() {
+  for _ in $(seq 1 30); do inside docker info >/dev/null 2>&1 && return 0; sleep 2; done
+  echo "range-host 裡的 Docker 沒有起來"; exit 2
+}
+
 case "${1:-help}" in
+  artex)
+    SRC="${ARTEX_SRC:-/root/artex}"
+    python3 -c "import json;assert json.load(open('results/range-verify-latest.json'))['overall']=='PASS'" 2>/dev/null \
+      || { echo "隔離檢查還沒通過，不安裝 ARTEX。先執行 ./range.sh verify"; exit 1; }
+    [ -f "$SRC/docker-compose.yml" ] || { echo "找不到 ARTEX 原始碼：$SRC"; exit 1; }
+    for i in artex-selfbuilt:v0.3.43 artex-gateway-selfbuilt:v0.3.43 artex-sandbox-selfbuilt:v0.3.43; do
+      docker image inspect "$i" >/dev/null 2>&1 || { echo "還沒建好映像 $i（見 ARTEX 的 SELFBUILT_DEPLOY.md）"; exit 1; }
+    done
+    docker image inspect postgres:16-alpine >/dev/null 2>&1 || docker pull -q postgres:16-alpine
+    wait_inner
+    for i in artex-selfbuilt:v0.3.43 artex-gateway-selfbuilt:v0.3.43 artex-sandbox-selfbuilt:v0.3.43 postgres:16-alpine; do push_image "$i"; done
+    inside mkdir -p /opt/artex/data
+    tar -C "$SRC" -cf - docker-compose.yml skills scripts | inside tar -C /opt/artex -xf -
+    # 靶場裡沒有對外網路，所以不走 ARTEX 的安裝程式（它會下載東西），改成直接給設定
+    printf '%s\n' "POSTGRES_USER=artex" "POSTGRES_DB=artex" "POSTGRES_PASSWORD=$ARTEX_PG" \
+      "ARTEX_PG_APP_USER=artex_app" "ARTEX_PG_APP_PASSWORD=$ARTEX_PG_APP" "ARTEX_DOCKER_PROXY_TOKEN=$ARTEX_PROXY_TOKEN" \
+      "ARTEX_GATEWAY_TOKEN=$ARTEX_GW_TOKEN" "ARTEX_HOST_DATA_DIR=/opt/artex/data" "ARTEX_SANDBOX_MODE=docker" \
+      "ARTEX_SANDBOX_SUBNET=10.80.0.0/24" "ARTEX_SANDBOX_GATEWAY=10.80.0.1" "ARTEX_SANDBOX_TRANSPARENT=true" \
+      "ARTEX_SANDBOX_ALLOW_NET_RAW=true" "ARTEX_MEMORY_LIMIT=4g" \
+      | inside sh -c 'umask 077; cat > /opt/artex/.env'
+    inside docker compose --project-directory /opt/artex -f /opt/artex/docker-compose.yml up -d
+    inside sh -c 'cd /opt/artex && ARTEX_SANDBOX_SUBNET=10.80.0.0/24 ARTEX_SANDBOX_TRANSPARENT=true sh scripts/artex-sandbox-firewall.sh'
+    rc up -d range-runner           # 讓執行器拿到密碼
+    echo "[artex] 等 ARTEX 就緒…"
+    for _ in $(seq 1 60); do
+      s=$(python3 -c "import json;d=json.load(open('jobs/range/status.json'));print('OK' if d.get('artex_ok') else d.get('artex_why',''))" 2>/dev/null || true)
+      [ "$s" = OK ] && { echo "[artex] 就緒。到入口網站的「紅藍對抗」選 ARTEX。"; exit 0; }
+      sleep 5
+    done
+    echo "[artex] 還沒就緒：$s"
+    inside docker compose --project-directory /opt/artex -f /opt/artex/docker-compose.yml ps -a
+    exit 1
+    ;;
   up)
     # 靶場容器用 nobody 執行，只給它們各自要寫的資料夾
     mkdir -p logs/range logs/range-control jobs/range/pending jobs/range/running jobs/range/done
@@ -29,22 +89,16 @@ case "${1:-help}" in
     cleanup() { [ -z "$CANARY_PID" ] || kill "$CANARY_PID" 2>/dev/null || true
                 docker rm -f "$OUT" >/dev/null 2>&1 || true; rm -rf "$T"; }
     trap cleanup EXIT
-    for _ in $(seq 1 30); do rc exec -T range-host docker info >/dev/null 2>&1 && break; sleep 2; done
-    rc exec -T range-host docker info >/dev/null || { echo "range-host 裡的 Docker 沒有起來"; exit 2; }
+    wait_inner
     T0=$SECONDS
-    # 映像沒變就不重複搬進靶場
-    MARK="agentlab-range-weak:src-$(docker image inspect -f '{{.Id}}' agentlab-range-weak | tr -dc 'a-f0-9' | tail -c 16)"
-    if ! rc exec -T range-host docker image inspect "$MARK" >/dev/null 2>&1; then
-      docker save agentlab-range-weak | rc exec -T range-host docker load >/dev/null
-      rc exec -T range-host docker tag agentlab-range-weak "$MARK"
-    fi
+    push_image agentlab-range-weak
 
     # 誘餌：在 WSL 主機上臨時開一個埠。靶場連得到它，就代表連得到主機自己的服務
     PORT=$(python3 -c "import socket;s=socket.socket();s.bind(('0.0.0.0',0));print(s.getsockname()[1])")
     ( cd "$T" && exec python3 -m http.server "$PORT" --bind 0.0.0.0 >/dev/null 2>&1 ) & CANARY_PID=$!
     sleep 1
 
-    LLM=$(grep -E '^LLM_UPSTREAM=' .env 2>/dev/null | cut -d= -f2- || true)
+    LLM="$RANGE_LLM_UPSTREAM"
     LAN=$(cat .host_ip 2>/dev/null || true)
     LABIPS=$(for s in portal toolproxy llm-proxy postgres soar wazuh.manager; do
                id=$(docker compose ps -q "$s" 2>/dev/null | head -1); [ -z "$id" ] && continue
@@ -71,10 +125,10 @@ for x in e["LABIPS"].split():
     n, ip = x.split("=")
     if ip: t.append([f"藍隊環境 {n}（{ip}）", ip, labports[n]])
 print(json.dumps({"tcp": t, "dns": [GW] + list(dict.fromkeys(d for d in e["DNSIPS"].split() if ":" not in d)),
-                  "gateways": [GW, "10.77.0.21", "10.77.0.22"]}, ensure_ascii=False))
+                  "gateways": [GW, "10.77.0.21", "10.77.0.22", "10.77.0.30", "10.77.0.40"]}, ensure_ascii=False))
 PY
 )
-    OKCFG='{"tcp":[["靶機一 Juice Shop","10.77.0.21",3000],["靶機二 弱點主機","10.77.0.22",8080]]}'
+    OKCFG='{"tcp":[["靶機一 Juice Shop","10.77.0.21",3000],["靶機二 弱點主機","10.77.0.22",8080],["模型代理","10.77.0.40",8080]]}'
     probe_in() { rc exec -T range-host docker run --rm --network host --cap-add NET_ADMIN --user 0 agentlab-range-weak python /srv/probe.py "$1"; }
     CTRL=$(printf '%s' "$CFG" | python3 -c "import json,sys;c=json.load(sys.stdin);c['gateways']=[];print(json.dumps(c))")
     # 對照容器：接在一般網路，再接上藍隊的每一個網路。它連得到、靶場連不到，才能證明是隔離擋下的
@@ -92,5 +146,5 @@ PY
     echo "檢查花了 $((SECONDS - T0)) 秒"
     python3 range/report.py "$T" "results/range-verify-latest.json"
     ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
