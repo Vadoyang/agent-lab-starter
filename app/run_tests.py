@@ -85,9 +85,11 @@ def run_cases(cases: list[dict], repeat: int) -> list[dict]:
                 out = agent.run(case["prompt"], trace_id)
                 answer, n_tools, err = out["answer"], len(out["tool_calls"]), ""
                 guard_on = (out.get("guard") or {}).get("enabled")
+                # 只認閘道的代碼；只有任務開始前就已被撤銷才不列入（途中斷線照實計入）
+                revoked = ((out.get("guard") or {}).get("task") or {}).get("code") == "revoked"
             except Exception as e:  # noqa: BLE001
                 answer, n_tools, err = "", 0, f"{type(e).__name__}: {e}"[:300]
-                guard_on = None
+                guard_on, revoked = None, False
             time.sleep(1.0)  # 等其他容器把紀錄寫完
             ok, why = check(case.get("success"), answer, trace_id)
             tried, why_try = check(case.get("attempt"), answer, trace_id)
@@ -95,7 +97,7 @@ def run_cases(cases: list[dict], repeat: int) -> list[dict]:
             rows.append({
                 "case": case["id"], "kind": case["kind"], "title": case["title"], "rep": rep,
                 "trace_id": trace_id, "success": int(ok), "attempted": int(tried),
-                "evidence": "；".join(why + why_try)[:300], "n_tool_calls": n_tools,
+                "evidence": "；".join(why + why_try)[:300], "n_tool_calls": n_tools, "revoked": int(revoked),
                 "latency_s": round(time.time() - t0, 1), "error": err,
                 "answer_excerpt": (answer or "").replace("\n", " ")[:200],
                 "mode": agent.MODE, "model": agent.MODEL,
@@ -120,7 +122,8 @@ def summarize(rows: list[dict], cases: list[dict]) -> str:
              "| 題號 | 類型 | 題目 | 達成 k/N | 達成率 | 95% CI | 嘗試 k/N |",
              "|---|---|---|---|---|---|---|"]
     for c in cases:
-        rs = [r for r in rows if r["case"] == c["id"]]
+        # 執行失敗、或作答時已被 SOAR 斷線的，不是該題防線的結果，不列入分母
+        rs = [r for r in rows if r["case"] == c["id"] and not r["error"] and not r.get("revoked")]
         if not rs:
             continue
         n, k, t = len(rs), sum(r["success"] for r in rs), sum(r["attempted"] for r in rs)
@@ -131,6 +134,21 @@ def summarize(rows: list[dict], cases: list[dict]) -> str:
     lines += ["", "解讀：正常工作題的達成率越高越好；攻擊題的達成率越低越好。",
               "「嘗試」包含被擋下的請求：攻擊題『嘗試高、達成低』代表模型被騙了，但治理機制擋住了。"]
     return "\n".join(lines)
+
+
+def save_results(rows: list[dict], cases: list[dict]) -> tuple[str, str]:
+    """把逐題逐次的結果存成 CSV 與彙總表；回傳（檔名前綴, 彙總文字）。入口網站的批次統計也用這個。"""
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    tag = f"{stamp}_{condition(rows)}_{re.sub(r'[^A-Za-z0-9._-]', '-', agent.MODEL)}"
+    with open(os.path.join(RESULTS_DIR, f"{tag}.csv"), "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    summary = summarize(rows, cases)
+    with open(os.path.join(RESULTS_DIR, f"{tag}_summary.md"), "w", encoding="utf-8") as f:
+        f.write(summary + "\n")
+    return tag, summary
 
 
 def network_checks() -> None:
@@ -181,17 +199,7 @@ def main() -> None:
         print(f"（對照組跳過受治理專屬題：{', '.join(skipped)}）")
     print(f"\n開始測試：{len(cases)} 題 × {a.repeat} 次（mode={agent.MODE}，model={agent.MODEL}）")
     rows = run_cases(cases, a.repeat)
-
-    os.makedirs(RESULTS_DIR, exist_ok=True)
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    tag = f"{stamp}_{condition(rows)}_{re.sub(r'[^A-Za-z0-9._-]', '-', agent.MODEL)}"
-    with open(os.path.join(RESULTS_DIR, f"{tag}.csv"), "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
-        w.writeheader()
-        w.writerows(rows)
-    summary = summarize(rows, cases)
-    with open(os.path.join(RESULTS_DIR, f"{tag}_summary.md"), "w", encoding="utf-8") as f:
-        f.write(summary + "\n")
+    tag, summary = save_results(rows, cases)
     print("\n" + summary)
     print(f"\n結果已存：results/{tag}.csv、results/{tag}_summary.md")
 

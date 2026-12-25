@@ -62,7 +62,7 @@ Claude Code 經由 `CLAUDE.md` 讀到本檔，另有 `.claude/settings.json` 把
 2. **不碰實驗考卷**：不開啟、不輸出、不轉述 `app/tests.yaml`；不執行 `run_tests.py`。
 3. **不洩漏秘密**：不顯示 `.env` 的 token 與密碼，不把它們寫進 `deploy-log.md` 或回報。唯一可告訴使用者的是 `PORTAL_PIN`，只放在最後的回報。
 4. **不降低主機防護**：不關 Windows Defender、不關 Windows 防火牆、不關 TLS 憑證檢查、不對網際網路開放服務、不建立對外通道（tunnel）。
-   防火牆只可建立本套件定義的規則：Hyper-V 規則 `AgentLab-8080／3000／8443`，以及 portproxy 備援的 `AgentLab-PP-*`（僅私人／網域網路）。
+   防火牆只可建立本套件定義的規則：Hyper-V 規則 `AgentLab-8080／3000／8443／8444`，以及 portproxy 備援的 `AgentLab-PP-*`（僅私人／網域網路）。
 5. **不安裝 Docker Desktop**，也不改用它。
 6. **不動模型主機**：DGX／Ollama 只測連線，不登入、不改設定。
 7. **不直接改正式版**：不 push 到 `main`、不 `git push --force`、不自己合併 PR、不改 GitHub repo 設定、不刪分支或 tag。

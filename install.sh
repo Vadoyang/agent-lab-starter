@@ -354,9 +354,13 @@ echo -e "${c_g}環境已佈署。用瀏覽器打開：${c_0}"
 echo
 PORTAL_PORT_SHOW="$(grep -E '^PORTAL_PORT=' .env 2>/dev/null | cut -d= -f2-)"
 PIN_SHOW="$(grep -E '^PORTAL_PIN=' .env 2>/dev/null | cut -d= -f2-)"
-echo -e "  ${c_c}入口網站（從這裡開始）${c_0}  http://${HOST_IP}:${PORTAL_PORT_SHOW:-8080}     操作 PIN：${PIN_SHOW:-（未設定）}"
-echo -e "  ${c_c}戰情室（展示大螢幕）${c_0}  http://${HOST_IP}:3000     帳密 admin / agentlab"
-echo -e "  ${c_c}Wazuh 技術細節${c_0}        https://${HOST_IP}:8443    帳密 admin / SecretPassword（自簽憑證，按「繼續」）"
+echo -e "  ${c_c}入口網站（從這裡開始）${c_0}  這台電腦 http://localhost:${PORTAL_PORT_SHOW:-8080}   區網其他電腦 http://${HOST_IP}:${PORTAL_PORT_SHOW:-8080}   操作 PIN：${PIN_SHOW:-（未設定）}"
+echo -e "  ${c_c}戰情室（展示大螢幕）${c_0}  這台電腦 http://localhost:3000   區網其他電腦 http://${HOST_IP}:3000   帳密 admin / agentlab"
+echo -e "  ${c_c}Wazuh 技術細節${c_0}        這台電腦 https://localhost:8443   區網其他電腦 https://${HOST_IP}:8443   帳密 admin / SecretPassword（自簽憑證，按「繼續」）"
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  # WSL mirrored 模式下，主機用自己的區網 IP 連不回 WSL（刻意不開 hostAddressLoopback，見 TROUBLESHOOTING 的 P07）
+  echo -e "  ${c_y}在這台電腦上請用 localhost；用區網 IP 開會逾時，這是刻意的設定。區網 IP 給其他電腦用。${c_0}"
+fi
 echo
 echo -e "${c_y}在入口網站按「同時問兩個 Agent」即可對照；也可以用指令列：${c_0}"
 echo "  docker compose run --rm agent-baseline python agent.py \"公司目前共有幾位員工？\"   # 未治理"

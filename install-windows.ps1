@@ -9,7 +9,7 @@
     2. 安裝或更新 WSL（第一次安裝需要重新開機，開機後再執行一次本腳本）
     3. 寫入 %USERPROFILE%\.wslconfig：記憶體上限、mirrored 網路、VM 與發行版不自動關閉
     4. 安裝 Ubuntu 24.04（可用 -WslDir 把虛擬磁碟放到別的磁碟，例如 D 槽），開啟 systemd（Docker 服務需要）
-    5. 開 Hyper-V 防火牆的入口網站、Grafana、Wazuh 三個埠，讓區網其他電腦連得到
+    5. 開 Hyper-V 防火牆的入口網站、Grafana、Wazuh、DFIR-IRIS 四個埠，讓區網其他電腦連得到
     6. 把本資料夾複製進 WSL 的 Linux 檔案系統（放在 /mnt/c 下效能差，且權限不對）
     7. 在 WSL 裡執行 install.sh（Docker 選「自動安裝」：裝的是開源 Docker Engine，不是 Docker Desktop）
     8. 建立登入後自動啟動 WSL 的排程工作，讓容器在重開機後回來
@@ -79,7 +79,7 @@ New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 $Transcript = Join-Path $LogDir ("install-windows-" + (Get-Date -Format "yyyyMMdd-HHmmss") + ".log")
 try { Start-Transcript -Path $Transcript -Append | Out-Null } catch { }
 $env:WSL_UTF8 = "1"          # 讓 wsl.exe 輸出 UTF-8（舊版是 UTF-16，字串比對會失敗）
-$Ports = @(8080, 3000, 8443)  # 入口網站、Grafana、Wazuh dashboard
+$Ports = @(8080, 3000, 8443, 8444)  # 入口網站、Grafana、Wazuh dashboard、DFIR-IRIS
 $LinuxDir = "/root/agent-lab-starter"
 $WslDirMarker = Join-Path $LogDir "wsl-dir.txt"   # 記住 -WslDir，重開機後重跑與驗收時沿用
 
@@ -174,6 +174,21 @@ function Stop-ForHuman($lines) {
   Write-Host "  完整紀錄：$Transcript"
   try { Stop-Transcript | Out-Null } catch { }
   exit 2
+}
+function Install-PinShortcut {
+  # 桌面捷徑「AgentLab 操作 PIN」：操作員雙擊就看到 PIN（並複製到剪貼簿），不用開 PowerShell 查 .env
+  try {
+    $script = Join-Path $PSScriptRoot "show-portal-pin.ps1"
+    if (-not (Test-Path $script)) { return }
+    $desktop = [Environment]::GetFolderPath("Desktop")
+    $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desktop "AgentLab 操作 PIN.lnk"))
+    $lnk.TargetPath = "powershell.exe"
+    $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" -Distro $Distro -LinuxDir $LinuxDir"
+    $lnk.WorkingDirectory = $PSScriptRoot
+    $lnk.Description = "顯示入口網站網址與操作員 PIN（AI Agent 治理藍隊實驗環境）"
+    $lnk.Save()
+    Ok "已在桌面建立捷徑「AgentLab 操作 PIN」：操作員雙擊就會顯示 PIN。"
+  } catch { Warn "建立桌面捷徑「AgentLab 操作 PIN」失敗（不影響環境）：$($_.Exception.Message)" }
 }
 
 # =============================================================================
@@ -327,11 +342,11 @@ if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
         -VMCreatorId $wslVmCreator -Protocol TCP -LocalPorts $p | Out-Null
     }
   }
-  Ok "已建立 Hyper-V 防火牆規則：AgentLab-8080／3000／8443。"
+  Ok "已建立 Hyper-V 防火牆規則：AgentLab-8080／3000／8443／8444。"
 } else {
   Warn "這台 Windows 沒有 Hyper-V 防火牆指令；本機瀏覽器可以用，但區網其他電腦可能連不到。"
 }
-Info "只開這三個埠給區網。這是實驗環境，請勿讓它直接面對網際網路。"
+Info "只開這四個埠給區網。這是實驗環境，請勿讓它直接面對網際網路。"
 
 # =============================================================================
 Step "第 6 步：把環境複製進 WSL（$LinuxDir）"
@@ -356,6 +371,8 @@ tar --exclude=./.env --exclude=./.host_ip --exclude=./logs --exclude=./results -
 cd "`$DST"
 grep -rlIZ `$'\r' --exclude-dir=.git --exclude-dir=logs --exclude-dir=results --exclude='*.ps1' . | xargs -0 -r sed -i 's/\r`$//'
 chmod +x ./*.sh tools/*.py config/wazuh_integrations/custom-soar 2>/dev/null || true
+# Windows 磁碟上的檔案在 WSL 裡一律是 777；Wazuh 會拒絕執行別人可寫入的整合腳本，告警就送不到 SOAR
+chmod 755 ./*.sh tools/*.py config/wazuh_integrations/custom-soar 2>/dev/null || true
 echo $stamp > .synced_src_mtime
 echo "synced to `$DST"
 "@
@@ -379,6 +396,8 @@ cd "`$DST"
 # 從 Windows 下載或用 git 取出時可能變成 CRLF 換行，Linux 腳本會壞掉：所有文字檔（.ps1 除外）一律轉回 LF
 grep -rlIZ `$'\r' --exclude-dir=.git --exclude='*.ps1' . | xargs -0 -r sed -i 's/\r`$//'
 chmod +x ./*.sh tools/*.py config/wazuh_integrations/custom-soar 2>/dev/null || true
+# Windows 磁碟上的檔案在 WSL 裡一律是 777；Wazuh 會拒絕執行別人可寫入的整合腳本，告警就送不到 SOAR
+chmod 755 ./*.sh tools/*.py config/wazuh_integrations/custom-soar 2>/dev/null || true
 echo $stamp > .synced_src_mtime
 echo "copied to `$DST"
 "@
@@ -391,6 +410,7 @@ if ($Update) {
   Step "套用更新（./lab.sh update）"
   & wsl.exe --distribution $Distro --user root -- bash -lc "cd $LinuxDir && ./lab.sh update"
   if ($LASTEXITCODE -ne 0) { Die "./lab.sh update 失敗。" }
+  Install-PinShortcut
   Ok "已套用。接著請執行 .\verify-windows.ps1 -Stage Post 驗收。"
   try { Stop-Transcript | Out-Null } catch { }
   exit 0
@@ -432,10 +452,12 @@ Write-Host ""
 Write-Host "  入口網站（從這裡開始）  http://localhost:8080   區網其他電腦：http://${ip}:8080" -ForegroundColor Green
 Write-Host "  Grafana 戰情室          http://localhost:3000"
 Write-Host "  Wazuh                   https://localhost:8443（自簽憑證）"
+Write-Host "  DFIR-IRIS（案件）       https://localhost:8444（自簽憑證；帳號 administrator，密碼：在 WSL 的安裝資料夾執行 grep ^IRIS_ADM_PASSWORD= .env）"
 Write-Host ""
 $base = Get-DistroBasePath $Distro
 if ($base) { Info "WSL 虛擬磁碟（Docker 映像與資料）：$base" }
-Info "操作 PIN 與帳密見上方 install.sh 的完成畫面，或在 WSL 裡看 $LinuxDir/.env。"
+Install-PinShortcut
+Info "操作 PIN：雙擊桌面的「AgentLab 操作 PIN」（上方 install.sh 的完成畫面也有）。帳密見上方完成畫面。"
 Info "日常管理：wsl -d $Distro -u root，然後 cd $LinuxDir; ./lab.sh status"
 Info "完整紀錄：$Transcript"
 try { Stop-Transcript | Out-Null } catch { }

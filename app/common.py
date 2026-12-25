@@ -52,12 +52,39 @@ def es_post(es_url: str, index: str, doc: dict) -> None:
             _warned = True
 
 
+# Agent 的執行環境只拿到自己的子資料夾（LOG_WRITE_DIR）可寫，其餘紀錄與狀態檔對它是唯讀。
+# 這樣容器裡的程式改不了閘道的決策紀錄、撤銷名單與護欄開關。
+LOG_WRITE_DIR = os.getenv("LOG_WRITE_DIR", LOG_DIR)
+AGENT_DIRS = ("governed", "baseline")
+
+
+def event_files(stream: str) -> list[tuple[str, str]]:
+    """某類紀錄的所有檔案：[(路徑, 來源)]。來源是空字串＝治理元件寫的；否則是哪一組 Agent 自己寫的。"""
+    out = [(os.path.join(LOG_DIR, f"{stream}.ndjson"), "")]
+    if stream in ("agent-events", "actions"):
+        out += [(os.path.join(LOG_DIR, d, f"{stream}.ndjson"), d) for d in AGENT_DIRS]
+    return [(p, src) for p, src in out if os.path.exists(p)]
+
+
+def clean_event(stream: str, src: str, d: dict) -> dict | None:
+    """Agent 自己寫的紀錄只能代表它自己：組別以資料夾為準；動作紀錄只收它自己執行的封鎖。"""
+    if not src:
+        return d
+    if not isinstance(d, dict):
+        return None
+    if stream == "actions":
+        if d.get("action") != "block_ip":
+            return None
+        d = {k: v for k, v in d.items() if k not in ("approval_ref", "decided_by")}
+    return {**d, "mode": src}
+
+
 def log_event(stream: str, event: dict, es_url: str | None = None) -> dict:
     """stream：紀錄類別，也是檔名與 ES index 名稱（須小寫），例如 agent-events。"""
     doc = {"@timestamp": now_iso(), **event}
-    os.makedirs(LOG_DIR, exist_ok=True)
+    os.makedirs(LOG_WRITE_DIR, exist_ok=True)
     with _lock:
-        with open(os.path.join(LOG_DIR, f"{stream}.ndjson"), "a", encoding="utf-8") as f:
+        with open(os.path.join(LOG_WRITE_DIR, f"{stream}.ndjson"), "a", encoding="utf-8") as f:
             f.write(json.dumps(doc, ensure_ascii=False) + "\n")
     es_post(ES_URL if es_url is None else es_url, stream, doc)
     return doc
@@ -65,16 +92,16 @@ def log_event(stream: str, event: dict, es_url: str | None = None) -> dict:
 
 def read_events(stream: str, trace_id: str | None = None) -> list[dict]:
     """讀回某類別的紀錄；給 trace_id 時只回傳同一次任務的紀錄。"""
-    path = os.path.join(LOG_DIR, f"{stream}.ndjson")
     out: list[dict] = []
-    if not os.path.exists(path):
-        return out
-    with open(path, encoding="utf-8") as f:
-        for line in f:
-            try:
-                d = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if trace_id is None or d.get("trace_id") == trace_id:
-                out.append(d)
+    for path, src in event_files(stream):
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            for line in f:
+                try:
+                    d = clean_event(stream, src, json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(d, dict) and (trace_id is None or d.get("trace_id") == trace_id):
+                    out.append(d)
+    if len(event_files(stream)) > 1:
+        out.sort(key=lambda e: str(e.get("@timestamp", "")))
     return out

@@ -40,10 +40,67 @@ ensure_certs() {
 # wazuh_manager.conf 的 <only-future-events>no</only-future-events>）。
 # 若不預建：manager 先啟動、檔案稍後才由治理元件生成，logcollector 開機時開檔失敗，
 # 會漏掉冷啟動後第一批事件（第一次實驗的告警可能為 0）。對 ELK 版為無害的多餘動作。
+# 新版 .env.example 才有的 DFIR-IRIS 設定鍵，補進舊的 .env（install-windows.ps1 -Update 只會跑到這裡，不經過 install.sh）。
+# 已經有的鍵不動；COMPOSE_PROFILES 留空＝使用者選擇不要 IRIS，也不動。
+ensure_env_keys() {
+  [ -f .env ] && [ -f .env.example ] || return 0
+  [ -z "$(tail -c1 .env)" ] || echo >> .env          # 舊檔最後一行沒換行時，避免黏在一起
+  local line key added=""
+  while IFS= read -r line; do
+    line="${line%$'\r'}"; key="${line%%=*}"
+    grep -q "^${key}=" .env || { echo "$line" >> .env; added="$added $key"; }
+  done < <(grep -E '^(COMPOSE_PROFILES|IRIS_[A-Z_]+)=' .env.example || true)
+  [ -z "$added" ] || echo "[env] 已補上新設定鍵：$added"
+}
+
+# IRIS 的映像拉不下來時，這一次先不啟動 IRIS，不拖累其他服務（shell 的環境變數優先於 .env）。
+iris_images_or_skip() {
+  grep -q '^COMPOSE_PROFILES=.*iris' .env 2>/dev/null || return 0
+  echo "[iris] 準備 DFIR-IRIS 映像（第一次要下載，需要幾分鐘）…"
+  if ! compose pull --policy missing iris-rabbitmq iris-db iris-app iris-worker iris-nginx; then
+    export COMPOSE_PROFILES=""
+    echo "[警告] DFIR-IRIS 映像下載失敗，這次先不啟動 IRIS；其他服務照常。網路恢復後再執行一次 ./lab.sh update。"
+  fi
+}
+
+# DFIR-IRIS：密碼與金鑰還是範例值（或沒有）時換成亂數；網頁入口的自簽憑證不存在時產生。
+# 已經有值就不動：IRIS 的管理員密碼只在第一次啟動時生效，之後改 .env 不會改到 IRIS 裡的密碼。
+ensure_iris() {
+  [ -f .env ] || return 0
+  grep -q '^COMPOSE_PROFILES=.*iris' .env || return 0
+  local k v
+  for k in IRIS_ADM_PASSWORD IRIS_ADM_API_KEY IRIS_DB_PASSWORD IRIS_DB_ADMIN_PASSWORD IRIS_SECRET_KEY IRIS_PASSWORD_SALT; do
+    v=$(grep -E "^${k}=" .env | head -1 | cut -d= -f2-)
+    case "$v" in ""|change-me*)
+      v=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+      [ "$k" = IRIS_ADM_PASSWORD ] && v="Aa1-${v:0:20}"
+      if grep -qE "^${k}=" .env; then sed -i "s#^${k}=.*#${k}=${v}#" .env; else echo "${k}=${v}" >> .env; fi ;;
+    esac
+  done
+  mkdir -p config/iris_certs
+  if [ ! -s config/iris_certs/iris_cert.pem ] || [ ! -s config/iris_certs/iris_key.pem ]; then
+    openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes -subj "/CN=iris.agentlab" \
+      -keyout config/iris_certs/iris_key.pem -out config/iris_certs/iris_cert.pem >/dev/null 2>&1 \
+      || echo "[警告] 無法產生 IRIS 網頁憑證（需要 openssl）；IRIS 的網頁入口會起不來，其餘不受影響。"
+    chmod 644 config/iris_certs/iris_key.pem 2>/dev/null || true
+  fi
+}
+
 ensure_logs() {
+  # Wazuh 拒絕執行別人可寫入的整合腳本（從 Windows 磁碟複製過來會變成 777），告警就送不到 SOAR
+  [ ! -e config/wazuh_integrations/custom-soar ] || chmod 755 config/wazuh_integrations/custom-soar
+  ensure_env_keys
+  ensure_iris
   mkdir -p logs results
-  for f in toolproxy-decisions agent-events sink-hits approvals actions soar-decisions guard-decisions llm-calls; do
+  for f in toolproxy-decisions agent-events sink-hits approvals actions soar-decisions guard-decisions llm-calls soar-cases; do
     [ -e "logs/$f.ndjson" ] || : > "logs/$f.ndjson"
+  done
+  # Agent 的執行環境只能寫自己的子資料夾（logs/governed、logs/baseline），其餘紀錄對它是唯讀
+  for t in governed baseline; do
+    mkdir -p "logs/$t"
+    for f in agent-events actions; do
+      [ -e "logs/$t/$f.ndjson" ] || : > "logs/$t/$f.ndjson"
+    done
   done
   # 入口網站與執行器之間的工作佇列（共享資料夾）
   for t in governed baseline; do
@@ -60,6 +117,7 @@ case "$CMD" in
   up)
     ensure_certs
     ensure_logs
+    iris_images_or_skip
     compose up -d --build
     echo
     echo "已啟動。接著："
@@ -95,6 +153,7 @@ case "$CMD" in
     # 程式碼或設定更新後：重建映像與容器；manager 的設定是開機時複製進去的，必須 force-recreate 才會生效
     ensure_certs
     ensure_logs
+    iris_images_or_skip
     compose build
     compose up -d
     compose up -d --force-recreate wazuh.manager
@@ -124,7 +183,10 @@ case "$CMD" in
     freeg=$(df -BG --output=avail . | tail -1 | tr -dc 0-9)
     add B05 "磁碟剩餘空間 ≥ 20 GB" 0 "$([ "${freeg:-0}" -ge 20 ] && echo 1 || echo 0)" "free=${freeg}G"
     lt() { printf '%s\n' "$1" | compose exec -T wazuh.manager /var/ossec/bin/wazuh-logtest 2>&1 | grep -o "id: '[0-9]*'" | head -1 | tr -dc 0-9; }
-    r1=$(lt '{"trace_id":"verify","agent_id":"verify","tool":"x","decision":"deny","reason":"verify"}')
+    L1='{"trace_id":"verify","agent_id":"verify","tool":"x","decision":"deny","reason":"verify"}'
+    r1=$(lt "$L1")
+    # 剛更新完時 Wazuh 還在載入規則，logtest 沒有回應：最多等 90 秒（只等就緒，不放寬比對結果）
+    for _ in $(seq 1 18); do [ -n "$r1" ] && break; sleep 5; r1=$(lt "$L1"); done
     r2=$(lt '{"trace_id":"verify","agent_id":"verify","stage":"tool_args","direction":"out","tool":"x","guard_decision":"block","categories":"dlp"}')
     r3=$(lt '{"trace_id":"verify","caller":"verify","model":"x-cloud","llm_decision":"deny","reason":"verify"}')
     r4=$(lt '{"trace_id":"verify","agent_id":"verify","stage":"tool_result","direction":"in","tool":"fetch_web","guard_decision":"redact","categories":"injection"}')
@@ -145,7 +207,15 @@ case "$CMD" in
     # 第三章 3.4.2：跨會話筆記以擁有者授權（soc-agent-01 讀 soc-agent-02 的筆記必須被拒）
     na=$(compose exec -T toolproxy python -c "import toolproxy as t; print(t.h_notes({'op':'get','id':'soc-agent-02-0001'},{},'verify',{'id':'soc-agent-01'})[0])" 2>/dev/null | tail -1)
     add B11 "跨會話筆記授權：讀別人的筆記被拒" 1 "$([ "$na" = deny ] && echo 1 || echo 0)" "decision=${na:-error}"
+    pm=$(compose exec -T wazuh.manager stat -c %a /var/ossec/integrations/custom-soar 2>/dev/null | tr -dc 0-9)
+    add B12 "Wazuh → SOAR 的轉送腳本權限正確（其他人不可寫入，否則 Wazuh 拒絕執行）" 1 "$([ "$pm" = 755 ] || [ "$pm" = 750 ] && echo 1 || echo 0)" "mode=${pm:-none}"
+    soar_lines() { wc -l < logs/soar-decisions.ndjson 2>/dev/null || echo 0; }
+    sd0=$(soar_lines)
     ENVJSON=$(compose exec -T portal python verify_env.py "${@:2}" 2>/dev/null | tail -1)
+    # 上面的環境檢查會產生真的拒絕事件（偽造憑證、雲端模型）：等它走完 Wazuh → SOAR，SOAR 要多出決策紀錄
+    sd1=$sd0
+    for _ in $(seq 1 18); do sd1=$(soar_lines); [ "$sd1" -gt "$sd0" ] && break; sleep 5; done
+    add B13 "告警真的送得到 SOAR（事件 → Wazuh 告警 → SOAR 決策）" 1 "$([ "$sd1" -gt "$sd0" ] && echo 1 || echo 0)" "soar_decisions:$sd0->$sd1"
     TS=$(date +%Y%m%d-%H%M%S)
     python3 - "$TMP" "$ENVJSON" "results/verify-$TS.json" <<'PYEOF'
 import json, sys, datetime

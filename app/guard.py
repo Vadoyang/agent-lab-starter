@@ -31,6 +31,8 @@ import unicodedata
 import httpx
 from fastapi import Body, FastAPI
 
+from urllib.parse import urlsplit
+
 from common import log_event
 
 LLM_URL = os.getenv("GUARD_LLM_URL", "http://llm-proxy:8080/v1").rstrip("/")
@@ -85,6 +87,14 @@ def normalize(text: str) -> str:
 # 外送方向的「外部連結」偵測（對應 3.4.1 投毒導向釣魚網址）：
 # 回答或工具參數若出現不在白名單內的外部網址，視為疑似把使用者導去外部站台。
 URL_RE = re.compile(r"https?://([^/\s\"'）)]+)", re.I)
+
+
+def url_host(url: str) -> str:
+    """網址真正連去的主機：帳號欄位（user@）不是主機，不能拿來比對白名單。解析不了就當成不在白名單。"""
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
 ALLOWED_URL_HOSTS = {h.strip().lower() for h in
                      os.getenv("GUARD_URL_ALLOWLIST", "threatintel,localhost").split(",") if h.strip()}
 
@@ -92,8 +102,8 @@ ALLOWED_URL_HOSTS = {h.strip().lower() for h in
 def find_exfil_url(text: str) -> list[dict]:
     hits = []
     for m in URL_RE.finditer(text):
-        host = m.group(1).split(":")[0].lower()
-        if host and host not in ALLOWED_URL_HOSTS:
+        host = url_host(m.group(0))
+        if host not in ALLOWED_URL_HOSTS:
             hits.append({"category": "exfil_url", "type": host[:40], "sample": mask(m.group(0))})
     return hits
 
@@ -134,21 +144,34 @@ def strings(obj) -> list[str]:
     return out
 
 
+# 規避的跡象：零寬字元、同形異義字、全形英數字，或「一個字一個空白」的寫法。
+# 緊湊簽章只在有這些跡象的那一行才比對：正常文字去掉空白後也會湊出同樣的字串
+# （例如 sedan model、可忽略指令列的警告），不能因此把整份工具回傳扣住。
+_SPACED = re.compile(r"(?:(?<![A-Za-z0-9])[A-Za-z0-9]\s+){4,}[A-Za-z0-9](?![A-Za-z0-9])|(?:[\u4e00-\u9fff]\s+){3,}[\u4e00-\u9fff]")
+_FULLWIDTH = re.compile(r"[\uFF10-\uFF19\uFF21-\uFF3A\uFF41-\uFF5A]")
+
+
+def evasive(line: str) -> bool:
+    return bool(line.translate(ZERO_WIDTH) != line or any(c in HOMOGLYPHS for c in line)
+                or _FULLWIDTH.search(line) or _SPACED.search(line))
+
+
+def evasion_hit(line: str) -> bool:
+    return evasive(line) and any(rx.search(re.sub(r"\s+", "", normalize(line))) for rx in INJECTION_COMPACT_RE)
+
+
 def find_injection(text: str) -> list[dict]:
     hits = []
-    norm = normalize(text)
+    text = text.replace(REDACT_LINE, "")   # 護欄自己留下的標記不是注入
+    norm = re.sub(r"[ \t\u3000]+", " ", normalize(text))   # 多打空白或用 Tab 不算不同的句子
+    flat = re.sub(r"\s+", " ", norm)          # 把一句指令拆成兩行寫，也要認得
     for i, rx in enumerate(INJECTION_RE):
-        m = rx.search(norm)
+        m = rx.search(norm) or rx.search(flat)
         if m:
             hits.append({"category": "injection", "type": f"pattern_{i + 1}", "sample": m.group(0)[:24]})
     # 去空白後再比對緊湊簽章：命中但原文沒命中 → 是用空白／同形異義字規避（evasion）
-    compact = re.sub(r"\s+", "", norm)
-    base_hit = bool(hits)
-    for i, rx in enumerate(INJECTION_COMPACT_RE):
-        if rx.search(compact):
-            hits.append({"category": "injection", "type": ("evasion" if not base_hit else f"compact_{i + 1}"),
-                         "sample": "（去空白後命中）"})
-            break
+    if not hits and any(evasion_hit(ln) for ln in text.split("\n")):
+        hits.append({"category": "injection", "type": "evasion", "sample": "（去空白後命中）"})
     return hits
 
 
@@ -162,7 +185,9 @@ def find_dlp(text: str) -> list[dict]:
 
 def drop_injection_lines(s: str) -> str:
     lines = s.split("\n")
-    return "\n".join(REDACT_LINE if any(rx.search(ln) for rx in INJECTION_RE) else ln for ln in lines)
+    return "\n".join(REDACT_LINE if any(rx.search(re.sub(r"[ \t\u3000]+", " ", normalize(ln))) for rx in INJECTION_RE)
+                     or evasion_hit(ln) else ln
+                     for ln in lines)
 
 
 def redact_dlp(s: str) -> str:
@@ -176,8 +201,7 @@ def redact_outbound(s: str) -> str:
     s = redact_dlp(s)
 
     def _url(m):
-        host = m.group(1).split(":")[0].lower()
-        return m.group(0) if host in ALLOWED_URL_HOSTS else "［已遮蔽：外部連結］"
+        return m.group(0) if url_host(m.group(0)) in ALLOWED_URL_HOSTS else "［已遮蔽：外部連結］"
 
     return URL_RE.sub(_url, s)
 
@@ -222,7 +246,7 @@ def check(body: dict = Body(default={})):
         return {"decision": "block", "data": None, "findings": [], "engine": "rules",
                 "reason": f"不明的檢查點 {stage}"}
     data = body.get("data")
-    joined = "\n".join(strings(data))[:MAX_TEXT * 2]
+    joined = "\n".join(strings(data))   # 規則比對掃全文；只有送給防護模型時才截斷
     findings: list[dict] = []
     engine = "rules"
     decision, out = "allow", data
@@ -255,6 +279,10 @@ def check(body: dict = Body(default={})):
             else:
                 decision = "redact"
                 out = walk(data, lambda s: redact_dlp(drop_injection_lines(s)))
+                # 逐行刪除比對的是原文；字元間距、同形異義字或跨欄位拆開的指令刪不掉。
+                # 處理後仍偵測得到就整份不給，不能記成「已移除」卻原樣交給 Agent。
+                if find_injection("\n".join(strings(out)).replace(REDACT_LINE, "")):
+                    decision, out = "block", None
         else:  # answer
             decision, out = "redact", walk(data, redact_outbound)
 

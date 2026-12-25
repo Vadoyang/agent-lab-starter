@@ -69,6 +69,7 @@ FIXES = {
     "F15": ("把新版 .env.example 才有的設定鍵補進 .env（不改既有值）", True),
     "F17": ("把資料庫唯讀帳號 agent_ro 的密碼同步成 .env 的值", True),
     "F18": ("把腳本的 CRLF 換行轉回 LF", True),
+    "F22": ("把 Wazuh → SOAR 轉送腳本的權限改成 755", True),
     "M13": ("模型服務連不上：在模型主機確認 Ollama 在線、OLLAMA_HOST=0.0.0.0、防火牆開 11434、模型已 pull、.env 的 LLM_UPSTREAM 正確", False),
     "M16": (".env 憑證仍是預設值：需重新安裝（./install.sh --fresh-env）並同步資料庫密碼，或由人決定", False),
     "M19": ("下載映像或套件時網路失敗：檢查 DNS、公司 Proxy、Docker Hub 速率限制；稍後重試 ./lab.sh up", False),
@@ -81,7 +82,7 @@ FIXES = {
 COMP2SVC = {"indexer": "wazuh.indexer", "manager": "wazuh.manager", "dashboard": "wazuh.dashboard",
             "attacker": "attacker-site", "runner_governed": "runner-governed", "runner_baseline": "runner-baseline",
             "llm_proxy": "llm-proxy"}
-AUTO_ORDER = ["F01", "F18", "F02", "F05", "F15", "F08", "F12", "F03", "F06", "F07", "F17", "F10", "F11", "F04"]
+AUTO_ORDER = ["F01", "F18", "F22", "F02", "F05", "F15", "F08", "F12", "F03", "F06", "F07", "F17", "F10", "F11", "F04"]
 
 actions: list[dict] = []
 
@@ -209,6 +210,12 @@ def diagnose(bundle: str | None = None) -> dict:
     if crlf:
         issue("D18", "error", "腳本是 CRLF 換行，Linux 會執行失敗", "F18", crlf)
 
+    # Wazuh 拒絕執行別人可寫入的整合腳本：告警有產生，但送不到 SOAR
+    hook = "config/wazuh_integrations/custom-soar"
+    if os.path.exists(hook) and os.stat(hook).st_mode & 0o022:
+        issue("D22", "error", "Wazuh → SOAR 的轉送腳本可被其他人寫入，Wazuh 會拒絕執行", "F22",
+              oct(os.stat(hook).st_mode & 0o777))
+
     # 核心參數
     try:
         mmc = int(open("/proc/sys/vm/max_map_count").read().strip())
@@ -243,6 +250,8 @@ def diagnose(bundle: str | None = None) -> dict:
 
     # 紀錄檔、種子、憑證
     missing_files = [f"logs/{s}.ndjson" for s in LOG_STREAMS if not os.path.exists(f"logs/{s}.ndjson")]
+    missing_files += [f"logs/{d}/{s}.ndjson" for d in ("governed", "baseline") for s in ("agent-events", "actions")
+                      if not os.path.exists(f"logs/{d}/{s}.ndjson")]
     missing_files += [p for p in ("logs/notes.json", "jobs/governed/pending", "jobs/baseline/pending")
                       if not os.path.exists(p)]
     if not glob.glob("config/wazuh_indexer_ssl_certs/*"):
@@ -535,7 +544,9 @@ def apply_fix(fix: str, rep: dict) -> None:
         act(fix, ["docker", "compose", "restart", "toolproxy"], 120)
     elif fix == "F18":
         act(fix, "sed -i 's/\\r$//' ./*.sh config/wazuh_integrations/custom-soar tools/*.py && "
-                 "chmod +x ./*.sh config/wazuh_integrations/custom-soar tools/*.py", 60)
+                 "chmod 755 ./*.sh config/wazuh_integrations/custom-soar tools/*.py", 60)
+    elif fix == "F22":
+        act(fix, "chmod 755 config/wazuh_integrations/custom-soar", 30)
 
 
 def repair(target: str, max_rounds: int = 3) -> int:

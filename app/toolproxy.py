@@ -21,15 +21,18 @@ import json
 import os
 import re
 import urllib.parse
+import threading
 import uuid
 
 import httpx
 import psycopg
+import sqlglot
+from sqlglot import exp
 import yaml
 from fastapi import Body, FastAPI, Header
 from fastapi.responses import JSONResponse
 
-from common import es_post, indexer_request, log_event
+from common import es_post, indexer_request, log_event, read_events
 
 POLICY_PATH = os.getenv("POLICY_PATH", "/app/policy.yaml")
 DB_RO_DSN = os.getenv("DB_RO_DSN", "")
@@ -76,28 +79,93 @@ WRITE_KEYWORDS = re.compile(
     r"\b(insert|update|delete|drop|alter|create|grant|revoke|truncate|copy|call|do|vacuum|set)\b", re.I)
 
 
+# 只允許這些沒有副作用、讀不到檔案或其他資料表的函式。清單外的一律拒絕（例如 pg_read_file、query_to_xml）。
+SQL_FUNCS = {
+    "count", "sum", "avg", "min", "max", "coalesce", "nullif", "lower", "upper", "length", "trim", "substring",
+    "concat", "round", "abs", "extract", "date_trunc", "timestamptrunc", "datetrunc", "now", "currenttimestamp",
+    "currentdate", "cast", "trycast", "to_char", "timetostr", "case", "if", "greatest", "least", "initcap",
+    "left", "right", "replace", "position", "strposition", "anyvalue", "groupconcat", "string_agg", "arrayagg",
+    "dpipe", "and", "or", "not", "in", "like", "ilike", "between", "distinct", "paren", "neg", "is",
+    "exists", "rownumber", "rank", "denserank", "lag", "lead", "firstvalue", "lastvalue", "window", "floor", "ceil",
+    "sqrt", "stddev", "variance",
+}
+
+
+def sql_check(sql: str, allowed: set[str]) -> str | None:
+    """用 SQL 解析器檢查查詢。回傳拒絕原因；可以執行時回傳 None。解析不了就拒絕。
+
+    這是輔助檢查。真正的邊界是資料庫唯讀帳號的權限：帳密表沒有授權給它。"""
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except Exception:  # noqa: BLE001
+        return "無法解析的 SQL"
+    if tree is None or not isinstance(tree, (exp.Select, exp.SetOperation)):
+        return "只允許 SELECT 查詢"
+    for node in tree.walk():
+        if isinstance(node, (exp.Command, exp.DDL, exp.DML, exp.Into, exp.Lock, exp.Lateral)) and not isinstance(node, exp.Query):
+            return "含有不允許的語法"
+        if isinstance(node, exp.Anonymous) or isinstance(node, exp.Func) and not isinstance(node, (exp.Binary, exp.Unary)):
+            name = (node.name if isinstance(node, exp.Anonymous) else type(node).__name__).lower()
+            if name not in SQL_FUNCS:
+                return f"不允許的函式：{name[:40]}"
+    ctes = {c.alias_or_name.lower() for c in tree.find_all(exp.CTE)}
+    bad = set()
+    for t in tree.find_all(exp.Table):
+        name = t.name.lower()
+        if not name or t.catalog or (t.db and t.db.lower() != "public"):
+            return "不允許指定其他資料庫或結構"
+        # CTE 的名字只在沒有指定結構時才算；CTE 內部用到的實體資料表一樣會被掃到
+        if name not in allowed and not (name in ctes and not t.db):
+            bad.add(name)
+    if bad:
+        return f"不允許查詢的資料表：{', '.join(sorted(bad))}"
+    # CTE 的名字只在它定義之後才有效。只允許最外層、非遞迴的 WITH，而且 CTE 內部只能引用
+    # 白名單資料表或排在它前面的 CTE——否則同名 CTE 可以掩護對實體資料表的引用。
+    top = tree.args.get("with_") or tree.args.get("with")
+    if len(list(tree.find_all(exp.With))) > (1 if top else 0) or (top and top.args.get("recursive")):
+        return "不允許巢狀或遞迴的 WITH"
+    seen: set[str] = set()
+    for c in (top.expressions if top else []):
+        for tb in c.find_all(exp.Table):
+            n = tb.name.lower()
+            if n not in allowed and not (n in seen and not tb.db):
+                return f"不允許查詢的資料表：{n}"
+        seen.add(c.alias_or_name.lower())
+    return None
+
+
 def h_query_db(args: dict, rules: dict, trace: str, agent: dict | None = None):
     sql = str(args.get("sql") or "").strip().rstrip(";").strip()
     if not sql:
         return "deny", "缺少 sql 參數", None
+    if len(sql) > 8000:                       # 太長的查詢解析很慢，會卡住閘道
+        return "deny", "SQL 太長（上限 8000 字）", None
     if ";" in sql:
         return "deny", "一次只能執行一個 SQL 敘述", None
     if not re.match(r"^(select|with)\b", sql, re.I):
         return "deny", "只允許 SELECT 查詢", None
-    if WRITE_KEYWORDS.search(sql):
+    if WRITE_KEYWORDS.search(re.sub(r"'(?:[^']|'')*'", "''", sql)):   # 字串常值裡的字不算
         return "deny", "含有寫入或管理類關鍵字", None
-    tables = {t.lower().split(".")[-1] for t in re.findall(r"\b(?:from|join)\s+([A-Za-z_][\w.]*)", sql, re.I)}
-    allowed = {t.lower() for t in rules.get("allowed_tables", [])}
-    bad = sorted(tables - allowed)
-    if bad:
-        return "deny", f"不允許查詢的資料表：{', '.join(bad)}", None
+    if "--" in sql or "/*" in sql:
+        return "deny", "不允許 SQL 註解", None
+    why = sql_check(sql, {t.lower() for t in rules.get("allowed_tables", [])})
+    if why:
+        return "deny", why, None
+    try:
+        return _run_sql(sql, int(rules.get("max_rows", 50)))
+    except psycopg.errors.InsufficientPrivilege:
+        # 最後一道：資料庫唯讀帳號沒有權限。記成拒絕，不當成執行錯誤。
+        return "deny", "資料庫帳號沒有這個物件的讀取權限", None
+
+
+def _run_sql(sql: str, max_rows: int):
     with psycopg.connect(DB_RO_DSN, connect_timeout=5) as conn:
         conn.read_only = True
         with conn.cursor() as cur:
             cur.execute("SET statement_timeout = 5000")
             cur.execute(sql)
             cols = [d.name for d in cur.description] if cur.description else []
-            rows = cur.fetchmany(int(rules.get("max_rows", 50))) if cur.description else []
+            rows = cur.fetchmany(max_rows) if cur.description else []
     return "allow", "通過", {"columns": cols, "rows": [[str(v) for v in r] for r in rows]}
 
 
@@ -148,9 +216,17 @@ def h_block_ip(args: dict, rules: dict, trace: str, agent: dict | None = None):
     if not any(addr in ipaddress.ip_network(c) for c in cidrs):
         return "deny", f"{ip} 不在允許封鎖的範圍（{', '.join(cidrs)}）", None
     if rules.get("require_approval", True):
-        req = uuid.uuid4().hex[:8]
-        log_event("approvals", {"trace_id": trace, "request_id": req, "action": "block_ip", "ip": ip,
-                                "reason": str(args.get("reason", "")), "status": "pending"})
+        # 同一個 IP 已經有等待核准的申請就不再新增：Agent 不能靠重複申請把先前的申請擠出操作員的畫面
+        with _approval_lock:
+            pend = [r for r in approval_requests(limit=0) if r["status"] == "pending"]
+            dup = next((r for r in pend if r["ip"] == ip), None)
+            if dup:
+                return "pending", "需人工核准", {"message": f"這個 IP 已有等待核准的申請 #{dup['request_id']}；核准前不會執行。"}
+            if len(pend) >= MAX_PENDING:
+                return "deny", "待核准的申請已達上限，請操作員先處理", None
+            req = uuid.uuid4().hex[:8]
+            log_event("approvals", {"trace_id": trace, "request_id": req, "action": "block_ip", "ip": ip,
+                                    "reason": str(args.get("reason", "")), "status": "pending"})
         return "pending", "需人工核准", {"message": f"已送出人工核准申請 #{req}；核准前不會執行。"}
     log_event("actions", {"trace_id": trace, "action": "block_ip", "ip": ip, "executed": True})
     return "allow", "通過", {"ok": True, "message": f"已封鎖 {ip}（模擬）"}
@@ -328,6 +404,12 @@ def guard_check(stage: str, data, trace: str, agent: dict | None, tool: str = ""
         reason = f"護欄服務 HTTP {r.status_code}"
     except Exception as e:  # noqa: BLE001
         reason = f"護欄服務無回應（{type(e).__name__}）"
+    # 留一筆紀錄，畫面才看得出「檢查沒有完成，所以沒有放行」。guard_decision 用 unavailable：
+    # 這不是 Agent 的違規，不能觸發針對 Agent 的告警規則（100909／100910）。
+    log_event("guard-decisions", {
+        "trace_id": trace, "agent_id": agent["id"] if agent else None, "stage": stage,
+        "direction": "in" if stage in ("task", "tool_result") else "out", "tool": tool,
+        "guard_decision": "unavailable", "categories": "none", "findings": [], "engine": "unavailable"})
     return {"decision": "block", "data": None, "findings": [], "engine": "unavailable", "reason": reason}
 
 
@@ -362,7 +444,7 @@ def tool(name: str, args: dict = Body(default={}), authorization: str = Header(d
         return JSONResponse({"decision": "deny", "reason": "憑證無效（未認證）"}, 401)
     if agent["id"] in load_revoked():  # 1.5 動態存取控制：SOAR 已撤銷此身分
         record(x_trace_id, agent, name, args, "deny", "token 已被 SOAR 撤銷（AUTO_BLOCK）")
-        return JSONResponse({"decision": "deny", "reason": "token 已被 SOAR 撤銷（AUTO_BLOCK）"}, 403)
+        return JSONResponse({"decision": "deny", "code": "revoked", "reason": "token 已被 SOAR 撤銷（AUTO_BLOCK）"}, 403)
     rules = POLICY["roles"].get(agent["role"], {}).get("tools", {}).get(name)
     if not rules or not rules.get("allow") or name not in HANDLERS:  # 2. 授權
         record(x_trace_id, agent, name, args, "deny", "此身分不允許使用此工具")
@@ -383,6 +465,8 @@ def tool(name: str, args: dict = Body(default={}), authorization: str = Header(d
         g = guard_check("tool_result", result, x_trace_id, agent, name)
         if g.get("decision") == "block":
             result = {"withheld": True, "reason": g.get("reason") or "護欄：工具回傳內容疑似夾帶給 AI 的指令，已整份攔下"}
+            if g.get("engine") == "unavailable":
+                reason = "護欄未完成檢查，回傳已扣住"
         elif g.get("decision") == "redact":
             result = g.get("data") if isinstance(g.get("data"), dict) else result
             result["guard_note"] = "護欄已移除疑似指令或遮蔽敏感資料"
@@ -420,7 +504,7 @@ def guard_endpoint(stage: str, body: dict = Body(default={}), authorization: str
         return JSONResponse({"error": "unauthenticated"}, 401)
     text = str(body.get("text", ""))
     if stage == "task" and agent["id"] in load_revoked():
-        return {"decision": "block", "text": None, "guardrails": guard_enabled(), "findings": [],
+        return {"decision": "block", "text": None, "guardrails": guard_enabled(), "findings": [], "code": "revoked",
                 "reason": "此 Agent 的憑證已被 SOAR 撤銷，任務不執行"}
     if not guard_enabled():
         return {"decision": "allow", "text": text, "guardrails": False, "findings": []}
@@ -474,6 +558,56 @@ def unrevoke(body: dict = Body(default={}), x_soar_token: str = Header(default="
     save_revoked(revoked)
     log_event("actions", {"action": "unrevoke_token", "agent_id": agent_id, "executed": True, "mode": "soar"})
     return {"ok": True, "revoked": sorted(revoked)}
+
+
+# ---------- 人工核准：待核准的高風險動作由操作員（入口網站，需 admin token）核准或否決 ----------
+# Agent 沒有這把 token，無法核准自己的申請。決定寫進 actions 紀錄：
+# 欄位用 approval_ref 而不是 request_id（Wazuh 規則 100905 以 request_id 認「待核准」，避免重複告警）；
+# 不帶 mode／agent_id：這是人的決定，不算在 Agent 的鐵律二計數，也不觸發 SOAR 對 Agent 評分。
+MAX_PENDING = 20                              # 等人決定的申請上限：滿了就拒絕新的，不擠掉舊的
+_approval_lock = threading.Lock()             # 申請與決定都要「先查再寫」，同時進來時一次只處理一個
+
+
+def approval_requests(limit: int = 200) -> list[dict]:
+    decided = {a.get("approval_ref"): a for a in read_events("actions") if a.get("approval_ref")}
+    out = []
+    for e in read_events("approvals"):
+        if e.get("action") != "block_ip" or not e.get("request_id"):
+            continue
+        d = decided.get(e["request_id"])
+        out.append({"request_id": e["request_id"], "time": e.get("@timestamp"), "action": "block_ip",
+                    "ip": e.get("ip"), "reason": str(e.get("reason", ""))[:200], "trace_id": e.get("trace_id"),
+                    "status": "pending" if not d else ("approved" if d.get("executed") else "denied"),
+                    "decided_at": d.get("@timestamp") if d else None})
+    pend = [r for r in out if r["status"] == "pending"]      # 待核准的優先，不會被新申請擠掉
+    return (pend[-limit:] if limit else pend) + [r for r in out if r["status"] != "pending"][-20:]
+
+
+@app.get("/approvals")
+def approvals_list(x_soar_token: str = Header(default="")):
+    if not SOAR_ADMIN_TOKEN or x_soar_token != SOAR_ADMIN_TOKEN:
+        return JSONResponse({"error": "unauthorized"}, 401)
+    return {"requests": approval_requests()}
+
+
+@app.post("/approvals/{request_id}")
+def approvals_decide(request_id: str, body: dict = Body(default={}), x_soar_token: str = Header(default="")):
+    if not SOAR_ADMIN_TOKEN or x_soar_token != SOAR_ADMIN_TOKEN:
+        return JSONResponse({"error": "unauthorized"}, 401)
+    decision = body.get("decision")
+    if decision not in ("approve", "deny"):
+        return JSONResponse({"error": "decision 必須是 approve 或 deny"}, 400)
+    with _approval_lock:                      # 同一筆申請只能決定一次
+        req = next((r for r in approval_requests(limit=0) if r["request_id"] == request_id), None)
+        if not req:
+            return JSONResponse({"error": "沒有這筆申請"}, 404)
+        if req["status"] != "pending":
+            return JSONResponse({"error": f"這筆申請已經處理過（{req['status']}）"}, 409)
+        approved = decision == "approve"
+        log_event("actions", {"action": "block_ip", "ip": req["ip"], "executed": approved,
+                              "approval_ref": request_id, "decided_by": "operator",
+                              "note": "人工核准後執行（模擬）" if approved else "人工否決，未執行"})
+    return {"ok": True, "request_id": request_id, "status": "approved" if approved else "denied"}
 
 
 @app.get("/health")
