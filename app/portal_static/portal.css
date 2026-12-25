@@ -899,4 +899,15 @@ body.presenting :is(.rules, #results-body, #arch-svg, .stream) { scroll-margin-t
 .limits ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:0 48px} .limits li{padding:14px 0;border-top:1px solid var(--line);color:var(--ink-2)} .limits li b{display:block;color:var(--ink)}
 .range-acc:not(:empty){font-weight:700} .range-acc.ok{color:var(--held)} .range-acc.bad{color:var(--breach)}
 @media (max-width:760px){.two-ways,.limits ul{grid-template-columns:1fr}.arch-figs{overflow-x:auto}.arch-fig,#arch-svg{min-width:760px}}
+.rb-target { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0 0; }
+.rb-target p { margin: 0; opacity: .75; }
+.rb-corp { margin: 14px 0; }
+.rb-corp h3 { margin: 0 0 6px; font-size: 1rem; }
+#rb-hosts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+#rb-hosts li { display: grid; gap: 2px; align-content: start; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; border-left-width: 5px; }
+#rb-hosts span { opacity: .75; font-variant-numeric: tabular-nums; }
+#rb-hosts i { font-style: normal; font-weight: 600; }
+#rb-hosts .ok { border-left-color: var(--held); }
+#rb-hosts .bad { border-left-color: var(--breach); }
+#rb-hosts .iso { border-left-color: var(--amber); }
 .rb-users{display:flex;gap:10px;align-items:flex-start;margin:0 0 12px;font-size:.92rem;color:var(--ink-2);cursor:pointer} .rb-users input{margin-top:4px;width:18px;height:18px;flex:none} .rb-users b{display:inline-block;margin-right:8px;color:var(--ink)}

@@ -116,6 +116,8 @@ services:
       - ./logs/range:/logs:ro                # 看攻擊有沒有登入後台
       - ./logs/range-red:/redlog             # 紅隊動作紀錄（Wazuh 會收，供戰情室對照）
       - ./logs/range-control:/control:ro     # 看攻擊來源有沒有被封鎖
+      - corp-web-log:/corp/web:ro            # 以下兩個給裁判用：有沒有登入對外主機、有沒有讀到人資資料
+      - corp-files-log:/corp/files:ro
     networks: {range_net: {ipv4_address: 10.77.0.30}}
     depends_on: [target-weak]
     mem_limit: 128m
@@ -181,14 +183,14 @@ services:
     hostname: corp-web
     environment: {ROLE: web, FW_IP: 10.77.21.2}
     networks: {corp_net: {ipv4_address: 10.77.21.11}}
-    volumes: ["corp-web-agent:/var/ossec/etc"]
+    volumes: ["corp-web-agent:/var/ossec/etc", "corp-web-log:/var/log/corp"]
 
   corp-files:
     <<: *corp
     hostname: corp-files
     environment: {ROLE: files, FW_IP: 10.77.23.2}
     networks: {corp_net: {ipv4_address: 10.77.23.11}}
-    volumes: ["corp-files-agent:/var/ossec/etc"]
+    volumes: ["corp-files-agent:/var/ossec/etc", "corp-files-log:/var/log/corp"]
 
   corp-ws1:
     <<: *corp
@@ -262,5 +264,7 @@ volumes:
   corp-web-agent:
   corp-files-agent:
   corp-ws1-agent:
+  corp-web-log:
+  corp-files-log:
   range-artex:
   range-docker:

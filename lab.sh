@@ -103,7 +103,7 @@ ensure_logs() {
     done
   done
   # 紅藍對抗靶場的存取紀錄（靶機寫）與封鎖名單（SOAR 寫）
-  mkdir -p logs/range logs/range-red logs/range-control
+  mkdir -p logs/range logs/range-red logs/range-control logs/agents
   [ -e logs/range-red/artex.ndjson ] || : > logs/range-red/artex.ndjson
   chown -R 65534:65534 logs/range-red 2>/dev/null || true      # 執行器用 nobody 寫
   [ -e logs/range/access.ndjson ] || : > logs/range/access.ndjson

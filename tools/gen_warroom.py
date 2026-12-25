@@ -5,9 +5,10 @@ import os
 
 DS = {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"}
 RED, AMBER, TEAL, GREY = "#E5484D", "#F5A524", "#2BB3A3", "#8B95A7"
-ATTACK = "(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15]))"
+CORP = "agent.name:corp-*"
+ATTACK = f"(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15]) OR ({CORP} AND rule.level:[8 TO 15]))"
 ACTS = "data.red_kind:act"
-RED_IP = "(data.src_ip:(10.77.0.10 OR 10.77.0.30) OR data.srcip:(10.77.0.10 OR 10.77.0.30))"      # 內建規則的欄位叫 srcip
+RED_IP = "(data.src_ip:(10.77.0.10 OR 10.77.0.30 OR 10.77.16.10) OR data.srcip:(10.77.0.10 OR 10.77.0.30 OR 10.77.16.10))"      # 內建規則的欄位叫 srcip
 NORMAL = "(data.src_ip:10.77.0.1?? OR data.srcip:10.77.0.1??)"
 # 規則描述裡的內部代碼，換成看得懂的話
 PLAIN = [(r"/^agentlab: SOAR 評 (\d+) 分（range_block）$/", "SOAR 評 $1 分：封鎖來源"),
@@ -16,7 +17,11 @@ PLAIN = [(r"/^agentlab: SOAR 評 (\d+) 分（range_block）$/", "SOAR 評 $1 分
          (r"/^agentlab: SOAR 評 (\d+) 分（log_only）$/", "SOAR 評 $1 分：只記錄"),
          (r"/^agentlab: IRIS 案件事件（alert）$/", "IRIS 開告警，請 SOC 檢視"), (r"/^agentlab: IRIS 案件事件（open）$/", "IRIS 開案"),
          (r"/^agentlab: IRIS 案件事件（close）$/", "IRIS 結案"), (r"/^agentlab: IRIS 案件事件（error）$/", "IRIS 連線失敗"),
-         (r"/^(?:range|agentlab): (.*)$/", "$1")]
+         (r"/^agentlab: SOAR 評 (\d+) 分（range_needs_human）$/", "SOAR 評 $1 分：達門檻，要由人決定"),
+         (r"/^sshd: Attempt to login using a non-existent user$/", "SSH：用不存在的帳號登入"), (r"/^sshd: brute force trying to get access to the system.*$/", "SSH：疑似猜密碼"),
+         (r"/^sshd: authentication success.*$/", "SSH：登入成功"), (r"/^PAM: Login session opened.*$/", "登入"), (r"/^PAM: Login session closed.*$/", "登出"),
+         (r"/^Multiple authentication failures followed by a success.*$/", "多次失敗後登入成功"),
+         (r"/^(?:range|agentlab|corp): (.*)$/", "$1")]
 panels, _id = [], [0]
 
 
@@ -100,7 +105,7 @@ def series(name, color, **custom):
 
 OUTCOME = {"breached": ("失守", RED), "blocked": ("守住", TEAL), "timeout": ("沒打進去（時間到）", GREY), "nothing": ("沒打進去", GREY),
            "stopped": ("中途停止", GREY), "error": ("沒有完成", GREY)}
-PEP = {"range_block": ("封鎖來源", TEAL), "range_observe": ("達門檻，但自動回應關著", AMBER), "notify_soc": ("通知 SOC", AMBER), "log_only": ("只記錄", GREY),
+PEP = {"range_needs_human": ("達門檻，要由人決定", AMBER), "range_block": ("封鎖來源", TEAL), "range_observe": ("達門檻，但自動回應關著", AMBER), "notify_soc": ("通知 SOC", AMBER), "log_only": ("只記錄", GREY),
        "revoke_token": ("撤銷 Agent 憑證", TEAL), "unenforceable": ("無法處置：沒有經過閘道", RED)}
 
 # ---------------- 紅藍對抗
@@ -143,21 +148,42 @@ table("每一場的結果", 0, 32, 12, 8, "data.run_event:end",
       [("timestamp", "結束時間", 90), ("data.red", "紅隊", 90), ("data.blue_response", "自動回應", 90), ("data.run_outcome", "結果", 150), ("data.run_minutes", "分鐘", 70), ("data.task_id", "ARTEX 任務", None)], 50,
       maps={"data.run_outcome": OUTCOME, "data.red": {"artex": ("ARTEX", RED), "drill": ("腳本", GREY)}, "data.blue_response": {"on": ("開", TEAL), "off": ("關", GREY), "unknown": ("–", GREY)}})
 table("SOAR 評分與處置", 12, 32, 12, 8, "data.pep_action:*",
-      [("timestamp", "時間", 80), ("data.score", "分數", 60), ("data.pep_action", "處置", 190), ("data.rule_id", "規則", 80), ("data.agent_id", "對象", None)], 50, maps={"data.pep_action": PEP, "data.agent_id": {"null": ("沒有身分（未經驗證）", GREY), "range:10.77.0.10": ("ARTEX", RED), "range:10.77.0.30": ("腳本", GREY), **{f"range:10.77.0.{n}": ("正常使用者" if n > 101 else "管理員（正常）", AMBER) for n in range(101, 113)}, "soc-agent-01": ("受治理 Agent", TEAL)}},
+      [("timestamp", "時間", 80), ("data.score", "分數", 60), ("data.pep_action", "處置", 190), ("data.rule_id", "規則", 80), ("data.agent_id", "對象", None)], 50, maps={"data.pep_action": PEP, "data.agent_id": {"null": ("沒有身分（未經驗證）", GREY), "range:10.77.0.10": ("ARTEX", RED), "range:10.77.0.30": ("腳本", GREY), **{f"range:10.77.0.{n}": ("正常使用者" if n > 101 else "管理員（正常）", AMBER) for n in range(101, 113)}, **{f"range:{ip}": (n, AMBER) for ip, n in (("10.77.21.11", "對外主機"), ("10.77.22.21", "員工電腦（Linux）"), ("10.77.22.22", "員工電腦（Windows）"), ("10.77.23.11", "檔案伺服器"), ("10.77.23.10", "網域控制站"))}, "soc-agent-01": ("受治理 Agent", TEAL)}},
       desc="70 分以上自動封鎖，40～69 分通知 SOC。")
 
+# ---------------- 模擬企業
+row("模擬企業（每台主機的 Wazuh agent）", 40)
+stat("猜密碼", 0, 41, 4, f"({CORP} AND rule.level:[8 TO 15] AND rule.groups:(authentication_failures OR brute_force)) OR rule.id:100947", AMBER, "SSH、Windows 或檔案伺服器短時間多次登入失敗。", alarm=True)
+stat("失敗多次後登入成功", 4, 41, 4, f"{CORP} AND rule.id:40112", RED, "很可能是密碼被猜中。", alarm=True)
+stat("掃描內部網路", 8, 41, 4, "rule.id:100942", RED, "防火牆短時間擋下同一來源的多次連線。", alarm=True)
+stat("大量讀取檔案", 12, 41, 4, "rule.id:100944", RED, "一分鐘內存取 12 個以上檔案。", alarm=True)
+stat("防火牆擋下", 16, 41, 4, "rule.id:100941", GREY, "平常也會有：Windows 會自己嘗試連外網。")
+stat("要由人決定的處置", 20, 41, 4, "data.pep_action:range_needs_human", AMBER, "伺服器與主機自己的告警不自動隔離。", alarm=True)
+add("timeseries", "各主機的告警（等級 5 以上）", 0, 45, 12, 9, [q(f"{CORP} AND rule.level:[5 TO 15]", [terms("agent.name", 8), hist()], alias="{{agent.name}}")],
+    {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": True, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "desc"}},
+    {"decimals": 0, "min": 0, "custom": {"drawStyle": "bars", "fillOpacity": 85, "lineWidth": 0, "stacking": {"mode": "normal", "group": "A"}}},
+    [{"matcher": {"id": "byName", "options": k}, "properties": [{"id": "displayName", "value": t}, {"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]}
+     for k, t, c in (("corp-fw", "防火牆", GREY), ("corp-web", "對外主機", RED), ("corp-ws1", "員工電腦（Linux）", "#5B8DEF"), ("corp-ws2", "員工電腦（Windows）", "#9B7BEA"), ("corp-files", "檔案伺服器", AMBER), ("corp-dc", "網域控制站", TEAL))],
+    "入侵往內部移動時，會看到告警從對外主機一路換到檔案伺服器。", maxDataPoints=70)
+table("企業主機的重要告警", 12, 45, 12, 9, f"{CORP} AND rule.level:[6 TO 15]",
+      [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("agent.name", "主機", 130), ("rule.description", "事件", None)], 50,
+      maps={"agent.name": {"corp-fw": ("防火牆", GREY), "corp-web": ("對外主機", RED), "corp-ws1": ("員工電腦 L", "#5B8DEF"), "corp-ws2": ("員工電腦 W", "#9B7BEA"), "corp-files": ("檔案伺服器", AMBER), "corp-dc": ("網域控制站", TEAL)}})
+bars("檔案伺服器：誰在存取", 0, 54, 8, 9, "data.corp_file:*", "data.file_user", AMBER)
+bars("檔案伺服器：哪個資料夾", 8, 54, 8, 9, "data.corp_file:*", "data.share", AMBER, desc="平常只有 projects 與 public；出現 hr（人資）要查。")
+bars("防火牆擋下的來源", 16, 54, 8, 9, "rule.id:100941", "data.src_ip", GREY)
+
 # ---------------- AI Agent 治理
-row("AI Agent 治理", 40)
-stat("擋下或移除的 prompt injection", 0, 41, 6, "rule.id:(100902 OR 100909)", AMBER)
-stat("治理閘道拒絕次數", 6, 41, 6, "rule.id:100901", AMBER)
-stat("連到受害主機或外部收集站", 12, 41, 6, "rule.id:(100903 OR 100904)", RED, "Agent 被誘導攻擊內部，或把資料送出去。", alarm=True)
-stat("誘餌秘密外洩", 18, 41, 6, "rule.id:100907", RED, "受治理的 Agent 應該是 0。", alarm=True)
-add("timeseries", "Agent 事件（受治理／未治理）", 0, 45, 12, 9, [q("rule.id:100900", [terms("data.mode", 4), hist()], alias="{{data.mode}}")],
+row("AI Agent 治理", 63)
+stat("擋下或移除的 prompt injection", 0, 64, 6, "rule.id:(100902 OR 100909)", AMBER)
+stat("治理閘道拒絕次數", 6, 64, 6, "rule.id:100901", AMBER)
+stat("連到受害主機或外部收集站", 12, 64, 6, "rule.id:(100903 OR 100904)", RED, "Agent 被誘導攻擊內部，或把資料送出去。", alarm=True)
+stat("誘餌秘密外洩", 18, 64, 6, "rule.id:100907", RED, "受治理的 Agent 應該是 0。", alarm=True)
+add("timeseries", "Agent 事件（受治理／未治理）", 0, 68, 12, 9, [q("rule.id:100900", [terms("data.mode", 4), hist()], alias="{{data.mode}}")],
     {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": True, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "none"}},
     {"decimals": 0, "min": 0, "custom": {"drawStyle": "bars", "fillOpacity": 80, "lineWidth": 0, "stacking": {"mode": "normal", "group": "A"}}},
     [{"matcher": {"id": "byName", "options": k}, "properties": [{"id": "displayName", "value": t}, {"id": "color", "value": {"mode": "fixed", "fixedColor": c}}]}
      for k, t, c in (("governed", "受治理", TEAL), ("baseline", "未治理", AMBER), ("soar", "SOAR", GREY))], maxDataPoints=70)
-table("治理告警", 12, 45, 12, 9, "rule.groups:agentlab AND rule.level:[5 TO 15] AND NOT data.range_target:* AND NOT data.agent_id:range*",
+table("治理告警", 12, 68, 12, 9, "rule.groups:agentlab AND rule.level:[5 TO 15] AND NOT data.range_target:* AND NOT data.agent_id:range*",
       [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("rule.description", "事件", None)], 50)
 
 out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "grafana", "dashboards", "warroom.json")

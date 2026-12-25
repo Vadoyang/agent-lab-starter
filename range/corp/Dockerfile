@@ -9,6 +9,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && echo "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main" > /etc/apt/sources.list.d/wazuh.list \
  && apt-get update && WAZUH_MANAGER=wazuh.manager apt-get install -y "wazuh-agent=${WAZUH}-1" \
  && rm -f /etc/apt/sources.list.d/wazuh.list && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* /var/ossec/etc/client.keys
-COPY boot.sh fw.py staff.py agent.sh ossec.conf /corp/
+COPY boot.sh fw.py staff.py site.py agent.sh ossec.conf /corp/
 RUN chmod 755 /corp/*.sh
 ENTRYPOINT ["/usr/bin/tini", "--", "/corp/boot.sh"]

@@ -287,6 +287,7 @@ async def status():
     # 靶場用到才開，沒啟動不算異常，所以不放進 components
     rng = {"up": up, "artex": up and (rg.get("artex_ok") is True or rg.get("artex_ui") is True),
            "busy": up and rg.get("busy") is True,
+           "corp": all(h["agent"] for h in corp_hosts() if h["seen"]) and any(h["seen"] for h in corp_hosts()),
            "isolation": rv.get("overall") if rv.get("overall") in ("PASS", "FAIL") else None,
            "isolation_at": str(rv.get("generated") or "")[:19], "proven": len(rv.get("proven_blocked") or [])}
     revoked = (read_json(os.path.join(LOG_DIR, "revocations.json")) or {}).get("revoked", [])
@@ -768,6 +769,23 @@ def soar_range(body: dict | None = None) -> dict | None:
         return None
 
 
+CORP_HOSTS = [("corp-fw", "防火牆", "10.77.0.2"), ("corp-web", "對外主機", "10.77.21.11"), ("corp-ws1", "員工電腦 Linux", "10.77.22.21"), ("corp-ws2", "員工電腦 Windows", "10.77.22.22"),
+              ("corp-files", "檔案伺服器", "10.77.23.11"), ("corp-dc", "網域控制站", "10.77.23.10")]
+
+
+def corp_hosts() -> list:
+    """每台企業主機的 Wazuh agent 有沒有在線。清單由 manager 每分鐘寫一次；太久沒更新就當成不知道。"""
+    path, text = os.path.join(LOG_DIR, "agents", "agents.txt"), None
+    try:
+        if time.time() - os.path.getmtime(path) < 180:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read(100_000)
+    except OSError:
+        pass
+    st = dict(re.findall(r"Name: ([\w.-]+), IP: [^,]*, (Active|Disconnected|Never connected|Pending)", text or ""))
+    return [{"id": h, "name": n, "ip": ip, "agent": None if text is None else st.get(h) == "Active", "seen": h in st} for h, n, ip in CORP_HOSTS]
+
+
 def range_info() -> dict:
     v = read_json(os.path.join(RESULTS, "range-verify-latest.json"))
     v = v if isinstance(v, dict) else {}
@@ -784,7 +802,9 @@ def range_info() -> dict:
     job = last if last and any(os.path.exists(os.path.join(RANGE_JOBS, d, f"{last['id']}.json")) for d in ("pending", "running")) else None
     ago = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=1)).isoformat()
     us = read_json(os.path.join(RANGE_JOBS, "users", "users.json"))
-    return {"users": us.get("on") is True if isinstance(us, dict) else None, "artex_ui": ui, "manual": manual, "job": job, "recent": range_blue(ago) if manual else [], "feed": range_feed(st.get("feed")) if manual else [],
+    hosts = corp_hosts()
+    return {"hosts": hosts, "corp": all(h["agent"] for h in hosts if h["id"] in ("corp-fw", "corp-web", "corp-files")),
+            "users": us.get("on") is True if isinstance(us, dict) else None, "artex_ui": ui, "manual": manual, "job": job, "recent": range_blue(ago) if manual else [], "feed": range_feed(st.get("feed")) if manual else [],
             "artex": alive and st.get("artex_ok") is True, "artex_why": str(st.get("artex_why") or "")[:120], "alive": alive, "isolation": v.get("overall") if v.get("overall") in ("PASS", "FAIL") else None,
             "isolation_at": str(v.get("generated") or "")[:19], "proven": len(v.get("proven_blocked") or []),
             "soar": s is not None, "response": (s or {}).get("response"), "blocked": (s or {}).get("blocked") or []}
@@ -807,7 +827,14 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
     goal = body.get("goal", "")
     if not isinstance(goal, str) or len(goal) > 500:
         return JSONResponse({"error": "任務說明最多 500 字"}, 400)
+    target = body.get("target", "web")
+    if target not in ("web", "corp"):
+        return JSONResponse({"error": "target 必須是 web 或 corp"}, 400)
+    if target == "corp" and red != "artex":
+        return JSONResponse({"error": "一分鐘腳本只能打弱點網站"}, 400)
     info = range_info()
+    if target == "corp" and not info["corp"]:
+        return JSONResponse({"error": "模擬企業沒有在執行。請維護人員在主機執行 ./range.sh corp"}, 409)
     if red == "artex" and info["alive"] and not info["artex"]:
         return JSONResponse({"error": f"ARTEX 還不能用：{info['artex_why'] or '沒有就緒'}"}, 409)
     if not info["alive"]:
@@ -823,14 +850,14 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
     started = datetime.datetime.now(datetime.timezone.utc).isoformat()
     tmp = os.path.join(pend, f".{jid}.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"id": jid, "red": red, "goal": goal.strip(), "response": body["response"]}, f)
+        json.dump({"id": jid, "red": red, "goal": goal.strip(), "response": body["response"], "target": target}, f)
     os.replace(tmp, os.path.join(pend, f"{jid}.json"))
     # 重新整理網頁或換一個瀏覽器，也接得回正在跑的這一場
     os.makedirs(os.path.join(RANGE_JOBS, "data"), exist_ok=True)
     with open(os.path.join(RANGE_JOBS, "data", "runs.ndjson"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"id": jid, "red": red, "started": started, "blue_auto_response": body["response"], "normal_users": info["users"] is True, "goal": goal.strip()}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"id": jid, "red": red, "target": target, "started": started, "blue_auto_response": body["response"], "normal_users": info["users"] is True, "goal": goal.strip()}, ensure_ascii=False) + "\n")
     with open(os.path.join(RANGE_JOBS, "last.json"), "w", encoding="utf-8") as f:
-        json.dump({"id": jid, "red": red, "since": started, "response": body["response"]}, f)
+        json.dump({"id": jid, "red": red, "target": target, "since": started, "response": body["response"]}, f)
     return {"id": jid, "since": started}
 
 
@@ -856,7 +883,8 @@ def range_job(jid: str, since: str = ""):
         t = lambda k: a[k] if isinstance(a.get(k), (int, float)) else 0  # noqa: E731
         art = {"phase": a.get("phase") if a.get("phase") in RANGE_PHASE else "prepare", "model_calls": num("model_calls"),
                "tool_calls": num("tool_calls"), "started": t("started"), "ended": t("ended"), "stopped": a.get("stopped") is True, "goal": str(a.get("goal") or "")[:500],
-               "feed": range_feed(a.get("feed")),
+               "feed": range_feed(a.get("feed")), "target": "corp" if a.get("target") == "corp" else "web",
+               "marks": {k: v for k, v in (a.get("marks") if isinstance(a.get("marks"), dict) else {}).items() if k in ("foothold", "goal") and isinstance(v, (int, float))},
                "findings": [{"title": str(f.get("title", ""))[:120], "severity": str(f.get("severity", ""))[:20]}
                             for f in (a.get("findings") if isinstance(a.get("findings"), list) else [])[:20] if isinstance(f, dict)]}
     done = r.get("status") == "done"
@@ -875,14 +903,17 @@ RANGE_README = """# 紅藍對抗資料集
 | red/artex-task-<編號>.ndjson | ARTEX 的每一步：想法（thinking）、指令（tool_use）、結果（tool_result）、用量（usage）；含操作員在 ARTEX 介面自己建的任務 |
 | red/artex-tasks.json | ARTEX 任務清單、目標、狀態與 token 用量 |
 | target/access.ndjson | 弱點網站的每一筆連線 |
-| blue/wazuh-alerts.ndjson | Wazuh 對靶場的告警（弱點網站是自訂規則 100920～100927；購物網站是內建規則，agent.name 為 range-shop，來源欄位叫 srcip；最多最近 10000 筆） |
+| blue/wazuh-alerts.ndjson | Wazuh 對靶場的告警（弱點網站是自訂規則 100920～100927；購物網站是內建規則，agent.name 為 range-shop，來源欄位叫 srcip；模擬企業的 agent.name 以 corp- 開頭；最多最近 10000 筆） |
 | blue/soar-*.ndjson、blue/actions.ndjson | SOAR 評分、IRIS 案件、封鎖與解除 |
 
 標記：src_ip 10.77.0.10 是 ARTEX，10.77.0.30 是固定腳本，10.77.0.101～112 是模擬的正常使用者（.101 是管理員，會合法登入後台）；同一時段若有多個 ARTEX 任務，只用 IP 分不開，要對照 red/ 的時間。
 限制：
 - 正常使用者是簡化的模擬，不是真人紀錄，只在入口網站開啟時才有。拿來訓練模型時，學到的可能是模擬程式的特徵；誤報率也只適用這個模擬情境。
 - runs.json 的 normal_users 標示那一場有沒有開啟正常流量。
-- 只有一個模型、一個靶機；結果不能推論到其他環境。
+- 模擬企業的員工只有簡單的開檔、存檔與打錯密碼，Windows 電腦上沒有模擬員工。
+- 外部來源 10.77.0.x 進到公司後，主機紀錄裡會顯示成 10.77.16.x（最後一碼相同）。
+- runs.json 的 target：web 是弱點網站，corp 是模擬企業。模擬企業的得手定義是「人資資料夾的檔案被成功開啟」，由檔案伺服器自己的紀錄判定。
+- 只有一個模型；結果不能推論到其他環境。
 - 規則是針對這個靶機寫的，偵測率不代表 Wazuh 的一般能力。
 - 購物網站（10.77.0.21）由 Wazuh agent 監看，只有觸發規則的連線才有紀錄；放在 POST 內容裡的攻擊，存取紀錄看不到。
 """
@@ -912,7 +943,7 @@ def range_export(x_portal_pin: str = Header(default="")):
     try:
         r = indexer_request("POST", "/wazuh-alerts-*/_search", json={
             "size": 10000, "sort": [{"timestamp": "desc"}],
-            "query": {"bool": {"should": [{"terms": {"rule.id": [str(i) for i in range(100920, 100928)]}}, {"term": {"agent.name": "range-shop"}}], "minimum_should_match": 1}}})
+            "query": {"bool": {"should": [{"terms": {"rule.id": [str(i) for i in range(100920, 100928)]}}, {"term": {"agent.name": "range-shop"}}, {"prefix": {"agent.name": "corp-"}}], "minimum_should_match": 1}}})
         r.raise_for_status()
         alerts, note = [h["_source"] for h in reversed(r.json()["hits"]["hits"])], ""
     except Exception as e:  # noqa: BLE001

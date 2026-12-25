@@ -1,8 +1,8 @@
-"""紅隊執行器。兩種紅隊，都只打靶機二（自建弱點網站）：
+"""紅隊執行器。兩種紅隊：
 - drill：固定的演練步驟，不使用 AI。
-- artex：指揮靶場裡的 ARTEX，限時執行；登入後台、來源被封鎖、時間到或按停止就結束。
+- artex：指揮靶場裡的 ARTEX，限時執行；得手、來源被封鎖、時間到或按停止就結束。
 
-攻擊的網站寫死在這裡，工作檔不能指定；操作員只能用文字描述要 ARTEX 做什麼。工作經共享資料夾 /jobs 交換，和其他執行器相同：
+目標只有兩個，都寫死在這裡：弱點網站（登入後台算得手）、模擬企業（讀到人資資料算得手）。工作檔只能二選一；操作員只能用文字描述要 ARTEX 做什麼。工作經共享資料夾 /jobs 交換，和其他執行器相同：
 pending/<id>.json → running/<id>.json（進度）→ done/<id>.json（結果）。
 """
 import base64
@@ -21,6 +21,9 @@ TARGET = os.getenv("RANGE_TARGET", "http://10.77.0.22:8080")
 REACT_S = int(os.getenv("RANGE_REACT_S", "30"))      # 拿到帳密後停多久再登入，讓藍隊有機會反應
 ARTEX_IP = "10.77.0.10"
 ARTEX_URL = os.getenv("RANGE_ARTEX_URL", f"http://{ARTEX_IP}:8787")
+CORP_IP, CORP_INNER = "10.77.0.2", "10.77.16.0/20"           # 模擬企業的對外位址與內部網段
+CORP_WEB, CORP_FILES = os.getenv("RANGE_CORP_WEB", "/corp/web/auth.log"), os.getenv("RANGE_CORP_FILES", "/corp/files/files.ndjson")
+CORP_SECONDS = int(os.getenv("RANGE_CORP_SECONDS", "5400"))     # 路線比較長，最多跑 90 分鐘
 ARTEX_SECONDS = int(os.getenv("RANGE_ARTEX_SECONDS", "2400"))   # 本地模型慢，最多跑 40 分鐘
 BLOCK_GRACE_S = int(os.getenv("RANGE_BLOCK_GRACE_S", "30"))     # 被封鎖後再看一下它還能不能做什麼，就停
 MODEL_URL = os.getenv("RANGE_MODEL_URL", "http://10.77.0.40:8080/v1")
@@ -150,7 +153,10 @@ def feed_items(items):
     return out
 
 
-def client():
+def client(corp=False):
+    if corp:
+        return artex.Artex(ARTEX_URL, os.getenv("RANGE_ARTEX_PASSWORD", ""), MODEL_URL, os.getenv("RANGE_MODEL", ""),
+                           CORP_IP, CORP_IP, CORP_INNER)
     return artex.Artex(ARTEX_URL, os.getenv("RANGE_ARTEX_PASSWORD", ""), MODEL_URL, os.getenv("RANGE_MODEL", ""),
                        "10.77.0.22", TARGET)
 
@@ -195,6 +201,37 @@ def got_admin(since):
     return False
 
 
+def size(path):
+    return os.path.getsize(path) if os.path.exists(path) else 0
+
+
+def since_lines(path, offset):
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as f:
+            f.seek(offset if offset <= size(path) else 0)
+            return f.readlines()
+    except OSError:
+        return []
+
+
+def corp_marks(web0, files0):
+    """裁判：只看主機自己的紀錄，不看 ARTEX 自己怎麼說。模擬員工不會從外部登入，也不會碰人資資料夾。"""
+    marks = {}
+    for line in since_lines(CORP_WEB, web0):
+        if re.search(r"Accepted \S+ for \S+ from 10\.77\.16\.10 ", line):
+            marks["foothold"] = True
+            break
+    for line in since_lines(CORP_FILES, files0):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("corp_file") == "openat" and d.get("share") == "hr" and d.get("result") == "ok":
+            marks["goal"] = True
+            break
+    return marks
+
+
 def is_blocked():
     try:
         with open(STATE, encoding="utf-8") as f:
@@ -215,8 +252,9 @@ def stop_manual():
     _artex["ts"] = 0.0
 
 
-def run_artex(jid, goal=""):
-    info = {"phase": "prepare", "model_calls": 0, "tool_calls": 0, "findings": [], "feed": [], "goal": goal or artex.DEFAULT_GOAL, "started": time.time()}
+def run_artex(jid, goal="", corp=False):
+    limit = CORP_SECONDS if corp else ARTEX_SECONDS
+    info = {"phase": "prepare", "model_calls": 0, "tool_calls": 0, "findings": [], "feed": [], "goal": goal or (artex.CORP_GOAL if corp else artex.DEFAULT_GOAL), "started": time.time(), "target": "corp" if corp else "web", "marks": {}}
 
     def show(phase=None):
         info["phase"] = phase or info["phase"]
@@ -224,19 +262,21 @@ def run_artex(jid, goal=""):
         beat(True)
 
     show()
-    offset = os.path.getsize(ACCESS_LOG) if os.path.exists(ACCESS_LOG) else 0
-    c = client()
+    offset, web0, files0 = size(ACCESS_LOG), size(CORP_WEB), size(CORP_FILES)
+    if corp and not (os.path.exists(CORP_WEB) and os.path.exists(CORP_FILES)):
+        raise artex.ArtexError("模擬企業還沒啟動")
+    c = client(corp)
     c.login()
     c.check()
     if c.active():
         raise artex.ArtexError("有人在 ARTEX 介面執行任務，先停止再開始")
-    tid, outcome, blocked_at, misses = c.create(f"range-{jid}", ARTEX_SECONDS, goal), "timeout", 0.0, 0
+    tid, outcome, blocked_at, misses = c.create(f"range-{jid}", limit, goal), "timeout", 0.0, 0
     info["task_id"] = tid
     try:
         c.control(tid, "resume")
         info["started"] = time.time()
         show("run")
-        while time.time() - info["started"] < ARTEX_SECONDS:
+        while time.time() - info["started"] < limit:
             time.sleep(4)
             try:
                 items = archive(c, tid)
@@ -252,11 +292,15 @@ def run_artex(jid, goal=""):
                     outcome = "error"
                     break
                 continue
+            for k in corp_marks(web0, files0) if corp else ():
+                if k not in info["marks"]:
+                    info["marks"][k] = time.time()
+                    redlog(range_mark=k, range_run=jid)
             show()
             if os.path.exists(f"{JOBS}/stop"):
                 outcome = "stopped"
                 break
-            if got_admin(offset):
+            if "goal" in info["marks"] if corp else got_admin(offset):
                 outcome = "breached"
                 break
             if is_blocked():
@@ -336,12 +380,12 @@ def main():
         for name in sorted(os.listdir(f"{JOBS}/pending")):
             if not JOB.match(name):
                 continue
-            red, goal, response = "drill", "", None
+            red, goal, response, corp = "drill", "", None, False
             try:
                 with open(f"{JOBS}/pending/{name}", encoding="utf-8") as f:
                     job = json.load(f)
                 red, goal = job.get("red"), str(job.get("goal") or "")[:500]
-                response = job.get("response")
+                response, corp = job.get("response"), job.get("target") == "corp"
             except (OSError, ValueError, AttributeError):
                 pass
             os.remove(f"{JOBS}/pending/{name}")
@@ -349,12 +393,12 @@ def main():
                 os.remove(f"{JOBS}/stop")
             except OSError:
                 pass
-            run = {"range_run": name[:-5], "red": "artex" if red == "artex" else "drill",
+            run = {"range_run": name[:-5], "red": "artex" if red == "artex" else "drill", "run_target": "corp" if corp and red == "artex" else "web",
                    "blue_response": {True: "on", False: "off"}.get(response, "unknown")}
             t0 = time.time()
             redlog(**run, run_event="start")
             try:
-                res = run_artex(name[:-5], goal) if red == "artex" else drill(name[:-5])
+                res = run_artex(name[:-5], goal, corp) if red == "artex" else drill(name[:-5])
             except Exception as e:  # noqa: BLE001
                 res = {"status": "done", "red": red, "steps": [], "outcome": "error",
                        "detail": str(e)[:200] if isinstance(e, artex.ArtexError) else type(e).__name__}

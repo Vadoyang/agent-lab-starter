@@ -85,6 +85,7 @@ RANGE_NET = ipaddress.ip_network("10.77.0.0/24")
 CORP_NETS = [ipaddress.ip_network(n) for n in ("10.77.21.0/24", "10.77.22.0/24", "10.77.23.0/24")]   # 對外區、辦公區、伺服器區
 CORP_SERVERS = CORP_NETS[2]      # 伺服器停機影響大：不自動隔離，留給人決定
 CORP_OUTSIDE = ipaddress.ip_network("10.77.16.0/24")
+CORP_HOSTS = {"corp-web": "10.77.21.11", "corp-ws1": "10.77.22.21", "corp-ws2": "10.77.22.22", "corp-files": "10.77.23.11", "corp-dc": "10.77.23.10"}
 CORP_FW = {"10.77.0.2", "10.77.21.2", "10.77.22.2", "10.77.23.2"}
 _range_lock = threading.Lock()
 
@@ -179,6 +180,10 @@ def score_alert(alert: dict) -> dict:
         data = {**data, "range_target": "corp", "src_ip": data.get("src_ip") or data.get("srcip")
                 or ((data.get("win") or {}).get("eventdata") or {}).get("ipAddress")}      # Windows 登入事件的來源位址
     agent_id = resolve_identity(data)
+    # 主機自己的告警（例如本機開了可疑程式）沒有來源 IP：對象是出事的主機，要不要隔離由人決定
+    host_only = not agent_id and data.get("range_target") == "corp" and (alert.get("agent") or {}).get("name") in CORP_HOSTS
+    if host_only:
+        agent_id = "range:" + CORP_HOSTS[alert["agent"]["name"]]
     ts = alert.get("timestamp") or data.get("@timestamp") or datetime.datetime.now().isoformat()
 
     score = 0
@@ -224,7 +229,7 @@ def score_alert(alert: dict) -> dict:
         evidence.append(f"[ +0] V5 business hours ({h}:00)  ← timestamp")
 
     action = "AUTO_BLOCK" if score >= AUTO_BLOCK else ("NOTIFY_SOC" if score >= NOTIFY else "LOG_ONLY")
-    return {"score": score, "action": action, "agent_id": agent_id,
+    return {"score": score, "action": action, "agent_id": agent_id, "host_only": host_only, "from_host": (alert.get("agent") or {}).get("name"),
             "rule_id": rule.get("id"), "evidence": evidence, "timestamp": ts}
 
 
@@ -239,6 +244,8 @@ def enforce(decision: dict) -> dict:
                               "reason": "未治理 Agent 未經 PEP，無可撤銷的身分"})
         return {"enforced": False, "pep_action": "unenforceable",
                 "detail": "未治理 Agent 未經 PEP，無可撤銷的身分"}
+    if action == "AUTO_BLOCK" and decision.get("host_only"):
+        return {"enforced": False, "pep_action": "range_needs_human", "detail": "主機自己的告警，沒有攻擊來源可以封鎖，需要人決定要不要隔離這台"}
     if action == "AUTO_BLOCK" and agent_id.startswith("range:"):
         return range_enforce(agent_id, decision["score"])
     if action == "AUTO_BLOCK":

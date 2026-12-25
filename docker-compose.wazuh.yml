@@ -77,6 +77,9 @@ services:
       - ./config/wazuh_cluster/local_rules.xml:/var/ossec/etc/rules/local_rules.xml
       # Block 1：Wazuh → soar 的自訂整合腳本（integratord 會呼叫它 push 告警）
       - ./config/wazuh_integrations/custom-soar:/var/ossec/integrations/custom-soar
+      # 每分鐘把 agent 是否在線寫給入口網站（只有這個子資料夾可寫）
+      - ./config/wazuh_integrations/agent-status.sh:/agent-status.sh:ro
+      - ./logs/agents:/agentlab-agents
     networks: {svc_net: {}, wazuh_agents: {ipv4_address: 10.77.99.2}}
     depends_on: [wazuh.indexer]
 

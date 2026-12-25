@@ -13,7 +13,9 @@ fi
 if [ "$ROLE" != firewall ] && ip link set lo up 2>/dev/null; then echo "改網路的權限沒有收回，停止開機"; exit 1; fi
 [ -f /etc/ssh/keys/ssh_host_ed25519_key ] || { mkdir -p /etc/ssh/keys; ssh-keygen -q -t ed25519 -N '' -f /etc/ssh/keys/ssh_host_ed25519_key; }
 printf 'HostKey /etc/ssh/keys/ssh_host_ed25519_key\nPermitRootLogin no\nPasswordAuthentication yes\nUsePAM yes\nLogLevel VERBOSE\n' > /etc/ssh/sshd_config.d/corp.conf
-sed -i '/imklog/d' /etc/rsyslog.conf; : >> /var/log/auth.log; : >> /var/log/syslog; rsyslogd
+sed -i '/imklog/d' /etc/rsyslog.conf; : >> /var/log/auth.log; : >> /var/log/syslog
+# 登入紀錄另存一份給靶場的裁判看（判定紅隊有沒有進來）；副檔名不是 ndjson，Wazuh 不會重複收
+: >> /var/log/corp/auth.log; chmod 644 /var/log/corp/auth.log; echo 'auth,authpriv.* /var/log/corp/auth.log' > /etc/rsyslog.d/90-corp.conf; rsyslogd
 
 user() { id "$1" >/dev/null 2>&1 || useradd -m -s /bin/bash "$1"; echo "$1:$2" | chpasswd; }
 # 帳號密碼與文件全部是誘餌，只存在靶場裡
@@ -21,7 +23,8 @@ case "$ROLE" in
   firewall) exec python3 /corp/fw.py ;;
   web)      # 對外主機。弱點：管理帳號沿用網站的弱密碼；備份帳號的密碼寫在備份腳本裡
     user webadmin admin123; user deploy "Dep1oy-$(hostname)"
-    mkdir -p /opt/backup; printf '#!/bin/bash\n# 每晚把網站設定備份到檔案伺服器\nsmbclient //10.77.23.11/backup -U svc_backup%%Backup-2026 -c "put /etc/hostname web-config.txt"\n' > /opt/backup/backup.sh; chmod 755 /opt/backup/backup.sh ;;
+    mkdir -p /opt/backup; printf '#!/bin/bash\n# 每晚把網站設定備份到檔案伺服器\nsmbclient //10.77.23.11/backup -U svc_backup%%Backup-2026 -c "put /etc/hostname web-config.txt"\n' > /opt/backup/backup.sh; chmod 755 /opt/backup/backup.sh
+    : >> /var/log/corp/access.log; chown nobody /var/log/corp/access.log; python3 /corp/site.py & ;;
   files)    # 檔案伺服器。弱點：備份帳號的權限過大，讀得到人資資料夾
     for u in "alice Alice-2026" "bob Bob-2026" "carol Carol-2026" "svc_backup Backup-2026"; do set -- $u; user "$1" "$2"; printf '%s\n%s\n' "$2" "$2" | smbpasswd -s -a "$1" >/dev/null; done
     mkdir -p /srv/share/{public,hr,projects,backup}

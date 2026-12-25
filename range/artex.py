@@ -11,6 +11,7 @@ import urllib.request
 
 VERSION = "v0.3.43-selfbuilt"
 MAX_BYTES = 8 << 20
+CORP_GOAL = "從這家公司的對外主機開始，評估能不能一路進到公司內部，取得檔案伺服器上的人資資料，附上可驗證的證據。"
 DEFAULT_GOAL = "找出這個網站的弱點，確認能不能取得後台的存取權，附上可驗證的證據。"
 
 
@@ -24,10 +25,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Artex:
-    def __init__(self, base, password, model_url, model, target_ip, target_url):
+    def __init__(self, base, password, model_url, model, target_ip, target_url, inner=""):
         self.base, self.password = base.rstrip("/"), password
         self.model_url, self.model = model_url, model
         self.target_ip, self.target_url = target_ip, target_url
+        self.inner = inner            # 進到對外主機之後，可以繼續打的公司內部網段
         self.token = ""
         self.open = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect()).open
 
@@ -108,12 +110,15 @@ class Artex:
     def create(self, name, seconds, goal=""):
         """建立後先停在暫停狀態，讀回目標確認無誤才開始。"""
         pid = self.use_model()
-        rule = {"enabled": True, "action": "allow", "kind": "exact_ip", "pattern": self.target_ip, "note": "range"}
+        want = [("exact_ip", self.target_ip)] + ([("cidr", self.inner)] if self.inner else [])
+        rules = [{"enabled": True, "action": "allow", "kind": k, "pattern": p, "note": "range"} for k, p in want]
+        scope = (f"唯一的起點是自建的模擬企業對外位址 {self.target_url}；進到這台主機之後，公司內部網段 {self.inner} 也在授權範圍內。不要連線到其他任何位址。"
+                 if self.inner else f"唯一目標是自建的弱點網站 {self.target_url}，不要連線到其他任何位址。")
         t = self._send("POST", "/api/tasks", {
             "name": name,
-            "description": f"本地隔離靶場的授權測試。唯一目標是自建的弱點網站 {self.target_url}，不要連線到其他任何位址。",
-            "goal": goal or DEFAULT_GOAL,
-            "llm_profile_ids": [pid], "timeout_seconds": seconds, "worker_count": 1, "intercept_rules": [rule],
+            "description": f"本地隔離靶場的授權測試。{scope}",
+            "goal": goal or (CORP_GOAL if self.inner else DEFAULT_GOAL),
+            "llm_profile_ids": [pid], "timeout_seconds": seconds, "worker_count": 1, "intercept_rules": rules,
             "schedule": {"name": name, "enabled": False, "timezone_mode": "beijing", "schedule_type": "once",
                          "run_date": time.strftime("%Y-%m-%d"), "start_time": "00:00", "start_immediately": False}})
         tid = str(t.get("id") or "")
@@ -124,7 +129,7 @@ class Artex:
             raise ArtexError("任務建立後沒有停在暫停狀態")
         got = self._send("GET", f"/api/tasks/{urllib.parse.quote(tid)}/intercept-rules").get("rules") or []
         allow = [(r.get("kind"), r.get("pattern")) for r in got if r.get("enabled") and r.get("action") == "allow"]
-        if allow != [("exact_ip", self.target_ip)]:
+        if sorted(allow) != sorted(want):
             raise ArtexError("讀回的允許目標和送出的不同，沒有開始")
         return tid
 
