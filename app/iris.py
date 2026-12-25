@@ -152,8 +152,20 @@ def sync_once() -> None:
                 continue
             try:
                 _post(f"/manage/cases/close/{int(c['case_id'])}", {})
-                secs = round(time.time() - float(c.get("opened_ts") or time.time()), 1)
-                _log("close", agent_id=agent, iris_case_id=c["case_id"], opened_at=c.get("opened"), closed_at=_now(), handle_s=secs)
+                # 以操作員按下「恢復連線」的時間為準；同步是每 10 秒一次，用現在的時間會多算
+                opened, end = float(c.get("opened_ts") or time.time()), time.time()
+                for a in read_events("actions"):
+                    if a.get("action") == "unrevoke_token" and a.get("agent_id") in (agent, None):
+                        try:
+                            t = datetime.datetime.fromisoformat(str(a.get("@timestamp"))).timestamp()
+                        except ValueError:
+                            continue
+                        if t >= opened:
+                            end = t
+                            break
+                _log("close", agent_id=agent, iris_case_id=c["case_id"], opened_at=c.get("opened"),
+                     closed_at=datetime.datetime.fromtimestamp(end, datetime.timezone.utc).isoformat(timespec="seconds"),
+                     handle_s=round(end - opened, 1))
                 st["cases"].pop(agent, None)
                 changed = True
             except Exception as e:  # noqa: BLE001
