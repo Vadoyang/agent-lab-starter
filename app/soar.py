@@ -176,7 +176,8 @@ def score_alert(alert: dict) -> dict:
     if (alert.get("agent") or {}).get("name") == SHOP_AGENT:      # 內建規則的欄位叫 srcip
         data = {**data, "range_target": "shop", "src_ip": data.get("srcip")}
     if str((alert.get("agent") or {}).get("name") or "").startswith("corp-"):
-        data = {**data, "range_target": "corp", "src_ip": data.get("src_ip") or data.get("srcip")}
+        data = {**data, "range_target": "corp", "src_ip": data.get("src_ip") or data.get("srcip")
+                or ((data.get("win") or {}).get("eventdata") or {}).get("ipAddress")}      # Windows 登入事件的來源位址
     agent_id = resolve_identity(data)
     ts = alert.get("timestamp") or data.get("@timestamp") or datetime.datetime.now().isoformat()
 

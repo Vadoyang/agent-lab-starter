@@ -1,0 +1,196 @@
+"""Windows 虛擬機：install（自動安裝，可上網）／run（在企業靶場裡執行）。
+
+每台兩個磁碟檔：base.qcow2 是裝好、啟用好的乾淨版本，之後只讀；run.qcow2 只記錄執行後的變動，刪掉就回到乾淨狀態。
+"""
+import glob
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from xml.sax.saxutils import escape
+
+NAME = os.environ["VM_NAME"]                       # corp-dc / corp-ws2
+VMS = {
+    "corp-dc": {"iso": "*SERVER*", "ip": "10.77.23.10", "fw": "10.77.23.2", "dns": "127.0.0.1", "lang": "en-US", "ram": 3072, "index": 1},
+    "corp-ws2": {"iso": "*CLIENT*", "ip": "10.77.22.22", "fw": "10.77.22.2", "dns": "10.77.23.10", "lang": "zh-TW", "ram": 5120, "index": 1},
+}
+V = VMS[NAME]
+D = f"/vm/{NAME}"
+BASE, RUN, VARS = f"{D}/base.qcow2", f"{D}/run.qcow2", f"{D}/vars.fd"
+MAC = "52:54:00:77:%02x:%02x" % tuple(int(x) for x in V["ip"].split(".")[2:])
+QMP = "/run/qmp.sock"
+
+
+def sh(*c, **k):
+    return subprocess.run(c, check=True, **k)
+
+
+def qmp(cmd, **args):
+    """送一個指令給 QEMU。"""
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(10)
+    s.connect(QMP)
+    f = s.makefile("rw")
+    f.readline()
+    for m in ({"execute": "qmp_capabilities"}, {"execute": cmd, "arguments": args}):
+        f.write(json.dumps(m) + "\n")
+        f.flush()
+        while True:
+            r = json.loads(f.readline())
+            if "return" in r or "error" in r:
+                break
+    s.close()
+    return r
+
+
+def screenshot(path=None):
+    """存一張虛擬機畫面，出問題時看得到停在哪裡。"""
+    try:
+        qmp("screendump", filename="/tmp/s.ppm")
+        with open(path or f"{D}/screen.png", "wb") as f:
+            subprocess.run(["pnmtopng", "/tmp/s.ppm"], stdout=f, stderr=subprocess.DEVNULL)
+    except (OSError, ValueError):
+        pass
+
+
+def qemu(disk, net, extra=()):
+    accel = ["-accel", "kvm", "-cpu", "host,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time,hv_vpindex,hv_synic,hv_stimer"]
+    if os.getenv("VM_TCG"):                        # 只供開發測試：沒有 KVM 時用軟體模擬
+        accel = ["-accel", "tcg"]
+    return ["qemu-system-x86_64", "-name", NAME, "-machine", "q35", *accel, "-smp", "2,sockets=1,cores=2", "-m", str(V["ram"]),
+            "-rtc", "base=localtime", "-display", "none", "-vga", "std", "-nodefaults", "-serial", f"file:{D}/serial.log",
+            "-drive", "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd", "-drive", f"if=pflash,format=raw,file={VARS}",
+            "-drive", f"file={disk},if=none,id=d0,format=qcow2,discard=unmap", "-device", "nvme,drive=d0,serial=lab0,bootindex=1",
+            "-netdev", net, "-device", f"e1000e,netdev=n0,mac={MAC}", "-device", "qemu-xhci", "-device", "usb-tablet",
+            "-qmp", f"unix:{QMP},server,nowait", *extra, *os.getenv("VM_EXTRA", "").split()]
+
+
+def serial():
+    try:
+        return open(f"{D}/serial.log", encoding="utf-8", errors="replace").read()
+    except OSError:
+        return ""
+
+
+def power_off(p, wait):
+    try:
+        qmp("system_powerdown")
+        p.wait(wait)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        p.kill()
+        p.wait()
+
+
+def install():
+    if os.path.exists(BASE):
+        print(f"[{NAME}] 已經裝好，不重裝")
+        return
+    isos = [i for i in glob.glob("/iso/*") if re.search(V["iso"].strip("*"), i, re.I) and i.lower().endswith(".iso")]
+    if len(isos) != 1:
+        raise SystemExit(f"[{NAME}] 在 ISO 資料夾裡找到 {len(isos)} 個檔名含 {V['iso'].strip('*')} 的 .iso，需要剛好一個")
+    os.makedirs(D, exist_ok=True)
+    pw = os.environ["WIN_ADMIN_PASSWORD"]
+    cd = "/tmp/cd"
+    shutil.rmtree(cd, ignore_errors=True)
+    os.makedirs(cd)
+    fill = {"NAME": NAME, "LANG": V["lang"], "INDEX": str(V["index"]), "PASSWORD": escape(pw)}
+    xml = re.sub(r"@@(\w+)@@", lambda m: fill[m[1]], open("/win/autounattend.xml", encoding="utf-8").read())
+    open(f"{cd}/autounattend.xml", "w", encoding="utf-8").write(xml)
+    json.dump({"name": NAME, "ip": V["ip"], "fw": V["fw"], "dns": V["dns"], "domain": "corp.test", "admin": pw}, open(f"{cd}/lab.json", "w"))
+    # Windows PowerShell 5.1 要有 BOM 才會把檔案當成 UTF-8
+    open(f"{cd}/setup.ps1", "w", encoding="utf-8-sig", newline="\r\n").write(open("/win/setup.ps1", encoding="utf-8").read())
+    shutil.copy("/win/ossec-win.conf", cd)
+    ver = os.environ["WAZUH_VERSION"]
+    sh("curl", "-fsSL", "--retry", "3", "-o", f"{cd}/wazuh.msi", f"https://packages.wazuh.com/4.x/windows/wazuh-agent-{ver}-1.msi")
+    sh("genisoimage", "-quiet", "-J", "-r", "-V", "LABSETUP", "-o", "/tmp/setup.iso", cd)
+    part = f"{D}/installing.qcow2"
+    for f in (part, f"{D}/serial.log"):
+        if os.path.exists(f):
+            os.remove(f)
+    sh("qemu-img", "create", "-q", "-f", "qcow2", part, "64G")
+    shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", VARS)
+    # 內建 NAT 用和靶場一樣的網段與閘道，裝好之後搬進靶場不用改 IP
+    p24 = V["ip"].rsplit(".", 1)[0]
+    net = f"user,id=n0,net={p24}.0/24,host={V['fw']},dns={p24}.3,dhcpstart={V['ip']}"
+    p = subprocess.Popen(qemu(part, net, [
+        "-drive", f"file={isos[0]},if=none,id=c0,media=cdrom,readonly=on", "-device", "ide-cd,drive=c0,bus=ide.0,bootindex=2",
+        "-drive", "file=/tmp/setup.iso,if=none,id=c1,media=cdrom,readonly=on", "-device", "ide-cd,drive=c1,bus=ide.1"]))
+    print(f"[{NAME}] 開始安裝：{os.path.basename(isos[0])}")
+    t0, seen = time.time(), 0
+    while p.poll() is None:
+        if time.time() - t0 < 60:                  # 「按任意鍵從光碟開機」
+            try:
+                qmp("send-key", keys=[{"type": "qcode", "data": "spc"}])
+            except (OSError, ValueError):
+                pass
+            time.sleep(1)
+            continue
+        out = serial().splitlines()
+        for line in out[seen:]:
+            if "LAB:" in line:
+                print(f"[{NAME}] {int(time.time() - t0) // 60} 分：{line[line.index('LAB:') + 4:].strip()}")
+        seen = len(out)
+        screenshot()
+        if "LAB:FAIL" in serial() or time.time() - t0 > 4 * 3600:
+            power_off(p, 5)
+            raise SystemExit(f"[{NAME}] 安裝失敗，最後畫面在 {NAME}/screen.png")
+        time.sleep(15)
+    if "LAB:DONE" not in serial():
+        raise SystemExit(f"[{NAME}] 虛擬機中途關機，安裝沒有完成，最後畫面在 {NAME}/screen.png")
+    os.rename(part, BASE)
+    os.chmod(BASE, 0o444)
+    shutil.copy(VARS, f"{D}/base-vars.fd")
+    print(f"[{NAME}] 安裝完成，花了 {int(time.time() - t0) // 60} 分鐘")
+
+
+def network():
+    """虛擬機接在 tap0，容器替它轉送。虛擬機裡拿到系統管理員也改不了這裡的路由，跨區一定經過企業防火牆。"""
+    ip4 = json.loads(sh("ip", "-j", "-4", "addr", capture_output=True, text=True).stdout)
+    eth, own = next((i["ifname"], a["local"]) for i in ip4 for a in i["addr_info"] if a["local"].startswith("10.77."))
+    for c in (f"ip addr flush dev {eth}", f"ip addr add {own}/24 dev {eth}", f"ip route replace default via {V['fw']}",
+              "ip tuntap add tap0 mode tap user nobody", "ip link set tap0 up", f"ip route add {V['ip']}/32 dev tap0 src {own}"):
+        sh(*c.split())
+    sh("nft", "-f", "-", text=True, input=f"""
+table inet vm {{
+  chain forward {{
+    type filter hook forward priority 0; policy drop;
+    iifname "tap0" ip saddr {V['ip']} accept comment "不能假冒別的位址"
+    oifname "tap0" ip daddr {V['ip']} accept
+  }}
+  chain input {{ type filter hook input priority 0; policy drop; iif lo accept; ct state established,related accept; }}
+}}
+""")
+
+
+def run():
+    if not os.path.exists(BASE):
+        raise SystemExit(f"[{NAME}] 還沒安裝，先執行 ./range.sh win-install")
+    network()
+    if not os.path.exists(RUN):
+        sh("qemu-img", "create", "-q", "-f", "qcow2", "-b", BASE, "-F", "qcow2", RUN)
+        shutil.copy(f"{D}/base-vars.fd", VARS)
+    cmd = qemu(RUN, "tap,id=n0,ifname=tap0,script=no,downscript=no")
+    # QEMU 用 nobody 執行，不帶任何權限；只多給開 /dev/kvm 需要的群組
+    gid = os.stat("/dev/kvm").st_gid if os.path.exists("/dev/kvm") else 65534
+    for f in (RUN, VARS, D):
+        os.chown(f, 65534, 65534)
+    if os.path.exists(f"{D}/serial.log"):
+        os.remove(f"{D}/serial.log")
+    os.chmod("/dev/net/tun", 0o666)               # 只改容器裡的裝置檔；tap0 已指定給 nobody，沒有權限的程式也不能建新的
+    os.chmod("/run", 0o777)
+    cmd = ["setpriv", "--reuid", "65534", "--regid", "65534", "--groups", str(gid), "--bounding-set", "-all", "--inh-caps", "-all", *cmd]
+    p = subprocess.Popen(cmd)
+    signal.signal(signal.SIGTERM, lambda *_: power_off(p, 100))
+    print(f"[{NAME}] 開機中（{V['ip']}）")
+    while p.poll() is None:
+        time.sleep(30)
+        screenshot()
+    sys.exit(p.returncode if p.returncode and p.returncode > 0 else 0)
+
+
+{"install": install, "run": run}[sys.argv[1]]()

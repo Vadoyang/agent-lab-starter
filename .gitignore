@@ -37,3 +37,4 @@ CLAUDE.local.md
 
 # 靶場的密碼：每台自己產生
 /range/secrets.env
+/data/range-vm/

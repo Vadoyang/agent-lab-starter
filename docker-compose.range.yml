@@ -197,6 +197,33 @@ services:
     networks: {corp_net: {ipv4_address: 10.77.22.21}}
     volumes: ["./jobs/range/users:/switch:ro", "corp-ws1-agent:/var/ossec/etc"]
 
+  # ---------- Windows 虛擬機（./range.sh win-install 安裝一次，./range.sh win 開機）----------
+  # 虛擬機的位址是 corp-dc 10.77.23.10、corp-ws2 10.77.22.22；下面的 .110／.122 是替它轉送封包的容器
+  corp-dc:
+    <<: &win
+      image: agentlab-range-win
+      build: ./range/win
+      profiles: [win]
+      command: [run]
+      cap_drop: [ALL]
+      cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP, CHOWN, FOWNER, DAC_OVERRIDE]
+      devices: [/dev/kvm, /dev/net/tun]
+      sysctls: {net.ipv4.ip_forward: "1", net.ipv4.conf.all.proxy_arp: "1", net.ipv4.conf.all.send_redirects: "0", net.ipv4.conf.default.send_redirects: "0"}
+      volumes: ["./data/range-vm:/vm"]
+      stop_grace_period: 120s
+      restart: "no"
+    hostname: corp-dc-host
+    environment: {VM_NAME: corp-dc}
+    mem_limit: 4g
+    networks: {corp_net: {ipv4_address: 10.77.23.110, mac_address: "02:77:00:00:23:10"}}
+
+  corp-ws2:
+    <<: *win
+    hostname: corp-ws2-host
+    environment: {VM_NAME: corp-ws2}
+    mem_limit: 6g
+    networks: {corp_net: {ipv4_address: 10.77.22.122, mac_address: "02:77:00:00:22:22"}}
+
 networks:
   range_net:
     internal: true

@@ -5,6 +5,8 @@
 #   ./range.sh verify    檢查隔離；沒通過就不可以把攻擊工具放進去（results/range-verify-latest.json）
 #   ./range.sh artex     把 ARTEX 裝進靶場並啟動（要先通過 verify，並已在 /root/artex 建好三個映像）
 #   ./range.sh corp      建立模擬企業（防火牆、對外主機、檔案伺服器、員工電腦），並檢查連線規則與 agent
+#   ./range.sh win-install --accept-eula <ISO 資料夾>   自動安裝兩台 Windows（只做一次，1～3 小時，期間可上網）
+#   ./range.sh win       啟動 Windows 並檢查；win-reset 還原成剛裝好的樣子
 #   ./range.sh status    看狀態
 #   ./range.sh down      停止，保留內容
 #   ./range.sh destroy   整個刪除（容器、網路、儲存空間）
@@ -39,6 +41,12 @@ wait_inner() {
 }
 
 CORP="corp-fw corp-web corp-files corp-ws1"
+WIN="corp-dc corp-ws2"
+# 註冊金鑰刪掉之後，Wazuh 那邊的舊紀錄也要移除，否則重建後同名會被拒絕註冊
+drop_agents() {
+  docker compose exec -T wazuh.manager /var/ossec/bin/agent_control -l 2>/dev/null </dev/null | sed -nE "s/.*ID: ([0-9]+), Name: ($1),.*/\\1/p" \
+    | while read -r id; do docker compose exec -T wazuh.manager /var/ossec/bin/manage_agents -r "$id" </dev/null >/dev/null 2>&1 || true; done
+}
 # agent 自己說已連線才算。Wazuh 的清單在 agent 斷線後仍會顯示一陣子 Active，不能當證據
 agent_ok() { rc --profile corp exec -T "$1" grep -q "^status='connected'" /var/ossec/var/run/wazuh-agentd.state 2>/dev/null; }
 
@@ -100,13 +108,50 @@ case "${1:-help}" in
     python3 range/corp/check.py "${left:-}" > results/range-corp-latest.txt && ok=0 || ok=1
     cat results/range-corp-latest.txt; exit $ok
     ;;
-  status)  rc --profile corp ps ;;
-  down)    rc --profile corp stop ;;
+  win-install)
+    [ "${2:-}" = --accept-eula ] && [ -d "${3:-}" ] || { echo "用法：./range.sh win-install --accept-eula <ISO 資料夾>"
+      echo "--accept-eula 代表你本人已閱讀並同意 Windows Server 2025 與 Windows 11 Enterprise 評估版的授權條款。"; exit 1; }
+    [ -e /dev/kvm ] || { echo "這台沒有 /dev/kvm，不能跑 Windows 虛擬機"; exit 2; }
+    grep -q '^WIN_ADMIN_PASSWORD=' "$SECRETS" || ( umask 077; echo "WIN_ADMIN_PASSWORD=Lab-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')-Zq7" >> "$SECRETS" )
+    set -a; . "./$SECRETS"; set +a
+    mkdir -p data/range-vm; rc --profile win build corp-dc
+    fail=0
+    for h in $WIN; do     # 一台一台裝：只有 4 顆 CPU
+      docker run --rm --name "agentlab-win-install-$h" --cap-drop ALL --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add CHOWN --device /dev/kvm \
+        -e VM_NAME="$h" -e WIN_ADMIN_PASSWORD -e WAZUH_VERSION=4.14.10 -v "$PWD/data/range-vm:/vm" -v "$3:/iso:ro" agentlab-range-win install || { fail=1; break; }
+    done
+    exit $fail
+    ;;
+  win)
+    [ -n "$(rc --profile corp ps -q corp-fw)" ] || { echo "模擬企業還沒啟動。先執行 ./range.sh corp"; exit 2; }
+    rc --profile win up -d --no-deps $WIN
+    echo "[Windows] 開機、向 Wazuh 註冊、加入網域，最多等 15 分鐘…"
+    ok=1
+    for _ in $(seq 90); do
+      left=""; list=$(docker compose exec -T wazuh.manager /var/ossec/bin/agent_control -l 2>/dev/null </dev/null || true)
+      for h in $WIN; do echo "$list" | grep -q "Name: $h,.*Active" || left="$left $h"; done
+      # 員工電腦連得到網域控制站的 LDAP，而且網域控制站紀錄了它的電腦帳號登入，才算真的加入網域
+      docker compose exec -T wazuh.manager grep -q '"targetUserName":"CORP-WS2\$"' /var/ossec/logs/alerts/alerts.json </dev/null 2>/dev/null && joined=1 || joined=0
+      [ -z "$left" ] && [ $joined = 1 ] && ok=0 && break; sleep 10
+    done
+    [ -z "$left" ] && echo "PASS 兩台 Windows 的 agent 已連線" || echo "FAIL 還沒連上：$left"
+    [ $joined = 1 ] && echo "PASS 員工電腦已加入網域" || echo "FAIL 還沒看到員工電腦加入網域"
+    rc --profile corp exec -T corp-web nc -z -w 3 10.77.23.10 445 </dev/null && { echo "FAIL 對外主機連得到網域控制站"; ok=1; } || echo "PASS 對外主機連不到網域控制站"
+    echo "虛擬機畫面：data/range-vm/<主機>/screen.png"
+    exit $ok
+    ;;
+  win-reset)
+    rc --profile win rm -sf $WIN
+    for h in $WIN; do rm -f "data/range-vm/$h/run.qcow2" "data/range-vm/$h/vars.fd"; done
+    drop_agents 'corp-(dc|ws2)'
+    echo "已還原成剛裝好的樣子。執行 ./range.sh win 重新開機"
+    ;;
+  status)  rc --profile corp --profile win ps ;;
+  down)    rc --profile corp --profile win stop ;;
   destroy)
-    rc --profile corp down -v --remove-orphans
+    rc --profile corp --profile win down -v --remove-orphans      # 裝好的 Windows 留在 data/range-vm，不會刪
     # 註冊金鑰跟著刪掉了，Wazuh 那邊的舊紀錄也要移除，否則重建後同名會被拒絕註冊
-    docker compose exec -T wazuh.manager /var/ossec/bin/agent_control -l 2>/dev/null | sed -nE 's/.*ID: ([0-9]+), Name: (corp-[a-z0-9]+|range-shop),.*/\1/p' \
-      | while read -r id; do docker compose exec -T wazuh.manager /var/ossec/bin/manage_agents -r "$id" </dev/null >/dev/null 2>&1 || true; done
+    drop_agents 'corp-[a-z0-9]+|range-shop'
     ;;
   verify)
     mkdir -p results
@@ -175,5 +220,5 @@ PY
     printf '"%s"' "${AG:-none}" > "$T/agent.json"
     python3 range/report.py "$T" "results/range-verify-latest.json"
     ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

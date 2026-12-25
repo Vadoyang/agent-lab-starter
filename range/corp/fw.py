@@ -22,8 +22,8 @@ table inet corp {{
     ct state established,related accept
     ip saddr 10.77.0.0/24 ip daddr 10.77.21.11 tcp dport {{ 22, 80 }} log group 1 prefix "allow" accept comment "外部到對外區"
     ip saddr 10.77.21.0/24 ip daddr 10.77.23.11 tcp dport 445 log group 1 prefix "allow" accept comment "對外主機備份到檔案伺服器"
-    ip saddr 10.77.22.0/24 ip daddr 10.77.23.0/24 tcp dport {{ 22, 53, 80, 88, 135, 389, 445, 3389, 5985, 49152-65535 }} log group 1 prefix "allow" accept comment "辦公區到伺服器區"
-    ip saddr 10.77.22.0/24 ip daddr 10.77.23.0/24 udp dport {{ 53, 88, 123, 389 }} accept
+    ip saddr 10.77.22.0/24 ip daddr 10.77.23.0/24 tcp dport {{ 22, 53, 80, 88, 135, 139, 389, 445, 464, 636, 3268, 3389, 5985, 9389, 49152-65535 }} log group 1 prefix "allow" accept comment "辦公區到伺服器區"
+    ip saddr 10.77.22.0/24 ip daddr 10.77.23.0/24 udp dport {{ 53, 88, 123, 389, 464 }} accept
     ip saddr 10.77.22.0/24 ip daddr 10.77.21.0/24 tcp dport {{ 22, 80 }} log group 1 prefix "allow" accept
     jump deny
   }}
