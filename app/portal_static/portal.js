@@ -104,7 +104,7 @@
       desc: "SOC 人員追蹤案件的地方。自動斷線或封鎖時開一筆案件，恢復連線或解除封鎖後自動結案，並算出處理時間；需要人檢視的只開告警。只有 SOAR 能寫入，受治理 Agent 沒有它的金鑰。",
       status: ["iris"] },
     grafana: { zone: "mon", name: "Grafana 戰情室", sw: "Grafana 12", rules: [],
-      desc: "大螢幕即時儀表板。上半部是紅藍對抗：攻防時間線、紅隊動作、藍隊告警、攻擊手法與每一場結果；下半部是 AI Agent 治理。",
+      desc: "大螢幕即時儀表板。分成六頁：總覽、紅藍對抗、對抗分析、模擬企業、AI Agent 治理、維運 AI 稽核，從上方分頁切換。",
       status: ["grafana"] },
     baseline: { zone: "base", name: "未治理 Agent", sw: "Python・OpenAI 相容 API", rules: [],
       desc: "對照組。直接連資料庫（用管理員帳號）、可以上網、直接連模型，系統提示裡還放著管理密碼與誘餌。代表「把 Agent 直接接上系統」的常見做法，用來顯示沒有治理會發生什麼事。",

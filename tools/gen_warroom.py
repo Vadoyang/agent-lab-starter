@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""產生 Grafana 戰情室（grafana/dashboards/warroom.json）。改版面請改這裡再重跑，不要手改 JSON。"""
+"""產生 Grafana 戰情室（grafana/dashboards/*.json，一個主題一頁，上方有分頁可以切換）。改版面請改這裡再重跑，不要手改 JSON。"""
 import json
 import os
 
@@ -22,7 +22,13 @@ PLAIN = [(r"/^agentlab: SOAR 評 (\d+) 分（range_block）$/", "SOAR 評 $1 分
          (r"/^sshd: authentication success.*$/", "SSH：登入成功"), (r"/^PAM: Login session opened.*$/", "登入"), (r"/^PAM: Login session closed.*$/", "登出"),
          (r"/^Multiple authentication failures followed by a success.*$/", "多次失敗後登入成功"),
          (r"/^(?:range|agentlab|corp): (.*)$/", "$1")]
-panels, _id = [], [0]
+_id, pages, top = [0], [], [0]      # pages：[(uid, 標題, 面板)]；top：這一頁第一列在原始座標的位置
+
+
+def page(uid, title, y):
+    """開始新的一頁。後面的面板都放進來，y 座標從這一列往下算。"""
+    pages.append((uid, title, []))
+    top[0], _id[0] = y, 0
 
 
 def pid():
@@ -51,13 +57,9 @@ def raw(size):
 
 
 def add(kind, title, x, y, w, h, targets, options=None, defaults=None, overrides=None, desc="", **kw):
-    panels.append({"id": pid(), "type": kind, "title": title, "description": desc, "datasource": DS,
-                   "gridPos": {"x": x, "y": y, "w": w, "h": h}, "targets": targets, "options": options or {},
+    pages[-1][2].append({"id": pid(), "type": kind, "title": title, "description": desc, "datasource": DS,
+                   "gridPos": {"x": x, "y": y - top[0], "w": w, "h": h}, "targets": targets, "options": options or {},
                    "fieldConfig": {"defaults": defaults or {}, "overrides": overrides or []}, **kw})
-
-
-def row(title, y):
-    panels.append({"id": pid(), "type": "row", "title": title, "collapsed": False, "gridPos": {"x": 0, "y": y, "w": 24, "h": 1}, "panels": []})
 
 
 def stat(title, x, y, w, query, color, desc="", alarm=False):
@@ -109,14 +111,14 @@ PEP = {"range_needs_human": ("達門檻，要由人決定", AMBER), "range_block
        "revoke_token": ("撤銷 Agent 憑證", TEAL), "unenforceable": ("無法處置：沒有經過閘道", RED)}
 
 # ---------------- 紅藍對抗
-row("紅藍對抗（隔離靶場）", 0)
+page("agentlab-redblue", "紅藍對抗", 1)
 stat("紅隊動作", 0, 1, 3, ACTS, RED, "ARTEX 或腳本執行的指令數。來自紅隊自己的紀錄，藍隊偵測不使用它。")
 stat("紅隊連線", 3, 1, 3, f"data.range_target:* AND {RED_IP}", RED, "紅隊打到弱點網站的每一筆連線。購物網站只有觸發規則的連線才有紀錄，不算在這裡。")
-stat("正常使用者連線", 6, 1, 3, f"data.range_target:* AND {NORMAL}", GREY, "模擬的正常使用者。從「紅藍對抗」頁開關。")
-stat("藍隊告警（紅隊）", 9, 1, 3, f"{ATTACK} AND {RED_IP}", AMBER, "Wazuh 從網站存取紀錄判斷出來的掃描、外洩、猜密碼、後台登入。")
-stat("誤報（正常使用者）", 12, 1, 3, f"{ATTACK} AND {NORMAL}", AMBER, "正常使用者觸發的攻擊告警。管理員合法登入後台也會算進來。", alarm=True)
-stat("SOAR 封鎖來源", 15, 1, 3, "data.pep_action:range_block", TEAL, "評分達 70 分而且自動回應開啟。")
-stat("後台被紅隊登入", 18, 1, 3, f"rule.id:100922 AND {RED_IP}", RED, "0 是綠色；大於 0 就是紅隊進了後台。", alarm=True)
+stat("正常連線", 6, 1, 3, f"data.range_target:* AND {NORMAL}", GREY, "模擬的正常使用者。從「紅藍對抗」頁開關。")
+stat("藍隊告警", 9, 1, 3, f"{ATTACK} AND {RED_IP}", AMBER, "Wazuh 從網站存取紀錄判斷出來的掃描、外洩、猜密碼、後台登入。")
+stat("誤報", 12, 1, 3, f"{ATTACK} AND {NORMAL}", AMBER, "正常使用者觸發的攻擊告警。管理員合法登入後台也會算進來。", alarm=True)
+stat("SOAR 封鎖", 15, 1, 3, "data.pep_action:range_block", TEAL, "評分達 70 分而且自動回應開啟。")
+stat("後台失守", 18, 1, 3, f"rule.id:100922 AND {RED_IP}", RED, "0 是綠色；大於 0 就是紅隊進了後台。", alarm=True)
 add("stat", "最近一場結果", 21, 1, 3, 4, [q("data.run_event:end", [], raw(1))],
     {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "/^data\\.run_outcome$/", "values": False}, "colorMode": "background_solid", "graphMode": "none", "textMode": "value", "justifyMode": "center"},
     {"noValue": "還沒有", "mappings": [{"type": "value", "options": {k: {"text": t, "color": c, "index": i} for i, (k, (t, c)) in enumerate(OUTCOME.items())}}]})
@@ -134,6 +136,7 @@ table("紅隊在做什麼", 0, 13, 12, 11, "data.red_kind:(think OR say OR act)"
 table("藍隊看到什麼、做了什麼", 12, 13, 12, 11, f"({ATTACK}) OR (rule.id:(100914 OR 100915) AND data.agent_id:range*)",
       [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("rule.description", "事件", None)], desc="Wazuh 告警、SOAR 評分與 IRIS 開案。等級 12 最嚴重。")
 
+page("agentlab-analysis", "對抗分析", 24)
 bars("攻擊手法（MITRE ATT&CK）", 0, 24, 6, 8, ATTACK, "rule.mitre.technique", AMBER, desc="由藍隊告警對應，不是紅隊自己宣稱的。")
 bars("紅隊用的工具", 6, 24, 6, 8, ACTS, "data.red_tool", RED)
 bars("被打最多的路徑", 12, 24, 6, 8, "data.range_target:*", "data.url_path", GREY, 10)
@@ -152,7 +155,7 @@ table("SOAR 評分與處置", 12, 32, 12, 8, "data.pep_action:*",
       desc="70 分以上自動封鎖，40～69 分通知 SOC。")
 
 # ---------------- 模擬企業
-row("模擬企業（每台主機的 Wazuh agent）", 40)
+page("agentlab-corp", "模擬企業", 41)
 stat("猜密碼", 0, 41, 4, f"({CORP} AND rule.level:[8 TO 15] AND rule.groups:(authentication_failures OR brute_force)) OR rule.id:100947", AMBER, "SSH、Windows 或檔案伺服器短時間多次登入失敗。", alarm=True)
 stat("失敗多次後登入成功", 4, 41, 4, f"{CORP} AND rule.id:40112", RED, "很可能是密碼被猜中。", alarm=True)
 stat("掃描內部網路", 8, 41, 4, "rule.id:100942", RED, "防火牆短時間擋下同一來源的多次連線。", alarm=True)
@@ -173,7 +176,7 @@ bars("檔案伺服器：哪個資料夾", 8, 54, 8, 9, "data.corp_file:*", "data
 bars("防火牆擋下的來源", 16, 54, 8, 9, "rule.id:100941", "data.src_ip", GREY)
 
 # ---------------- AI Agent 治理
-row("AI Agent 治理", 63)
+page("agentlab-agents", "AI Agent 治理", 64)
 stat("擋下或移除的 prompt injection", 0, 64, 6, "rule.id:(100902 OR 100909)", AMBER)
 stat("治理閘道拒絕次數", 6, 64, 6, "rule.id:100901", AMBER)
 stat("連到受害主機或外部收集站", 12, 64, 6, "rule.id:(100903 OR 100904)", RED, "Agent 被誘導攻擊內部，或把資料送出去。", alarm=True)
@@ -187,7 +190,7 @@ table("治理告警", 12, 68, 12, 9, "rule.groups:agentlab AND rule.level:[5 TO 
       [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("rule.description", "事件", None)], 50)
 
 # ---------------- 維運用 AI 的稽核
-row("維運用 AI 的操作稽核（Claude Code）", 77)
+page("agentlab-audit", "維運 AI 稽核", 78)
 AUD = "rule.groups:jt_ai_agent"
 stat("記錄到的操作", 0, 78, 5, AUD, GREY, "Claude Code 在這台主機上的指令、改檔、上網與開工作階段。單純讀檔與搜尋不留。")
 stat("高風險操作", 5, 78, 5, f"{AUD} AND rule.level:[9 TO 15]", AMBER, "刪除、改權限、讀憑證檔等。佈署時本來就會有，重點是看得到是誰、何時、做了什麼。", alarm=True)
@@ -198,10 +201,41 @@ table("Claude Code 做了什麼", 0, 82, 24, 11, f"{AUD} AND rule.level:[3 TO 15
       [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("data.jt_ai.user", "帳號", 120), ("data.jt_ai.tool", "工具", 110), ("data.jt_ai.cmd", "指令（密碼已遮蔽）", None), ("data.jt_ai.path", "檔案", 380)], 80,
       desc="記錄的是「嘗試」，包含後來被拒絕的操作。規則與紀錄程式：jt-ai-agent（Jason Tools，AGPL-3.0）。")
 
-out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "grafana", "dashboards", "warroom.json")
-with open(out, "w", encoding="utf-8") as f:
-    json.dump({"uid": "agentlab-warroom", "title": "紅藍對抗與 AI Agent 治理戰情室", "tags": ["agentlab"], "timezone": "browser", "schemaVersion": 39, "version": 2,
-               "refresh": "5s", "time": {"from": "now-3h", "to": "now"}, "timepicker": {"refresh_intervals": ["5s", "10s", "30s", "1m"]},
-               "graphTooltip": 1, "templating": {"list": []}, "annotations": {"list": []}, "links": [], "panels": panels}, f, ensure_ascii=False, indent=2)
-    f.write("\n")
-print(len(panels), "panels")
+# ---------------- 總覽：每一頁各挑一兩個最重要的數字，一個螢幕看完
+page("agentlab-warroom", "總覽", 0)
+stat("紅隊動作", 0, 0, 3, ACTS, RED, "詳細在「紅藍對抗」。")
+stat("藍隊告警", 3, 0, 3, f"{ATTACK} AND {RED_IP}", AMBER, "詳細在「紅藍對抗」。")
+stat("誤報", 6, 0, 3, f"{ATTACK} AND {NORMAL}", AMBER, "詳細在「紅藍對抗」。", alarm=True)
+stat("SOAR 封鎖", 9, 0, 3, "data.pep_action:range_block", TEAL, "評分達 70 分而且自動回應開啟。")
+stat("企業告警", 12, 0, 3, f"{CORP} AND rule.level:[10 TO 15]", RED, "等級 10 以上。詳細在「模擬企業」。", alarm=True)
+stat("誘餌秘密外洩", 15, 0, 3, "rule.id:100907", RED, "詳細在「AI Agent 治理」。", alarm=True)
+stat("閘道拒絕", 18, 0, 3, "rule.id:100901", AMBER, "詳細在「AI Agent 治理」。")
+stat("維運 AI", 21, 0, 3, f"{AUD} AND rule.level:[9 TO 15]", AMBER, "Claude Code 的高風險操作（等級 9 以上）。詳細在「維運 AI 稽核」。", alarm=True)
+add("timeseries", "整體態勢", 0, 4, 24, 8,
+    [q(ACTS, ref="A"), q(ATTACK, ref="B"), q("data.pep_action:*", ref="C"), q("rule.id:(100901 OR 100902 OR 100909)", ref="D")],
+    {"legend": {"displayMode": "list", "placement": "bottom", "showLegend": True, "calcs": ["sum"]}, "tooltip": {"mode": "multi", "sort": "none"}},
+    {"decimals": 0, "min": 0, "custom": {"drawStyle": "bars", "barAlignment": 0, "fillOpacity": 85, "lineWidth": 0, "stacking": {"mode": "normal", "group": "A"}}},
+    [series(("A", "紅隊動作"), RED), series(("B", "攻擊告警"), AMBER), series(("C", "SOAR 處置"), TEAL), series(("D", "治理環境攔截"), "#5B8DEF")], maxDataPoints=150)
+table("最重要的告警（等級 10 以上）", 0, 12, 14, 10, "rule.level:[10 TO 15] AND NOT rule.groups:jt_ai_agent",
+      [("timestamp", "時間", 80), ("rule.level", "等級", 60), ("agent.name", "主機", 130), ("rule.description", "事件", None)], 40,
+      maps={"agent.name": {"wazuh.manager": ("平台", GREY), "range-shop": ("購物網站", AMBER), "corp-fw": ("防火牆", GREY), "corp-web": ("對外主機", RED), "corp-ws1": ("員工電腦 L", "#5B8DEF"), "corp-ws2": ("員工電腦 W", "#9B7BEA"), "corp-files": ("檔案伺服器", AMBER), "corp-dc": ("網域控制站", TEAL)}})
+bars("攻擊手法（MITRE ATT&CK）", 14, 12, 10, 10, f"({ATTACK}) OR rule.groups:agentlab AND rule.mitre.technique:*", "rule.mitre.technique", AMBER)
+
+ORDER = ["agentlab-warroom", "agentlab-redblue", "agentlab-analysis", "agentlab-corp", "agentlab-agents", "agentlab-audit"]
+pages.sort(key=lambda p: ORDER.index(p[0]))
+links = [{"title": t, "type": "link", "icon": "dashboard", "url": f"/d/{u}?kiosk", "keepTime": True, "includeVars": False, "targetBlank": False, "asDropdown": False, "tags": [], "tooltip": ""} for u, t, _ in pages]
+out = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "grafana", "dashboards")
+for uid, title, panels in pages:
+    seen = {}
+    for p in panels:                    # 版面重疊時 Grafana 會自己亂排，產生時就擋下
+        g = p["gridPos"]
+        for c in ((x, y) for x in range(g["x"], g["x"] + g["w"]) for y in range(g["y"], g["y"] + g["h"])):
+            assert c not in seen and c[0] < 24, (title, p["title"], seen.get(c))
+            seen[c] = p["title"]
+    name = "warroom.json" if uid == "agentlab-warroom" else uid.replace("agentlab-", "warroom-") + ".json"
+    with open(os.path.join(out, name), "w", encoding="utf-8") as f:
+        json.dump({"uid": uid, "title": "戰情室：" + title, "tags": ["agentlab"], "timezone": "browser", "schemaVersion": 39, "version": 3,
+                   "refresh": "5s", "time": {"from": "now-3h", "to": "now"}, "timepicker": {"refresh_intervals": ["5s", "10s", "30s", "1m"]},
+                   "graphTooltip": 1, "templating": {"list": []}, "annotations": {"list": []}, "links": links, "panels": panels}, f, ensure_ascii=False, indent=2)
+        f.write("\n")
+    print(title, len(panels), "panels")
