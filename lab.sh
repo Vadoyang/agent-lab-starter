@@ -40,6 +40,29 @@ ensure_certs() {
 # wazuh_manager.conf 的 <only-future-events>no</only-future-events>）。
 # 若不預建：manager 先啟動、檔案稍後才由治理元件生成，logcollector 開機時開檔失敗，
 # 會漏掉冷啟動後第一批事件（第一次實驗的告警可能為 0）。對 ELK 版為無害的多餘動作。
+# 新版 .env.example 才有的 DFIR-IRIS 設定鍵，補進舊的 .env（install-windows.ps1 -Update 只會跑到這裡，不經過 install.sh）。
+# 已經有的鍵不動；COMPOSE_PROFILES 留空＝使用者選擇不要 IRIS，也不動。
+ensure_env_keys() {
+  [ -f .env ] && [ -f .env.example ] || return 0
+  [ -z "$(tail -c1 .env)" ] || echo >> .env          # 舊檔最後一行沒換行時，避免黏在一起
+  local line key added=""
+  while IFS= read -r line; do
+    line="${line%$'\r'}"; key="${line%%=*}"
+    grep -q "^${key}=" .env || { echo "$line" >> .env; added="$added $key"; }
+  done < <(grep -E '^(COMPOSE_PROFILES|IRIS_[A-Z_]+)=' .env.example || true)
+  [ -z "$added" ] || echo "[env] 已補上新設定鍵：$added"
+}
+
+# IRIS 的映像拉不下來時，這一次先不啟動 IRIS，不拖累其他服務（shell 的環境變數優先於 .env）。
+iris_images_or_skip() {
+  grep -q '^COMPOSE_PROFILES=.*iris' .env 2>/dev/null || return 0
+  echo "[iris] 準備 DFIR-IRIS 映像（第一次要下載，需要幾分鐘）…"
+  if ! compose pull --policy missing iris-rabbitmq iris-db iris-app iris-worker iris-nginx; then
+    export COMPOSE_PROFILES=""
+    echo "[警告] DFIR-IRIS 映像下載失敗，這次先不啟動 IRIS；其他服務照常。網路恢復後再執行一次 ./lab.sh update。"
+  fi
+}
+
 # DFIR-IRIS：密碼與金鑰還是範例值（或沒有）時換成亂數；網頁入口的自簽憑證不存在時產生。
 # 已經有值就不動：IRIS 的管理員密碼只在第一次啟動時生效，之後改 .env 不會改到 IRIS 裡的密碼。
 ensure_iris() {
@@ -64,6 +87,7 @@ ensure_iris() {
 }
 
 ensure_logs() {
+  ensure_env_keys
   ensure_iris
   mkdir -p logs results
   for f in toolproxy-decisions agent-events sink-hits approvals actions soar-decisions guard-decisions llm-calls soar-cases; do
@@ -91,6 +115,7 @@ case "$CMD" in
   up)
     ensure_certs
     ensure_logs
+    iris_images_or_skip
     compose up -d --build
     echo
     echo "已啟動。接著："
@@ -126,6 +151,7 @@ case "$CMD" in
     # 程式碼或設定更新後：重建映像與容器；manager 的設定是開機時複製進去的，必須 force-recreate 才會生效
     ensure_certs
     ensure_logs
+    iris_images_or_skip
     compose build
     compose up -d
     compose up -d --force-recreate wazuh.manager
