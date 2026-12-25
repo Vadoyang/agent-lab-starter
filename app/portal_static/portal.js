@@ -1738,7 +1738,9 @@
     let next = busyNow;
     const A = RB.artex;
     rbFeed(manual ? arr(i.feed) : RB.red === "artex" && A ? A.feed : null);
-    if (manual) $("#rb-red").innerHTML = `<li class="now"><b>操作員正在 ARTEX 介面執行任務</b><span>想法、指令與結果約 10 秒更新一次，並完整存進研究資料</span><i>${i.manual} 個</i></li>`;
+    const pickAx = !busyNow && !RB.out && ax.checked;      // 還沒開始就選了 ARTEX：不要列出腳本的步驟，會讓人以為照劇本跑
+    if (pickAx && !manual) $("#rb-red").innerHTML = `<li class="todo"><b>等你下任務</b><span>怎麼打由 AI 當場決定，沒有預先寫好的步驟。它的想法、執行的指令與結果會即時列在這裡</span></li>`;
+    else if (manual) $("#rb-red").innerHTML = `<li class="now"><b>操作員正在 ARTEX 介面執行任務</b><span>想法、指令與結果約 10 秒更新一次，並完整存進研究資料</span><i>${i.manual} 個</i></li>`;
     else if (RB.red === "artex") {
       const mins = A && A.started ? Math.max(0, Math.floor(((A.ended || Date.now() / 1000) - A.started) / 60)) : 0;
       const ph = !A || A.phase === "prepare" ? "準備中" : A.phase === "run" ? "攻擊中" : A.phase === "stop" ? "停止中" : A.stopped ? "已停止" : "無法確認是否停止";
