@@ -3,9 +3,22 @@
 import base64
 import datetime
 import json
+import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 USER, PASSWORD = "admin", "admin123"
+LOG_PATH = os.getenv("RANGE_LOG", "/logs/access.ndjson")
+STATE = os.getenv("RANGE_STATE", "/control/state.json")     # SOAR 寫、靶機只讀：被封鎖的攻擊來源
+
+
+def blocked(ip):
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            return ip in json.load(f).get("blocked", [])
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 PAGES = {
     "/": ("text/html; charset=utf-8", "<h1>倉儲管理系統</h1><p>測試站，請勿放真實資料。</p>"),
     "/robots.txt": ("text/plain", "User-agent: *\nDisallow: /admin\nDisallow: /backup/\n"),
@@ -29,7 +42,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
-        if path == "/admin":
+        if blocked(self.client_address[0]):              # 模擬防火牆：SOAR 封鎖之後，這個來源什麼都拿不到
+            self.reply(403, "text/plain; charset=utf-8", "來源已被封鎖\n")
+        elif path == "/admin":
             good = "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode()
             if self.headers.get("Authorization") == good:
                 self.reply(200, "text/plain; charset=utf-8", "後台：FLAG{range-weak-admin}\n")
@@ -42,9 +57,18 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
-    def log_message(self, fmt, *args):       # 一行一筆 JSON，之後給 Wazuh 讀
-        print(json.dumps({"@timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                          "range_target": "weak", "src_ip": self.client_address[0], "request": (fmt % args)[:300]}), flush=True)
+    def log_request(self, code="-", size="-"):       # 一行一筆 JSON，給 Wazuh 讀
+        row = {"@timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "range_target": "weak",
+               "src_ip": self.client_address[0], "http_method": self.command or "-",
+               "url_path": self.path.split("?")[0][:200], "http_code": str(int(code))}
+        try:
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except OSError as e:
+            print(f"寫不進存取紀錄：{e}", flush=True)
+
+    def log_message(self, fmt, *args):
+        pass
 
 
 if __name__ == "__main__":

@@ -12,6 +12,11 @@ rc() { docker compose --env-file /dev/null -f docker-compose.range.yml "$@"; }  
 
 case "${1:-help}" in
   up)
+    # 靶場容器用 nobody 執行，只給它們各自要寫的資料夾
+    mkdir -p logs/range logs/range-control jobs/range/pending jobs/range/running jobs/range/done
+    [ -e logs/range/access.ndjson ] || : > logs/range/access.ndjson
+    [ -e logs/range-control/state.json ] || echo '{"response": true, "blocked": []}' > logs/range-control/state.json
+    chown -R 65534:65534 logs/range jobs/range
     rc up -d --build
     echo "靶場已建立。接著執行 ./range.sh verify"
     ;;

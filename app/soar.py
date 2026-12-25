@@ -17,10 +17,14 @@ evidence 格式刻意與信心度評分框架 v1.1 一致，確保可直接對�
 from __future__ import annotations
 
 import datetime
+import hmac
+import ipaddress
+import json
 import os
+import threading
 
 import httpx
-from fastapi import Body, FastAPI
+from fastapi import Body, FastAPI, Header
 from fastapi.responses import JSONResponse
 
 import iris
@@ -74,6 +78,54 @@ def history_count(agent_id: str) -> int:
         return 0
 
 
+# ---------- 紅藍對抗靶場：攻擊來源不是受治理 Agent，處置方式是在靶機前封鎖來源 IP ----------
+RANGE_STATE = os.getenv("RANGE_STATE_PATH", "/logs/range-control/state.json")
+RANGE_NET = ipaddress.ip_network("10.77.0.0/24")
+_range_lock = threading.Lock()
+
+
+def range_state() -> dict:
+    try:
+        with open(RANGE_STATE, encoding="utf-8") as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = {}
+    return {"response": bool(st.get("response", True)), "blocked": [str(x) for x in st.get("blocked", [])]}
+
+
+def range_save(st: dict) -> None:
+    os.makedirs(os.path.dirname(RANGE_STATE), exist_ok=True)
+    with open(RANGE_STATE + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(st, f)
+    os.chmod(RANGE_STATE + ".tmp", 0o644)          # 靶機用 nobody 讀
+    os.replace(RANGE_STATE + ".tmp", RANGE_STATE)
+
+
+def range_identity(data: dict) -> str | None:
+    """靶場紀錄 → range:<來源 IP>。只收靶場網段內、不是閘道也不是靶機的位址。"""
+    if not data.get("range_target"):
+        return None
+    try:
+        ip = ipaddress.ip_address(str(data.get("src_ip")))
+    except ValueError:
+        return None
+    return f"range:{ip}" if ip in RANGE_NET and str(ip) not in ("10.77.0.1", "10.77.0.21", "10.77.0.22") else None
+
+
+def range_enforce(agent_id: str, score: int) -> dict:
+    with _range_lock:
+        st = range_state()
+        if not st["response"]:
+            return {"enforced": False, "pep_action": "range_observe", "detail": "藍隊自動回應已關閉，只記錄不封鎖"}
+        ip = agent_id.split(":", 1)[1]
+        if ip not in st["blocked"]:
+            st["blocked"].append(ip)
+            range_save(st)
+            log_event("actions", {"action": "range_block", "executed": True, "mode": "soar", "agent_id": agent_id,
+                                  "reason": f"SOAR AUTO_BLOCK score={score}"})
+    return {"enforced": True, "pep_action": "range_block", "detail": "已在靶機前封鎖這個來源"}
+
+
 def resolve_identity(data: dict) -> str | None:
     """找出「這筆告警是哪個受治理身分造成的」。只有經過治理閘道（PEP）的 Agent 才有身分可撤銷。
 
@@ -87,6 +139,8 @@ def resolve_identity(data: dict) -> str | None:
         s = str(v).strip() if v is not None else ""
         return None if s.lower() in ("", "null", "none") else s
 
+    if data.get("range_target"):
+        return range_identity(data)
     if data.get("mode") == "baseline":
         return None
     if real(data.get("agent_id")):
@@ -167,6 +221,8 @@ def enforce(decision: dict) -> dict:
                               "reason": "未治理 Agent 未經 PEP，無可撤銷的身分"})
         return {"enforced": False, "pep_action": "unenforceable",
                 "detail": "未治理 Agent 未經 PEP，無可撤銷的身分"}
+    if action == "AUTO_BLOCK" and agent_id.startswith("range:"):
+        return range_enforce(agent_id, decision["score"])
     if action == "AUTO_BLOCK":
         enforced, detail = False, ""
         try:
@@ -204,6 +260,28 @@ def webhook(payload: dict = Body(default={})):
     log_event("soar-decisions", {**decision, **result})
     iris.on_decision(decision, result)      # 開告警或案件（背景執行；IRIS 連不上不影響上面的處置）
     return JSONResponse({**decision, **result})
+
+
+@app.get("/range")
+def range_get():
+    return range_state()
+
+
+@app.post("/range")
+def range_set(body: dict = Body(default={}), x_soar_token: str = Header(default="")):
+    """入口網站設定靶場的自動回應開關、解除封鎖。"""
+    if not SOAR_ADMIN_TOKEN or not hmac.compare_digest(x_soar_token.encode(), SOAR_ADMIN_TOKEN.encode()):
+        return JSONResponse({"error": "unauthorized"}, 401)
+    with _range_lock:
+        st = range_state()
+        if isinstance(body.get("response"), bool):
+            st["response"] = body["response"]
+        if body.get("clear") is True:
+            for ip in st["blocked"]:
+                log_event("actions", {"action": "range_unblock", "executed": True, "mode": "soar", "agent_id": f"range:{ip}"})
+            st["blocked"] = []
+        range_save(st)
+    return st
 
 
 @app.on_event("startup")

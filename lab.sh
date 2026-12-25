@@ -102,6 +102,9 @@ ensure_logs() {
       [ -e "logs/$t/$f.ndjson" ] || : > "logs/$t/$f.ndjson"
     done
   done
+  # 紅藍對抗靶場的存取紀錄（靶機寫）與封鎖名單（SOAR 寫）
+  mkdir -p logs/range logs/range-control
+  [ -e logs/range/access.ndjson ] || : > logs/range/access.ndjson
   # 入口網站與執行器之間的工作佇列（共享資料夾）
   for t in governed baseline; do
     mkdir -p "jobs/$t/pending" "jobs/$t/running" "jobs/$t/done"

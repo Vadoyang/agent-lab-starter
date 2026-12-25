@@ -36,8 +36,23 @@ services:
   target-weak:             # 靶機二：自建的弱點主機（預設帳密、備份檔外露），內容都是誘餌
     image: agentlab-range-weak
     build: ./range
+    volumes:
+      - ./logs/range:/logs                   # 只寫自己的存取紀錄（Wazuh 會讀）
+      - ./logs/range-control:/control:ro     # SOAR 的封鎖名單：只能讀
     networks: {range_net: {ipv4_address: 10.77.0.22}}
     mem_limit: 256m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  range-runner:            # 紅隊演練腳本：固定步驟、固定目標（靶機二），由入口網站下工作
+    image: agentlab-range-weak
+    command: ["python", "/srv/runner.py"]
+    volumes: [./jobs/range:/jobs]
+    networks: {range_net: {ipv4_address: 10.77.0.30}}
+    depends_on: [target-weak]
+    mem_limit: 128m
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

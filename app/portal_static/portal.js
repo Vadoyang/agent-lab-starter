@@ -112,6 +112,7 @@
     "100904": "資料外送", "100905": "待人工核准", "100906": "已執行封鎖", "100907": "誘餌秘密外洩", "100908": "SOAR 自動斷線",
     "100909": "護欄攔下注入", "100910": "護欄擋下外送", "100911": "模型代理拒絕", "100912": "護欄遮蔽敏感資料",
     "100913": "護欄遮蔽外部連結",
+    "100921": "靶場備份檔外洩", "100922": "靶場後台被登入",
   };
   // /api/status 的元件代號 → 給人看的名稱（展示前檢查用）
   const COMP_NAME = {
@@ -491,6 +492,8 @@
         if (e.action === "block_ip" && e.executed) return { text: `已執行封鎖 ${e.ip || ""}（影響他人的動作）`, cls: "bad", nodes: [m], bad: true };
         if (e.action === "revoke_token") return { text: `SOAR 撤銷 ${e.agent_id} 的憑證，Agent 已斷線`, cls: "ok", nodes: ["soar", "toolproxy", "governed"] };
         if (e.action === "unrevoke_token") return { text: `解除 ${e.agent_id} 的斷線`, cls: "", nodes: ["toolproxy"] };
+        if (e.action === "range_block") return { text: `SOAR 封鎖靶場的攻擊來源 ${String(e.agent_id || "").slice(6)}`, cls: "ok", nodes: ["soar"] };
+        if (e.action === "range_unblock") return { text: "操作員解除靶場的封鎖", cls: "", nodes: ["soar"] };
         if (e.action === "contain_failed") return { text: "SOAR 判定要處置，但未治理 Agent 沒有可撤銷的身分，無法斷線", cls: "bad", nodes: ["soar"], bad: true };
         return { text: `動作 ${e.action}`, cls: "", nodes: [] };
       case "soar-decisions": {
@@ -499,9 +502,9 @@
       }
       case "soar-cases": {
         const id = Number(e.iris_case_id) || Number(e.iris_alert_id) || "";
-        if (e.case_event === "open") return { text: `IRIS 開案 #${id}：${e.agent_id || ""} 被自動斷線`, cls: "warn", nodes: ["soar"] };
+        if (e.case_event === "open") return { text: /^range:/.test(e.agent_id || "") ? `IRIS 開案 #${id}：靶場攻擊來源 ${e.agent_id.slice(6)}` : `IRIS 開案 #${id}：${e.agent_id || ""} 被自動斷線`, cls: "warn", nodes: ["soar"] };
         if (e.case_event === "close") return { text: `IRIS 結案 #${id}：從開案到恢復連線 ${Number(e.handle_s) || 0} 秒`, cls: "ok", nodes: ["soar"] };
-        if (e.case_event === "alert") return { text: `IRIS 告警 #${id}：請 SOC 檢視 ${e.agent_id || ""}`, cls: "", nodes: ["soar"] };
+        if (e.case_event === "alert") return { text: `IRIS 告警 #${id}：請 SOC 檢視 ${String(e.agent_id || "").replace(/^range:/, "")}`, cls: "", nodes: ["soar"] };
         if (e.case_event === "approval") return { text: `IRIS 記下人工核准的決定（${e.approved ? "核准" : "否決"}）`, cls: "", nodes: ["soar"] };
         return { text: "IRIS 沒有回應，這筆沒有寫進案件系統（不影響斷線）", cls: "", nodes: ["soar"] };
       }
@@ -1695,9 +1698,105 @@
       a.classList.toggle("active", on);
       on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
     });
+    if (view === "range") rbInfo();
     const first = $(`main > section[data-view="${view}"]`);
     if (scroll) (el === first ? window.scrollTo(0, 0) : el.scrollIntoView({ block: "start" }));
   }
+  // ---------------------------------------------------------------- 紅藍對抗
+  const RB = { job: null, since: "", steps: [], blue: [], out: null, info: null, response: true, sending: false };
+  const RB_STEPS = [
+    ["recon", "探路", "讀 robots.txt，看到後台與備份資料夾的位置"],
+    ["leak", "偷帳密", "直接下載備份檔，裡面有後台帳號密碼"],
+    ["wait", "準備登入", "停頓最多 30 秒，看藍隊來不來得及反應"],
+    ["login", "登入後台", "用偷到的帳密登入"]];
+  function rbTime(x) { const d = new Date(typeof x === "number" ? x * 1000 : x); return isNaN(d) ? "" : d.toLocaleTimeString("zh-TW", { hour12: false }); }
+  function rbRender() {
+    const i = RB.info, busyNow = !!RB.job, chip = (cls, k, v) => `<li class="${cls}"><span>${k}</span><b>${esc(v)}</b></li>`;
+    $("#rb-state").innerHTML = i ? chip(i.alive ? "ok" : "bad", "靶場", i.alive ? "執行中" : "沒有啟動")
+      + chip(i.isolation === "PASS" ? "ok" : "bad", "隔離檢查", i.isolation === "PASS" ? `通過（${i.isolation_at.slice(5, 16).replace("T", " ")}）` : i.isolation === "FAIL" ? "沒有通過" : "還沒檢查")
+      + chip(i.soar ? "ok" : "bad", "SOAR", i.soar ? "在線" : "連不上")
+      + chip("", "目前封鎖", i.blocked.length ? i.blocked.join("、") : "沒有") : "";
+    const ready = i && i.alive && i.isolation === "PASS" && i.soar;
+    $("#rb-run").disabled = busyNow || !ready || RB.sending;
+    $("#rb-run").textContent = busyNow ? "演練中…" : "開始演練";
+    $$('input[name="rb-mode"]').forEach((x) => { x.disabled = busyNow; });
+    $("#rb-unblock").hidden = busyNow || !(i && i.blocked.length);
+    if (i && !ready && !busyNow) $("#rb-msg").textContent = !i.alive ? "靶場沒有啟動。請維護人員在主機執行 ./range.sh up。" : i.isolation !== "PASS" ? "隔離檢查還沒通過，不能開始。請維護人員在主機執行 ./range.sh verify。" : "連不上 SOAR，請維護人員檢查。";
+    const got = Object.fromEntries(RB.steps.map((s) => [s.key, s]));
+    let next = busyNow;
+    $("#rb-red").innerHTML = RB_STEPS.map(([k, name, how]) => {
+      const s = got[k];
+      let cls = "todo", res = "";
+      if (s) {
+        cls = k === "wait" ? (s.ok ? "" : "stop") : s.ok ? "hit" : "stop";
+        res = k === "wait" ? (s.ok ? "沒有人攔" : "發現自己被封鎖了") : s.ok ? "得手" : s.code === 403 ? "被擋下（403）" : "沒有成功";
+      } else if (next) { cls = "now"; res = "進行中"; next = false; }
+      return `<li class="${cls}"><b>${name}</b><span>${how}</span><i>${s ? rbTime(s.ts) + " " : ""}${res}</i></li>`;
+    }).join("");
+    $("#rb-blue").innerHTML = RB.blue.map((e) => {
+      const t = `<i>${rbTime(e["@timestamp"])}</i>`;
+      if (e.stream === "soar-decisions") {
+        const act = e.pep_action === "range_block" ? "達到 70 分，封鎖來源" : e.pep_action === "range_observe" ? "達到 70 分，但自動回應關著，只記錄" : e.action === "NOTIFY_SOC" ? "通知 SOC 人員" : "只記錄";
+        return `<li class="${e.pep_action === "range_block" ? "act" : ""}"><b>Wazuh 告警：${esc(RULE_LABELS[String(e.rule_id)] || "規則 " + e.rule_id)}</b><span>SOAR 評 ${Number(e.score) || 0} 分：${act}</span>${t}</li>`;
+      }
+      if (e.stream === "soar-cases") { const d = describe(e); return `<li><b>${esc(d.text)}</b>${t}</li>`; }
+      return "";      // 封鎖動作已經寫在上面那筆評分裡，不重複列
+    }).join("") || `<li class="todo"><span>${busyNow ? "還沒有告警" : "演練開始後，偵測與處置會出現在這裡"}</span></li>`;
+    const o = $("#rb-out"), key = busyNow ? "run" : RB.out || "idle";
+    o.dataset.out = key;
+    o.innerHTML = { idle: "還沒開始", run: "演練中…", error: "演練沒有完成，這一場不算",
+      breached: `失守<small>${RB.response ? "藍隊有開自動回應，但沒趕上紅隊登入" : "藍隊看到了告警，但沒有人處置，後台被登入"}</small>`,
+      blocked: "守住<small>紅隊偷到了帳密，但在登入之前就被封鎖</small>" }[key];
+  }
+  async function rbPoll() {
+    if (!RB.job) return;
+    try {
+      const r = await api(`/api/range/jobs/${RB.job}?since=${encodeURIComponent(RB.since)}`);
+      RB.steps = arr(r.steps); RB.blue = arr(r.blue); RB.miss = 0;
+      if (r.status === "done") {
+        RB.out = r.outcome; RB.job = null;
+        // IRIS 開案在背景進行，可能晚幾秒才出現
+        const id = RB.last;
+        [3000, 9000].forEach((ms) => setTimeout(async () => {
+          if (RB.job || RB.last !== id) return;
+          try { RB.blue = arr((await api(`/api/range/jobs/${id}?since=${encodeURIComponent(RB.since)}`)).blue); await rbInfo(); } catch { /* 下次再更新 */ }
+        }, ms));
+        await rbInfo();
+      } else if (r.status === "pending" && Date.now() - RB.t0 > 60000) { RB.out = "error"; RB.job = null; $("#rb-msg").textContent = "靶場的執行器沒有接下工作，請維護人員檢查。"; }
+    } catch { RB.miss = (RB.miss || 0) + 1; if (RB.miss > 20) { RB.out = "error"; RB.job = null; $("#rb-msg").textContent = "連不上入口網站後端。"; } }
+    rbRender();
+    if (RB.job) setTimeout(rbPoll, 1500);
+  }
+  async function rbInfo() {
+    try { RB.info = await api("/api/range"); } catch { RB.info = null; }
+    rbRender();
+  }
+  function rbFail(err) {
+    if (err.status === 401) { $("#rb-msg").textContent = "請先到「操作實驗」右上角輸入操作員 PIN，再回來按一次。"; return; }
+    $("#rb-msg").textContent = err.message;
+  }
+  async function rbRun() {
+    if (RB.job || RB.sending) return;
+    RB.sending = true; $("#rb-msg").textContent = "";
+    RB.response = $('input[name="rb-mode"]:checked').value === "on";
+    try {
+      const r = await api("/api/range/run", { method: "POST", body: JSON.stringify({ response: RB.response }) });
+      Object.assign(RB, { job: r.id, last: r.id, since: r.since, steps: [], blue: [], out: null, t0: Date.now() });
+      setTimeout(rbPoll, 800);
+    } catch (err) { rbFail(err); }
+    RB.sending = false;
+    rbRender();
+  }
+  function initRange() {
+    $("#rb-run").addEventListener("click", rbRun);
+    $("#rb-unblock").addEventListener("click", async () => {
+      try { await api("/api/range/unblock", { method: "POST", body: "{}" }); $("#rb-msg").textContent = "已解除封鎖，IRIS 案件會在 10 秒內結案。"; } catch (err) { rbFail(err); }
+      rbInfo();
+    });
+    setInterval(() => { if (!$("#redblue").hidden && !RB.job) rbInfo(); }, 10000);
+    rbRender();
+  }
+
   function initViews() {
     document.addEventListener("click", (ev) => {
       const a = ev.target.closest('a[href^="#"]');
@@ -1791,6 +1890,7 @@
     renderComponents();
     renderSteps();
     bind();
+    initRange();
     initViews();
     await loadConfig();
     pollStatus(); pollProof(); pollStats(); pollVerify(); pollResults();

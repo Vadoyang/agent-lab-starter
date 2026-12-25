@@ -716,6 +716,102 @@ def reset(x_portal_pin: str = Header(default=""), x_portal_client: str = Header(
     return {"unrevoked": done}
 
 
+# ---------------------------------------------------------------- 紅藍對抗靶場
+RANGE_JOBS = os.path.join(JOBS, "range")
+SOAR_URL = os.getenv("SOAR_URL", "http://soar:8000").rstrip("/")
+RANGE_STEPS = {"recon", "leak", "wait", "login"}
+RANGE_OUT = {"breached", "blocked", "error"}
+
+
+def soar_range(body: dict | None = None) -> dict | None:
+    try:
+        if body is None:
+            r = httpx.get(f"{SOAR_URL}/range", timeout=5)
+        else:
+            r = httpx.post(f"{SOAR_URL}/range", json=body, headers={"X-Soar-Token": SOAR_ADMIN_TOKEN}, timeout=5)
+        return r.json() if r.status_code == 200 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def range_info() -> dict:
+    v = read_json(os.path.join(RESULTS, "range-verify-latest.json"))
+    v = v if isinstance(v, dict) else {}
+    st = read_json(os.path.join(RANGE_JOBS, "status.json"))
+    try:
+        alive = time.time() - float(st["ts"]) < 45
+    except (TypeError, KeyError, ValueError):
+        alive = False
+    s = soar_range()
+    return {"alive": alive, "isolation": v.get("overall") if v.get("overall") in ("PASS", "FAIL") else None,
+            "isolation_at": str(v.get("generated") or "")[:19], "proven": len(v.get("proven_blocked") or []),
+            "soar": s is not None, "response": (s or {}).get("response"), "blocked": (s or {}).get("blocked") or []}
+
+
+@app.get("/api/range")
+def range_status():
+    return range_info()
+
+
+@app.post("/api/range/run")
+def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+        return resp
+    if not isinstance(body.get("response"), bool):
+        return JSONResponse({"error": "response 必須是 true 或 false"}, 400)
+    info = range_info()
+    if not info["alive"]:
+        return JSONResponse({"error": "靶場沒有在執行。請維護人員在主機執行 ./range.sh up"}, 409)
+    if info["isolation"] != "PASS":      # 沒證明隔離有效就不開打，即使只是演練腳本
+        return JSONResponse({"error": "靶場的隔離檢查還沒通過。請維護人員在主機執行 ./range.sh verify"}, 409)
+    pend = os.path.join(RANGE_JOBS, "pending")
+    if (read_json(os.path.join(RANGE_JOBS, "status.json")) or {}).get("busy") or any(f.endswith(".json") for f in os.listdir(pend)):
+        return JSONResponse({"error": "上一場演練還沒結束"}, 409)
+    if soar_range({"response": body["response"], "clear": True}) is None:
+        return JSONResponse({"error": "連不上 SOAR，無法設定藍隊的自動回應"}, 502)
+    jid = uuid.uuid4().hex[:16]
+    started = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    tmp = os.path.join(pend, f".{jid}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"id": jid}, f)
+    os.replace(tmp, os.path.join(pend, f"{jid}.json"))
+    return {"id": jid, "since": started}
+
+
+@app.get("/api/range/jobs/{jid}")
+def range_job(jid: str, since: str = ""):
+    """紅隊進度（執行器寫的，只收認得的欄位）與藍隊反應（SOAR 自己的紀錄）。"""
+    if not JOB_ID.match(jid):
+        return JSONResponse({"error": "工作代號格式不對"}, 400)
+    r = None
+    for d in ("done", "running"):
+        r = read_json(os.path.join(RANGE_JOBS, d, f"{jid}.json"))
+        if isinstance(r, dict):
+            break
+    r = r if isinstance(r, dict) else {}
+    steps = []
+    for s in r.get("steps") if isinstance(r.get("steps"), list) else []:
+        if isinstance(s, dict) and s.get("key") in RANGE_STEPS:
+            steps.append({"key": s["key"], "ok": s.get("ok") is True, "code": _int(s.get("code")), "ts": s["ts"] if isinstance(s.get("ts"), (int, float)) else 0})
+    blue = []
+    for stream in ("soar-decisions", "soar-cases", "actions"):
+        for e in read_events(stream):
+            if str(e.get("agent_id", "")).startswith("range:") and str(e.get("@timestamp", "")) >= since[:40]:
+                blue.append(slim(stream, e) | {"pep_action": str(e.get("pep_action", ""))[:40]})
+    blue.sort(key=lambda e: str(e.get("@timestamp", "")))
+    done = r.get("status") == "done"
+    return {"status": "done" if done else "running" if r else "pending", "steps": steps[:10], "blue": blue[-40:],
+            "outcome": (r.get("outcome") if r.get("outcome") in RANGE_OUT else "error") if done else None}
+
+
+@app.post("/api/range/unblock")
+def range_unblock(x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+        return resp
+    st = soar_range({"clear": True})
+    return st if st is not None else JSONResponse({"error": "連不上 SOAR"}, 502)
+
+
 # ---------------------------------------------------------------- 人工核准
 def _admin(method: str, path: str, body: dict | None = None):
     try:

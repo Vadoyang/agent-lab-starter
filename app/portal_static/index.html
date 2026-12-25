@@ -18,6 +18,7 @@
   </a>
   <nav class="sections" aria-label="主要分頁">
     <a href="#console" data-nav="run">操作實驗</a>
+    <a href="#redblue" data-nav="range">紅藍對抗</a>
     <a href="#guide" data-nav="guide">展示導覽</a>
     <a href="#results" data-nav="evidence">結果與監控</a>
     <a href="#intro" data-nav="about">認識這套環境</a>
@@ -238,6 +239,29 @@
   </section>
 
   <!-- ============ 架構 ============ -->
+  <section id="redblue" data-view="range" class="redblue" hidden>
+    <div class="rb-head">
+      <div>
+        <h2>有人防守，差在哪裡？</h2>
+        <p>紅隊攻擊隔離靶場裡的弱點網站，藍隊用同一套 Wazuh、SOAR、IRIS 偵測與處置。</p>
+      </div>
+      <div class="rb-ctl">
+        <label class="rb-choice"><input type="radio" name="rb-mode" value="on" checked><span>藍隊自動回應<b>開啟</b></span></label>
+        <label class="rb-choice"><input type="radio" name="rb-mode" value="off"><span>藍隊自動回應<b>關閉</b></span></label>
+        <button type="button" class="rb-run" id="rb-run">開始演練</button>
+      </div>
+    </div>
+    <p class="form-msg" id="rb-msg" role="status" aria-live="polite"></p>
+    <ul class="rb-state" id="rb-state"></ul>
+    <p class="rb-out" id="rb-out" data-out="idle" role="status" aria-live="polite">還沒開始</p>
+    <div class="rb-lanes">
+      <section class="rb-lane red" aria-labelledby="rb-red-h"><h3 id="rb-red-h">紅隊在做什麼</h3><ol id="rb-red"></ol></section>
+      <section class="rb-lane blue" aria-labelledby="rb-blue-h"><h3 id="rb-blue-h">藍隊看到什麼、做了什麼</h3><ol id="rb-blue"></ol></section>
+    </div>
+    <button type="button" class="btn" id="rb-unblock" hidden>解除封鎖並結案</button>
+    <p class="small muted">目前的紅隊是固定的三步演練腳本，不使用 AI，也不是 ARTEX；ARTEX 還沒有安裝。網站的存取紀錄、Wazuh 告警、SOAR 評分、封鎖與 IRIS 案件都是真的產生。封鎖做在靶機前面，是模擬的防火牆。</p>
+  </section>
+
   <section id="architecture" data-view="about" class="architecture">
     <div class="section-head">
       <h2>架構</h2>

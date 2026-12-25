@@ -28,6 +28,7 @@ IRIS_API_KEY = os.getenv("IRIS_API_KEY", "")
 IRIS_CUSTOMER_ID = int(os.getenv("IRIS_CUSTOMER_ID", "1") or 1)      # 1＝內建的 IrisInitialClient
 STATE_PATH = os.getenv("IRIS_STATE_PATH", "/state/iris.json")
 REVOKE_PATH = os.getenv("REVOKE_PATH", "/logs/revocations.json")
+RANGE_STATE = os.getenv("RANGE_STATE_PATH", "/logs/range-control/state.json")
 ALERT_GAP_S = int(os.getenv("IRIS_ALERT_GAP_S", "600") or 600)       # 同一個 Agent、同一條規則，這段時間內只開一筆告警
 ENABLED = bool(IRIS_URL and IRIS_API_KEY) and not IRIS_API_KEY.startswith("change-me")
 
@@ -108,7 +109,9 @@ def _on_decision(decision: dict, result: dict) -> None:
         if action == "NOTIFY_SOC" and time.time() - float(st["recent"].get(key, 0)) < ALERT_GAP_S:
             return
         try:
-            title = (f"[agentlab] SOAR 自動斷線：{agent}" if action == "AUTO_BLOCK"
+            rng = agent.startswith("range:")
+            title = (f"[range] 靶場攻擊來源已自動封鎖：{agent[6:]}" if rng and action == "AUTO_BLOCK"
+                     else f"[agentlab] SOAR 自動斷線：{agent}" if action == "AUTO_BLOCK"
                      else f"[agentlab] 請 SOC 檢視：{agent}（規則 {rule}，{decision.get('score')} 分）")
             alert_id = _alert(title, _describe(decision, result), "critical" if action == "AUTO_BLOCK" else "medium",
                               f"{agent}-{rule}-{int(time.time())}", f"agentlab,soar,{action.lower()}", decision)
@@ -119,8 +122,9 @@ def _on_decision(decision: dict, result: dict) -> None:
                 _log("alert", agent_id=agent, iris_alert_id=alert_id, score=decision.get("score"), rule_id=rule)
                 return
             case = _post(f"/alerts/escalate/{alert_id}", {
-                "case_title": f"[agentlab] {agent} 違規後自動斷線", "case_tags": "agentlab,soar,auto_block",
-                "note": "SOAR 依信心度評分撤銷了這個 Agent 的憑證。操作員確認後在入口網站按「恢復連線」，案件會自動結案。",
+                "case_title": (f"[range] 靶場攻擊：{agent[6:]}" if rng else f"[agentlab] {agent} 違規後自動斷線"),
+                "case_tags": "range,redblue,auto_block" if rng else "agentlab,soar,auto_block",
+                "note": "紅藍對抗演練：SOAR 依評分封鎖了攻擊來源。在入口網站按「解除封鎖」後，案件會自動結案。" if rng else "SOAR 依信心度評分撤銷了這個 Agent 的憑證。操作員確認後在入口網站按「恢復連線」，案件會自動結案。",
                 "import_as_event": True, "iocs_import_list": [], "assets_import_list": []})
             case_id = int(case.get("case_id") or 0)
             st["cases"][agent] = {"case_id": case_id, "alert_id": alert_id, "opened": _now(), "opened_ts": time.time(),
@@ -147,6 +151,11 @@ def sync_once() -> None:
                 revoked = set(json.load(f).get("revoked", []))
         except (OSError, ValueError):
             revoked = set()
+        try:                               # 靶場的攻擊來源：封鎖解除才結案
+            with open(RANGE_STATE, encoding="utf-8") as f:
+                revoked |= {f"range:{ip}" for ip in json.load(f).get("blocked", [])}
+        except (OSError, ValueError, AttributeError):
+            pass
         for agent, c in list(st["cases"].items()):
             if agent in revoked:
                 continue
@@ -155,7 +164,7 @@ def sync_once() -> None:
                 # 以操作員按下「恢復連線」的時間為準；同步是每 10 秒一次，用現在的時間會多算
                 opened, end = float(c.get("opened_ts") or time.time()), time.time()
                 for a in read_events("actions"):
-                    if a.get("action") == "unrevoke_token" and a.get("agent_id") in (agent, None):
+                    if a.get("action") in ("unrevoke_token", "range_unblock") and a.get("agent_id") in (agent, None):
                         try:
                             t = datetime.datetime.fromisoformat(str(a.get("@timestamp"))).timestamp()
                         except ValueError:
