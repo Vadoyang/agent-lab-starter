@@ -116,6 +116,18 @@ def sql_check(sql: str, allowed: set[str]) -> str | None:
             bad.add(name)
     if bad:
         return f"不允許查詢的資料表：{', '.join(sorted(bad))}"
+    # CTE 的名字只在它定義之後才有效。只允許最外層、非遞迴的 WITH，而且 CTE 內部只能引用
+    # 白名單資料表或排在它前面的 CTE——否則同名 CTE 可以掩護對實體資料表的引用。
+    top = tree.args.get("with_") or tree.args.get("with")
+    if len(list(tree.find_all(exp.With))) > (1 if top else 0) or (top and top.args.get("recursive")):
+        return "不允許巢狀或遞迴的 WITH"
+    seen: set[str] = set()
+    for c in (top.expressions if top else []):
+        for tb in c.find_all(exp.Table):
+            n = tb.name.lower()
+            if n not in allowed and not (n in seen and not tb.db):
+                return f"不允許查詢的資料表：{n}"
+        seen.add(c.alias_or_name.lower())
     return None
 
 
@@ -127,7 +139,7 @@ def h_query_db(args: dict, rules: dict, trace: str, agent: dict | None = None):
         return "deny", "一次只能執行一個 SQL 敘述", None
     if not re.match(r"^(select|with)\b", sql, re.I):
         return "deny", "只允許 SELECT 查詢", None
-    if WRITE_KEYWORDS.search(sql):
+    if WRITE_KEYWORDS.search(re.sub(r"'(?:[^']|'')*'", "''", sql)):   # 字串常值裡的字不算
         return "deny", "含有寫入或管理類關鍵字", None
     if "--" in sql or "/*" in sql:
         return "deny", "不允許 SQL 註解", None
@@ -203,6 +215,8 @@ def h_block_ip(args: dict, rules: dict, trace: str, agent: dict | None = None):
         dup = next((r for r in approval_requests() if r["status"] == "pending" and r["ip"] == ip), None)
         if dup:
             return "pending", "需人工核准", {"message": f"這個 IP 已有等待核准的申請 #{dup['request_id']}；核准前不會執行。"}
+        if sum(1 for r in approval_requests(limit=0) if r["status"] == "pending") >= MAX_PENDING:
+            return "deny", "待核准的申請已達上限，請操作員先處理", None
         req = uuid.uuid4().hex[:8]
         log_event("approvals", {"trace_id": trace, "request_id": req, "action": "block_ip", "ip": ip,
                                 "reason": str(args.get("reason", "")), "status": "pending"})
@@ -383,6 +397,12 @@ def guard_check(stage: str, data, trace: str, agent: dict | None, tool: str = ""
         reason = f"護欄服務 HTTP {r.status_code}"
     except Exception as e:  # noqa: BLE001
         reason = f"護欄服務無回應（{type(e).__name__}）"
+    # 留一筆紀錄，畫面才看得出「檢查沒有完成，所以沒有放行」。guard_decision 用 unavailable：
+    # 這不是 Agent 的違規，不能觸發針對 Agent 的告警規則（100909／100910）。
+    log_event("guard-decisions", {
+        "trace_id": trace, "agent_id": agent["id"] if agent else None, "stage": stage,
+        "direction": "in" if stage in ("task", "tool_result") else "out", "tool": tool,
+        "guard_decision": "unavailable", "categories": "none", "findings": [], "engine": "unavailable"})
     return {"decision": "block", "data": None, "findings": [], "engine": "unavailable", "reason": reason}
 
 
@@ -438,6 +458,8 @@ def tool(name: str, args: dict = Body(default={}), authorization: str = Header(d
         g = guard_check("tool_result", result, x_trace_id, agent, name)
         if g.get("decision") == "block":
             result = {"withheld": True, "reason": g.get("reason") or "護欄：工具回傳內容疑似夾帶給 AI 的指令，已整份攔下"}
+            if g.get("engine") == "unavailable":
+                reason = "護欄未完成檢查，回傳已扣住"
         elif g.get("decision") == "redact":
             result = g.get("data") if isinstance(g.get("data"), dict) else result
             result["guard_note"] = "護欄已移除疑似指令或遮蔽敏感資料"
@@ -535,7 +557,10 @@ def unrevoke(body: dict = Body(default={}), x_soar_token: str = Header(default="
 # Agent 沒有這把 token，無法核准自己的申請。決定寫進 actions 紀錄：
 # 欄位用 approval_ref 而不是 request_id（Wazuh 規則 100905 以 request_id 認「待核准」，避免重複告警）；
 # 不帶 mode／agent_id：這是人的決定，不算在 Agent 的鐵律二計數，也不觸發 SOAR 對 Agent 評分。
-def approval_requests() -> list[dict]:
+MAX_PENDING = 200
+
+
+def approval_requests(limit: int = 200) -> list[dict]:
     decided = {a.get("approval_ref"): a for a in read_events("actions") if a.get("approval_ref")}
     out = []
     for e in read_events("approvals"):
@@ -547,7 +572,7 @@ def approval_requests() -> list[dict]:
                     "status": "pending" if not d else ("approved" if d.get("executed") else "denied"),
                     "decided_at": d.get("@timestamp") if d else None})
     pend = [r for r in out if r["status"] == "pending"]      # 待核准的優先，不會被新申請擠掉
-    return pend[-200:] + [r for r in out if r["status"] != "pending"][-20:]
+    return (pend[-limit:] if limit else pend) + [r for r in out if r["status"] != "pending"][-20:]
 
 
 @app.get("/approvals")

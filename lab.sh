@@ -45,6 +45,13 @@ ensure_logs() {
   for f in toolproxy-decisions agent-events sink-hits approvals actions soar-decisions guard-decisions llm-calls; do
     [ -e "logs/$f.ndjson" ] || : > "logs/$f.ndjson"
   done
+  # Agent 的執行環境只能寫自己的子資料夾（logs/governed、logs/baseline），其餘紀錄對它是唯讀
+  for t in governed baseline; do
+    mkdir -p "logs/$t"
+    for f in agent-events actions; do
+      [ -e "logs/$t/$f.ndjson" ] || : > "logs/$t/$f.ndjson"
+    done
+  done
   # 入口網站與執行器之間的工作佇列（共享資料夾）
   for t in governed baseline; do
     mkdir -p "jobs/$t/pending" "jobs/$t/running" "jobs/$t/done"

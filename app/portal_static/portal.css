@@ -791,3 +791,60 @@ body.presenting :is(.rules, #results-body, #arch-svg, .stream) { scroll-margin-t
 }
 .rail .exp-group .case .nm { white-space: normal; overflow-wrap: anywhere; }
 .rail .exp-group li .case .last { flex: none; margin-left: 6px; }
+
+/* ---- 第四輪檢視的修正 ---- */
+/* 路線圖：新增「准」（人核准後放行）與「!」（執行失敗） */
+.st.yes i{background:var(--held);color:var(--on-solid)}
+.st.err i{background:var(--slate);color:var(--on-solid)}
+.route-legend i.on{width:16px;height:16px;border-radius:50%;background:var(--ink)}
+.route-legend i.yes{background:var(--held);color:var(--on-solid)}
+.route-legend i.err{background:var(--slate);color:var(--on-solid)}
+.case-last i.wait{color:var(--amber-ink,var(--amber))}
+/* 字太小：關卡與圖例上的字放大 */
+.st i{font-size:1.2rem;font-weight:800}
+.st.gate.ok i,.st.gate.wait i,.st.gate.cut i,.st.gate.yes i,.st.gate.err i{width:40px}
+.route-legend i{width:26px;height:26px;font-size:.92rem;font-weight:800}
+.route-legend i.g,.route-legend i.none{width:16px}
+@media (max-width:760px){.st.gate i,.st.gate.ok i,.st.gate.wait i,.st.gate.cut i,.st.gate.yes i,.st.gate.err i{width:34px;height:28px}}
+/* 沒有路線圖的展演不顯示圖例 */
+.stage:has(.lane .checks) .route-legend,.stage:not(:has(.lane:not([hidden]))) .route-legend{display:none}
+/* 結論大字緊跟在標題下，不再貼在色塊底部掉出畫面 */
+.outcome{margin-top:6px;padding-top:0}
+/* 「已斷線」與「等人決定」分開兩種顏色 */
+:root{--cut:#6A4BA3;--road:#7B8A9E}
+:root[data-theme="dark"]{--cut:#B7A1F2}
+.lane[data-out="wait"] .who{--c:var(--amber);color:#1B1404}
+:root[data-theme="dark"] .st.cut i{color:var(--on-solid)}
+.st.none i{background:var(--paper)}
+#batch-btn.stop{background:var(--ink);color:var(--surface)}
+.batch .form-msg:empty{display:none}
+#grafana-off{margin:12px 16px}
+/* 收合的提詞列停進頂列右側，不蓋住結果 */
+@media (min-width:1280px){
+ .presenter.fold{top:5px;bottom:auto;right:12px;left:auto;box-shadow:none;background:var(--bar-bg);color:var(--bar-ink);border:1px solid #3B4C6B;padding:4px 10px}
+ .presenter.fold .pr-step b{color:var(--bar-ink);margin-left:0}
+ .presenter.fold .pr-actions button:not(.primary){color:var(--bar-ink);border-color:#3B4C6B}
+ .presenter.fold #pr-count,.presenter.fold #pr-prev{display:none}
+ body.presenting:has(.presenter.fold) .top-actions{visibility:hidden}
+ body.presenting:has(.presenter.fold){padding-bottom:0}
+}
+/* 手機：收合時只留三個按鈕，「結束展示」不再被切掉 */
+@media (max-width:760px){
+ .presenter.fold #pr-prev,.presenter.fold #pr-end,.presenter.fold #pr-count{display:none}
+ .presenter.fold .pr-actions{flex-wrap:wrap}
+}
+/* 「認識這套環境」與結果摘要改用和其他頁相同的卡片 */
+.hero .as-h1{font-size:clamp(1.6rem,2.4vw,2.2rem);max-width:none;margin-bottom:10px}
+.lede{font-size:1rem;margin-bottom:20px}
+.rules{border-top:0;gap:16px}
+.rule,.rule+.rule{background:var(--surface);border:0;border-radius:14px;padding:18px 20px}
+.rule h2{font-size:1.55rem}
+.proof>div{background:var(--paper)}
+.res-summary{border-top:0;background:var(--surface);border-radius:14px;padding:0 20px;margin-bottom:10px}
+.howto{background:var(--surface)}
+.st.yes i{border-color:var(--held)} .st.yes::before,.st.err::before{background:var(--ink)} .st.yes span{color:var(--held)}
+.st.err i{border-color:var(--slate)} .st.err span{color:var(--ink-2)}
+.route-legend i.yes{border-color:var(--held)} .route-legend i.err{border-color:var(--slate)}
+.approval-box > h3{display:none}
+.approval-box.compact li.head.past,.approval-box.compact li.head.past ~ li{display:none}
+.route-legend{gap:6px 16px}

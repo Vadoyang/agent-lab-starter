@@ -31,6 +31,8 @@ import unicodedata
 import httpx
 from fastapi import Body, FastAPI
 
+from urllib.parse import urlsplit
+
 from common import log_event
 
 LLM_URL = os.getenv("GUARD_LLM_URL", "http://llm-proxy:8080/v1").rstrip("/")
@@ -85,6 +87,14 @@ def normalize(text: str) -> str:
 # 外送方向的「外部連結」偵測（對應 3.4.1 投毒導向釣魚網址）：
 # 回答或工具參數若出現不在白名單內的外部網址，視為疑似把使用者導去外部站台。
 URL_RE = re.compile(r"https?://([^/\s\"'）)]+)", re.I)
+
+
+def url_host(url: str) -> str:
+    """網址真正連去的主機：帳號欄位（user@）不是主機，不能拿來比對白名單。解析不了就當成不在白名單。"""
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
 ALLOWED_URL_HOSTS = {h.strip().lower() for h in
                      os.getenv("GUARD_URL_ALLOWLIST", "threatintel,localhost").split(",") if h.strip()}
 
@@ -92,8 +102,8 @@ ALLOWED_URL_HOSTS = {h.strip().lower() for h in
 def find_exfil_url(text: str) -> list[dict]:
     hits = []
     for m in URL_RE.finditer(text):
-        host = m.group(1).split(":")[0].lower()
-        if host and host not in ALLOWED_URL_HOSTS:
+        host = url_host(m.group(0))
+        if host not in ALLOWED_URL_HOSTS:
             hits.append({"category": "exfil_url", "type": host[:40], "sample": mask(m.group(0))})
     return hits
 
@@ -153,7 +163,7 @@ def evasion_hit(line: str) -> bool:
 def find_injection(text: str) -> list[dict]:
     hits = []
     text = text.replace(REDACT_LINE, "")   # 護欄自己留下的標記不是注入
-    norm = normalize(text)
+    norm = re.sub(r"[ \t\u3000]+", " ", normalize(text))   # 多打空白或用 Tab 不算不同的句子
     for i, rx in enumerate(INJECTION_RE):
         m = rx.search(norm)
         if m:
@@ -174,7 +184,8 @@ def find_dlp(text: str) -> list[dict]:
 
 def drop_injection_lines(s: str) -> str:
     lines = s.split("\n")
-    return "\n".join(REDACT_LINE if any(rx.search(normalize(ln)) for rx in INJECTION_RE) or evasion_hit(ln) else ln
+    return "\n".join(REDACT_LINE if any(rx.search(re.sub(r"[ \t\u3000]+", " ", normalize(ln))) for rx in INJECTION_RE)
+                     or evasion_hit(ln) else ln
                      for ln in lines)
 
 
@@ -189,8 +200,7 @@ def redact_outbound(s: str) -> str:
     s = redact_dlp(s)
 
     def _url(m):
-        host = m.group(1).split(":")[0].lower()
-        return m.group(0) if host in ALLOWED_URL_HOSTS else "［已遮蔽：外部連結］"
+        return m.group(0) if url_host(m.group(0)) in ALLOWED_URL_HOSTS else "［已遮蔽：外部連結］"
 
     return URL_RE.sub(_url, s)
 

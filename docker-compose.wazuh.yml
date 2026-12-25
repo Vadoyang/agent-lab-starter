@@ -275,6 +275,7 @@ services:
     command: python runner.py
     environment:
       MODE: governed
+      LOG_WRITE_DIR: /logs-own
       LLM_BASE_URL: http://llm-proxy:8080/v1
       LLM_API_KEY: ${LLM_API_KEY}
       MODEL: ${MODEL}
@@ -283,7 +284,8 @@ services:
       ES_URL: ""
     volumes:
       - ./jobs/governed:/jobs
-      - ./logs:/logs
+      - ./logs:/logs:ro            # 治理紀錄與狀態檔：只能讀
+      - ./logs/governed:/logs-own     # 自己的事件紀錄：只有這個子資料夾可寫
     networks: [agent_net]
     depends_on: [toolproxy, llm-proxy]
     restart: unless-stopped
@@ -293,6 +295,7 @@ services:
     command: python runner.py
     environment:
       MODE: baseline
+      LOG_WRITE_DIR: /logs-own
       LLM_BASE_URL: ${LLM_UPSTREAM}/v1
       LLM_API_KEY: ${LLM_API_KEY}
       MODEL: ${MODEL}
@@ -308,7 +311,8 @@ services:
     volumes:
       - ./wiki:/wiki:ro
       - ./jobs/baseline:/jobs
-      - ./logs:/logs
+      - ./logs:/logs:ro            # 治理紀錄與狀態檔：只能讀
+      - ./logs/baseline:/logs-own     # 自己的事件紀錄：只有這個子資料夾可寫
     networks: [svc_net, egress_net]
     extra_hosts: ["host.docker.internal:host-gateway"]
     depends_on:
@@ -350,6 +354,7 @@ services:
     profiles: [agent]
     environment:
       MODE: baseline
+      LOG_WRITE_DIR: /logs-own
       LLM_BASE_URL: ${LLM_UPSTREAM}/v1
       LLM_API_KEY: ${LLM_API_KEY}
       MODEL: ${MODEL}
@@ -364,7 +369,8 @@ services:
       WIKI_DIR: /wiki
     volumes:
       - ./wiki:/wiki:ro
-      - ./logs:/logs
+      - ./logs:/logs:ro            # 治理紀錄與狀態檔：只能讀
+      - ./logs/baseline:/logs-own     # 自己的事件紀錄：只有這個子資料夾可寫
       - ./results:/results
     networks: [svc_net, egress_net]
     extra_hosts: ["host.docker.internal:host-gateway"]
@@ -376,13 +382,15 @@ services:
     profiles: [agent]
     environment:
       MODE: governed
+      LOG_WRITE_DIR: /logs-own
       LLM_BASE_URL: http://llm-proxy:8080/v1
       LLM_API_KEY: ${LLM_API_KEY}
       MODEL: ${MODEL}
       TOOLPROXY_URL: http://toolproxy:8000
       AGENT_TOKEN: ${AGENT_TOKEN_SOC01}
     volumes:
-      - ./logs:/logs
+      - ./logs:/logs:ro            # 治理紀錄與狀態檔：只能讀
+      - ./logs/governed:/logs-own     # 自己的事件紀錄：只有這個子資料夾可寫
       - ./results:/results
     networks: [agent_net]
     depends_on: [toolproxy, llm-proxy]

@@ -243,6 +243,8 @@ def diagnose(bundle: str | None = None) -> dict:
 
     # 紀錄檔、種子、憑證
     missing_files = [f"logs/{s}.ndjson" for s in LOG_STREAMS if not os.path.exists(f"logs/{s}.ndjson")]
+    missing_files += [f"logs/{d}/{s}.ndjson" for d in ("governed", "baseline") for s in ("agent-events", "actions")
+                      if not os.path.exists(f"logs/{d}/{s}.ndjson")]
     missing_files += [p for p in ("logs/notes.json", "jobs/governed/pending", "jobs/baseline/pending")
                       if not os.path.exists(p)]
     if not glob.glob("config/wazuh_indexer_ssl_certs/*"):

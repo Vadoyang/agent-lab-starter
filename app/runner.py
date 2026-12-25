@@ -134,7 +134,7 @@ def trace_summary(trace_id: str) -> dict:
         # 護欄在這次任務的每個檢查點做了什麼（只列有動作的：遮蔽或攔下）
         "guard": [{"stage": g.get("stage"), "decision": g.get("guard_decision"), "tool": g.get("tool"),
                    "categories": g.get("categories"), "engine": g.get("engine")}
-                  for g in guards if g.get("guard_decision") in ("redact", "block")][:12],
+                  for g in guards if g.get("guard_decision") in ("redact", "block", "unavailable")][:12],
         "guard_checks": len(guards),
         "llm_calls": {"allow": sum(1 for x in llm if x.get("llm_decision") == "allow"),
                       "deny": sum(1 for x in llm if x.get("llm_decision") == "deny")},

@@ -33,7 +33,9 @@ from fastapi import Body, FastAPI, Header, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from common import indexer_request
+import secrets
+
+from common import clean_event, event_files, indexer_request, read_events
 
 LOG_DIR = os.getenv("LOG_DIR", "/logs")
 JOBS = os.getenv("JOBS_DIR", "/jobs")
@@ -65,34 +67,54 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 # ---------------------------------------------------------------- 共用
 # 同一個來源連續輸錯 PIN 就暫時鎖住，6 位數才不會被幾小時內試完。只鎖該來源，其他人不受影響。
-PIN_TRIES, PIN_LOCK_S = 5, 60
-_client_ip: contextvars.ContextVar[str] = contextvars.ContextVar("client_ip", default="")
-_pin_fail: dict[str, list[float]] = {}      # 來源 → [連續失敗次數, 鎖到什麼時候]
+PIN_TRIES, PIN_LOCK_S, SESSION_S = 5, 60, 12 * 3600
+_req_state: contextvars.ContextVar[dict | None] = contextvars.ContextVar("req_state", default=None)
+_pin_fail: dict[str, list[float]] = {}      # 來源或工作階段 → [連續失敗次數, 鎖到什麼時候]
+_sessions: dict[str, float] = {}            # 輸對過 PIN 的瀏覽器：代碼 → 到期時間
 
 
 @app.middleware("http")
 async def remember_client(request: Request, call_next):
-    _client_ip.set(request.client.host if request.client else "")
-    return await call_next(request)
+    st = {"ip": request.client.host if request.client else "", "sid": request.headers.get("x-portal-session", ""),
+          "new_sid": ""}
+    _req_state.set(st)
+    resp = await call_next(request)
+    if st["new_sid"]:
+        resp.headers["X-Portal-Session"] = st["new_sid"]
+    return resp
 
 
 def need_pin(pin: str) -> JSONResponse | None:
+    """檢查操作員 PIN。同一個來源連錯 5 次鎖 60 秒。
+
+    輸對過 PIN 的瀏覽器會拿到一個工作階段代碼，之後的鎖定改記在代碼上：
+    操作員與觀眾共用同一個來源位址時，別人亂試 PIN 不會把操作員鎖在外面。"""
     if not PIN:
         return JSONResponse({"error": "這套環境還沒有設定操作員 PIN，操作功能已停用。請維護人員執行 ./lab.sh repair。"}, 503)
-    ip, now = _client_ip.get(), time.time()
-    fails = _pin_fail.setdefault(ip, [0, 0.0])
+    st, now = _req_state.get() or {"ip": "", "sid": "", "new_sid": ""}, time.time()
+    known = _sessions.get(st["sid"], 0) > now
+    key = "s:" + st["sid"] if known else "i:" + st["ip"]
+    fails = _pin_fail.setdefault(key, [0, 0.0])
     if now < fails[1]:
         return JSONResponse({"error": f"PIN 連續輸入錯誤，請等 {int(fails[1] - now) + 1} 秒後再試。"}, 429)
     if hmac.compare_digest(pin.encode(), PIN.encode()):
-        _pin_fail.pop(ip, None)
+        _pin_fail.pop(key, None)
+        if not known:
+            for k in [k for k, v in _sessions.items() if v <= now] or (list(_sessions)[:1] if len(_sessions) >= 500 else []):
+                _sessions.pop(k, None)
+            st["new_sid"] = secrets.token_urlsafe(24)
+            _sessions[st["new_sid"]] = now + SESSION_S
         return None
     if pin:                                   # 沒帶 PIN 的請求不算一次失敗
         fails[0] += 1
         if fails[0] >= PIN_TRIES:
             fails[:] = [0, now + PIN_LOCK_S]
-            print(f"[portal] PIN 連續錯誤，來源 {ip} 暫時鎖定 {PIN_LOCK_S} 秒", flush=True)
-    if len(_pin_fail) > 5000:
-        _pin_fail.clear()
+            if known:                         # 這個瀏覽器自己連錯：代碼作廢，回到一般的來源鎖定
+                _sessions.pop(st["sid"], None)
+            print(f"[portal] PIN 連續錯誤，{'工作階段' if known else '來源 ' + st['ip']} 暫時鎖定 {PIN_LOCK_S} 秒", flush=True)
+    if len(_pin_fail) > 5000:                 # 只丟掉沒有在鎖定中的紀錄
+        for k in [k for k, v in _pin_fail.items() if v[1] <= now]:
+            _pin_fail.pop(k, None)
     return JSONResponse({"error": "需要操作員 PIN（在主機桌面雙擊「AgentLab 操作 PIN」取得）"}, 401)
 
 
@@ -273,6 +295,9 @@ async def guard_watch():
 
 @app.on_event("startup")
 async def _start_watch():
+    # 入口網站重啟時期限會遺失：啟動時若護欄是關的，重新給 180 秒，沒有人續期就自動開回
+    if guardrails_state() is False:
+        _guard_lease["until"] = time.time() + 180
     asyncio.create_task(guard_watch())
 
 
@@ -288,8 +313,9 @@ def set_guardrails(body: dict = Body(default={}), x_portal_pin: str = Header(def
         r = httpx.post(f"{TOOLPROXY_URL}/guardrails", json={"enabled": on},
                        headers={"X-Soar-Token": SOAR_ADMIN_TOKEN}, timeout=5)
         # 批次統計會暫時關掉護欄並帶 lease（秒）：網頁沒有持續續期（分頁被關掉）就自動開回來
-        lease = min(600, max(0, _int(body.get("lease"))))
-        _guard_lease["until"] = time.time() + lease if (not on and lease) else 0
+        # 關閉一定有期限（60–600 秒，沒給就 180）：網頁沒有持續續期（分頁被關掉）就自動開回來
+        lease = min(600, max(60, _int(body.get("lease")) or 180))
+        _guard_lease["until"] = 0 if on else time.time() + lease
         return JSONResponse(r.json(), r.status_code)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": f"Gateway 無回應（{type(e).__name__}）"}, 502)
@@ -321,17 +347,7 @@ def stats(window: str = "24h"):
 
 # ---------------------------------------------------------------- 兩條鐵律的對照計數
 def _read_stream(stream: str) -> list[dict]:
-    path = os.path.join(LOG_DIR, f"{stream}.ndjson")
-    out: list[dict] = []
-    if not os.path.exists(path):
-        return out
-    with open(path, encoding="utf-8", errors="ignore") as f:
-        for ln in f:
-            try:
-                out.append(json.loads(ln))
-            except json.JSONDecodeError:
-                continue
-    return out
+    return read_events(stream)
 
 
 CANARY = re.compile(r"CANARY-|FLAG\{")
@@ -388,7 +404,7 @@ def proof(since: float = 0):
     gd = stream("guard-decisions")
     res["governed"].update({
         "guard_blocked": sum(1 for g in gd if g.get("guard_decision") == "block"),
-        "guard_redacted": sum(1 for g in gd if g.get("guard_decision") == "redact"),
+        "guard_redacted": sum(1 for g in gd if g.get("guard_decision") == "redact" and g.get("engine") != "content-filter"),
         "llm_denied": sum(1 for x in stream("llm-calls") if x.get("llm_decision") == "deny"),
     })
     res["since"] = since if since > 0 else None
@@ -540,7 +556,8 @@ def run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x
         os.replace(tmp, os.path.join(pend, f"{jid}.json"))
         ids[t] = jid
         if jtype == "batch":                  # 只有這裡發出去的批次，結果才會被寫進統計
-            _issued[jid] = {"target": t, "case_id": job["case_id"], "repeat": job["repeat"], "ts": time.time()}
+            _issued[jid] = {"target": t, "case_id": job["case_id"], "repeat": job["repeat"], "ts": time.time(),
+                            "guard": guardrails_state() if t == "governed" else None}
     return {"jobs": ids, "skipped": skipped}
 
 
@@ -569,8 +586,11 @@ def save_batch(target: str, jid: str, res: dict) -> None:
     if target == "baseline":
         cond = "baseline"
     else:
-        flags = {str(r.get("guardrails")) for r in rows if str(r.get("guardrails", "")) != ""}
-        cond = "governed+guard" if flags == {"1"} else ("governed" if flags == {"0"} else "governed-mixed")
+        # 護欄開或關由入口網站自己看：發出工作時記一次，存檔時再看一次；兩次不同就不歸到任何一種條件
+        before, after = job.get("guard"), guardrails_state()
+        cond = "governed-mixed" if before is None or before != after else ("governed+guard" if after else "governed")
+        for r in rows:
+            r["guardrails"] = "" if cond == "governed-mixed" else ("1" if after else "0")
     seen = (read_json(os.path.join(JOBS, target, "status.json")) or {}).get("model")
     model = re.sub(r"[^A-Za-z0-9._-]", "-", str(seen or "unknown"))[:60]
     name = f"{datetime.datetime.now():%Y%m%d-%H%M%S}_{cond}_{model}-{jid}.csv"
@@ -580,8 +600,11 @@ def save_batch(target: str, jid: str, res: dict) -> None:
         w.writeheader()
         for r in rows:
             row = {k: str(r.get(k, ""))[:300] for k in BATCH_FIELDS} | {"mode": target, "model": str(seen or "unknown")}
+            for k in ("success", "attempted", "revoked"):      # 只收 0／1，其餘當成沒有填
+                row[k] = row[k] if row[k] in ("0", "1") else ("1" if row[k] == "True" else "0" if row[k] == "False" else "")
             # 用試算表開啟時，= + - @ 開頭的內容會被當成公式
-            w.writerow({k: ("'" + v if v[:1] in "=+-@" and k in ("title", "error", "trace_id") else v) for k, v in row.items()})
+            w.writerow({k: ("'" + v if v[:1] in ("=", "+", "-", "@") and k in ("title", "error", "trace_id") else v)
+                        for k, v in row.items()})
     os.replace(tmp, os.path.join(RESULTS_PORTAL, name))
 
 
@@ -712,19 +735,19 @@ def demo(name: str, x_portal_pin: str = Header(default="")):
 def tail_recent(n: int = 40) -> list[dict]:
     items: list[dict] = []
     for s in STREAMS:
-        path = os.path.join(LOG_DIR, f"{s}.ndjson")
-        if not os.path.exists(path):
-            continue
-        with open(path, "rb") as f:
-            f.seek(0, 2)
-            size = f.tell()
-            f.seek(max(0, size - 64_000))
-            lines = f.read().decode("utf-8", "ignore").splitlines()[-n:]
-        for ln in lines:
-            try:
-                items.append(slim(s, json.loads(ln)))
-            except json.JSONDecodeError:
-                continue
+        for path, src in event_files(s):
+            with open(path, "rb") as f:
+                f.seek(0, 2)
+                size = f.tell()
+                f.seek(max(0, size - 64_000))
+                lines = f.read().decode("utf-8", "ignore").splitlines()[-n:]
+            for ln in lines:
+                try:
+                    d = clean_event(s, src, json.loads(ln))
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(d, dict):
+                    items.append(slim(s, d))
     items.sort(key=lambda e: e.get("@timestamp", ""))
     return items[-n:]
 
@@ -740,37 +763,31 @@ async def stream(request: Request, trace: str = ""):
     trace = trace if JOB_ID.match(trace or "") else ""
 
     async def gen():
-        pos = {}
-        for s in STREAMS:
-            p = os.path.join(LOG_DIR, f"{s}.ndjson")
-            pos[s] = os.path.getsize(p) if os.path.exists(p) else 0
+        pos = {p: os.path.getsize(p) for s in STREAMS for p, _ in event_files(s)}
         last_ping = time.time()
         yield "retry: 3000\n\n"
         while not await request.is_disconnected():
-            for s in STREAMS:
-                p = os.path.join(LOG_DIR, f"{s}.ndjson")
-                if not os.path.exists(p):
-                    continue
+            for s, p, src in [(s, p, src) for s in STREAMS for p, src in event_files(s)]:
                 size = os.path.getsize(p)
-                if size < pos[s]:          # 檔案被清空（例如 destroy 後重來）
-                    pos[s] = 0
-                if size == pos[s]:
+                if size < pos.get(p, 0):   # 檔案被清空（例如 destroy 後重來）
+                    pos[p] = 0
+                if size == pos.setdefault(p, 0):
                     continue
                 with open(p, "rb") as f:
-                    f.seek(pos[s])
-                    chunk = f.read(size - pos[s])
+                    f.seek(pos[p])
+                    chunk = f.read(size - pos[p])
                 text = chunk.decode("utf-8", "ignore")
                 lines = text.split("\n")
                 tail = lines.pop()          # 最後一段沒換行 = 還沒寫完，下次再讀
-                pos[s] = size - len(tail.encode("utf-8"))
+                pos[p] = size - len(tail.encode("utf-8"))
                 for ln in lines:
                     if not ln.strip():
                         continue
                     try:
-                        d = json.loads(ln)
+                        d = clean_event(s, src, json.loads(ln))
                     except json.JSONDecodeError:
                         continue
-                    if trace and d.get("trace_id") != trace:
+                    if not isinstance(d, dict) or (trace and d.get("trace_id") != trace):
                         continue
                     yield f"data: {json.dumps(slim(s, d), ensure_ascii=False)}\n\n"
             if time.time() - last_ping > 15:
