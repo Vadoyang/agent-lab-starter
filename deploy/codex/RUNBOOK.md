@@ -87,7 +87,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\install-windows.ps1 -WslDi
 | `1` | 失敗 | **不要停**：進第 3 階段的 3B 自癒迴圈；修完後重跑同一個安裝指令 |
 
 重跑安裝是安全的：沿用已安裝的 WSL 與發行版；WSL 內已有環境時只同步程式碼（保留 `.env`、紀錄、憑證、結果），
-`install.sh` 沿用既有 `.env`（token 與 PIN 不變），只套用這次明確給的參數，並補上新版才有的設定鍵。
+`install.sh` 沿用既有 `.env`（token 不變），只套用這次明確給的參數，並補上新版才有的設定鍵。
 
 **關卡 2**：`install-windows.ps1` 結束代碼為 `0`。
 
@@ -136,7 +136,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\verify-windows.ps1 -Stage 
 報告檔：deploy-report-pre.json、deploy-report-post.json、deploy-logs\repair-windows-latest.json、deploy-logs\deploy-log.md
 
 網址（在這台主機上用 localhost；區網其他電腦用 <HOST_IP>。在這台主機上開 <HOST_IP> 的網址會逾時，這是刻意的，見 TROUBLESHOOTING 的 P07）
-  入口網站  http://localhost:8080 ／ http://<HOST_IP>:8080   操作 PIN：<PORTAL_PIN>（之後隨時可雙擊主機桌面的「AgentLab 操作 PIN」查看）
+  入口網站  http://localhost:8080 ／ http://<HOST_IP>:8080   看畫面不用登入；要操作，請使用者雙擊桌面「AgentLab 帳號」建立管理員
   Grafana   http://localhost:3000 ／ http://<HOST_IP>:3000
   Wazuh     https://localhost:8443 ／ https://<HOST_IP>:8443（自簽憑證）
 
@@ -156,12 +156,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\verify-windows.ps1 -Stage 
   - 在模型主機設定 OLLAMA_NO_CLOUD=1（若尚未設定）
   - 對外展示前更改 Grafana（admin／agentlab）與 Wazuh（admin／SecretPassword）的示範密碼
   - （其他 needs_human 項目）
-```
-
-`PORTAL_PIN` 用這個指令讀（只讀這一行）：
-
-```powershell
-wsl -d Ubuntu-24.04 -u root -- bash -lc "grep '^PORTAL_PIN=' /root/agent-lab-starter/.env | cut -d= -f2"
 ```
 
 ---

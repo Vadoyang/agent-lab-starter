@@ -243,7 +243,7 @@ def diagnose(bundle: str | None = None) -> dict:
         missing = sorted(example - set(env))
         if missing:
             issue("D15", "warn", ".env 缺少新版設定鍵", "F15", missing)
-        weak = [k for k in ("AGENT_TOKEN_SOC01", "SOAR_ADMIN_TOKEN", "DB_RO_PASSWORD", "PORTAL_PIN")
+        weak = [k for k in ("AGENT_TOKEN_SOC01", "SOAR_ADMIN_TOKEN", "DB_RO_PASSWORD", "PORTAL_SERVICE_TOKEN")
                 if not env.get(k) or env.get(k, "").startswith("change-me")]
         if weak:
             issue("D16", "error", ".env 的憑證仍是預設值或空白", "M16", weak)
@@ -502,7 +502,7 @@ def apply_fix(fix: str, rep: dict) -> None:
         ok_all, last = False, ""
         for attempt in range(1, 10):
             st, body = http_json(f"http://localhost:{port}/api/reset", "POST", {},
-                                 {"X-Portal-Pin": env.get("PORTAL_PIN", "")})
+                                 {"X-Portal-Service": env.get("PORTAL_SERVICE_TOKEN", "")})
             results = body.get("unrevoked", []) if isinstance(body, dict) else []
             ok_all = st == 200 and all(r.get("ok") for r in results)
             last = f"HTTP {st} {results}"

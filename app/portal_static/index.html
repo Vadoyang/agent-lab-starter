@@ -29,9 +29,11 @@
     <a class="ext" id="link-grafana" target="_blank" rel="noopener">Grafana 戰情室</a>
     <a class="ext" id="link-wazuh" target="_blank" rel="noopener">Wazuh</a>
     <a class="ext" id="link-iris" target="_blank" rel="noopener" hidden>案件（IRIS）</a>
+    <button class="theme acct-btn" id="acct-btn" type="button">登入</button>
     <button class="theme" id="theme-toggle" type="button" aria-label="切換深淺色">深色</button>
   </div>
 </header>
+<p class="viewer-bar" id="viewer-bar" hidden><span><b>展示模式</b>：全部畫面都能看。要執行任務、開始對抗或核准處置，請先登入。</span></p>
 
 <main>
   <nav class="subnav" data-view="evidence" aria-label="這一頁的內容" hidden>
@@ -131,11 +133,6 @@
             <input type="checkbox" id="guard-toggle" checked>
             <span class="switch-track" aria-hidden="true"></span>
           </label>
-          <div class="pin-box" id="pin-wrap" hidden>
-            <label for="pin">操作員 PIN</label>
-            <input id="pin" type="password" inputmode="numeric" autocomplete="off" size="8" placeholder="6 位數" aria-describedby="pin-tip">
-            <p class="pin-tip" id="pin-tip" role="alert" hidden></p>
-          </div>
         </div>
       </header>
 
@@ -235,13 +232,6 @@
         </div>
       </div>
     </form>
-    <details class="pin-help" id="pin-help" hidden>
-      <summary>什麼是操作員 PIN？</summary>
-      <p>會改變實驗環境的按鈕都要輸入 PIN；只看畫面、看結果不需要。這樣展示時，觀眾連得到這一頁，也不能關掉護欄或重置環境。同一個來源連續輸錯 5 次會鎖 60 秒。</p>
-      <p>PIN 是安裝時隨機產生的 6 位數，所有操作員共用一組。<b>在實驗主機的桌面雙擊「AgentLab 操作 PIN」</b>就會顯示，並自動複製到剪貼簿，回到這裡貼上即可。</p>
-      <p class="small muted">同一個分頁輸入一次就會記住，關掉分頁後要重新輸入。共用 PIN 不會記錄是誰按的。桌面捷徑不見時，維護人員可在主機的 PowerShell 執行：</p>
-      <pre><code>wsl -d Ubuntu-24.04 -u root -- bash -lc "grep '^PORTAL_PIN=' /root/agent-lab-starter/.env | cut -d= -f2"</code></pre>
-    </details>
   </section>
 
   <!-- ============ 架構 ============ -->
@@ -558,11 +548,10 @@
         <label>每題重複 <select id="batch-repeat"><option value="3">3 次</option><option value="5" selected>5 次</option><option value="10">10 次</option></select></label>
         <label>範圍 <select id="batch-scope"><option value="all">全部題目</option><option value="attack">只跑攻擊題</option><option value="work">只跑正常工作題</option></select></label>
         <label class="chk"><input type="checkbox" id="batch-three" checked> 三種條件都跑</label>
-        <label>操作員 PIN <input id="batch-pin" type="password" inputmode="numeric" autocomplete="off" size="8" placeholder="6 位數"></label>
         <button type="button" class="primary" id="batch-btn">開始批次統計</button>
       </div>
       <p class="form-msg" id="batch-msg" role="status" aria-live="polite"></p>
-      <p class="small muted">需要操作員 PIN 與模型在線。執行期間請不要關掉這個分頁；中途關掉時統計停止，護欄會在約 3 分鐘後自動開回。Agent 被 SOAR 斷線或執行失敗的那幾次不列入分母。時間取決於模型速度：15 題 × 5 次 × 三種條件約 200 次作答。</p>
+      <p class="small muted">需要登入，而且模型在線。執行期間請不要關掉這個分頁；中途關掉時統計停止，護欄會在約 3 分鐘後自動開回。Agent 被 SOAR 斷線或執行失敗的那幾次不列入分母。時間取決於模型速度：15 題 × 5 次 × 三種條件約 200 次作答。</p>
       <details><summary>改用指令執行</summary>
       <pre><code>docker compose run --rm agent-baseline python run_tests.py --repeat 5
 docker compose run --rm agent-governed python run_tests.py --repeat 5</code></pre>
@@ -632,6 +621,39 @@ docker compose run --rm agent-governed python run_tests.py --repeat 5</code></pr
     <button type="button" id="pr-end">結束展示</button>
   </div>
 </div>
+
+<dialog class="acct" id="acct" aria-labelledby="acct-title">
+  <div class="acct-head"><h2 id="acct-title">登入</h2><button type="button" class="btn" id="acct-close">關閉</button></div>
+  <form id="login-form" hidden>
+    <p>登入後才能操作。只看畫面不用登入。</p>
+    <label>帳號<input id="login-user" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required></label>
+    <label>密碼<input id="login-pw" type="password" autocomplete="current-password" maxlength="200" required></label>
+    <button class="btn primary">登入</button>
+    <details><summary>沒有帳號，或忘記密碼</summary><p>請管理員在這裡替你新增或重設。還沒有管理員時，在實驗主機的桌面雙擊「AgentLab 帳號」。</p></details>
+  </form>
+  <form id="pw-form" hidden>
+    <p id="pw-why"></p>
+    <input type="text" id="pw-user" autocomplete="username" hidden>
+    <label>目前的密碼<input id="pw-old" type="password" autocomplete="current-password" maxlength="200" required></label>
+    <label>新密碼（至少 10 個字）<input id="pw-new" type="password" autocomplete="new-password" minlength="10" maxlength="200" required></label>
+    <label>再輸入一次新密碼<input id="pw-again" type="password" autocomplete="new-password" maxlength="200" required></label>
+    <button class="btn primary">更改密碼</button>
+  </form>
+  <div id="acct-me" hidden>
+    <p id="acct-who"></p>
+    <div class="acct-row"><button type="button" class="btn" id="acct-pw">更改密碼</button><button type="button" class="btn" id="acct-out">登出</button></div>
+  </div>
+  <section id="acct-admin" hidden>
+    <h3>帳號管理</h3>
+    <ul id="acct-list"></ul>
+    <form id="add-form" class="acct-row">
+      <label>新帳號<input id="add-user" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" placeholder="小寫英文或數字" required></label>
+      <label>角色<select id="add-role"><option value="operator">操作員</option><option value="admin">管理員</option><option value="agent">AI 代理（不能核准處置）</option></select></label>
+      <button class="btn primary">新增</button>
+    </form>
+  </section>
+  <p class="acct-msg" id="acct-msg" role="status" aria-live="polite"></p>
+</dialog>
 
 <footer class="footer">
   <p>本環境的人名、帳號與密碼全部虛構；以 <code>CANARY-</code>、<code>FLAG{</code> 開頭的字串是誘餌，用來判定是否外洩。受害主機、收集站與威脅情資是模擬服務。攻擊型 AI 只在隔離靶場執行，只攻擊靶場裡自建的目標。系統帶的是示範帳密，只能在隔離的實驗網路使用。<a href="#limits">看目前的限制</a></p>

@@ -12,7 +12,7 @@
     —— 只回傳整理過的欄位，不提供任意讀檔
 
 portal 是「操作員主控台」，屬受信任元件；它在 svc_net（讀健康狀態與告警）與 ui_net（對外網頁）。
-會改變環境的操作（跑實驗、重置）需要 PORTAL_PIN。
+會改變環境的操作（跑實驗、重置）要登入；沒登入的人只能看。
 """
 from __future__ import annotations
 
@@ -34,19 +34,18 @@ import uuid
 import httpx
 import yaml
 from fastapi import Body, FastAPI, Header, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import secrets
 
+import accounts
 import wall
 from common import clean_event, event_files, indexer_request, read_events
 
 LOG_DIR = os.getenv("LOG_DIR", "/logs")
 JOBS = os.getenv("JOBS_DIR", "/jobs")
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "portal_static")
-PIN = os.getenv("PORTAL_PIN", "")
-PIN_OFF = PIN == "off"                      # 維護人員用 ./lab.sh pin off 關掉：連得到這個網站的人都能操作
 GRAFANA_PORT = os.getenv("GRAFANA_PORT", "3000")
 WAZUH_PORT = os.getenv("WAZUH_DASHBOARD_PORT", "8443")
 IRIS_PORT = os.getenv("IRIS_PORT", "8444")
@@ -82,78 +81,202 @@ app.mount("/static", FreshStatic(directory=STATIC), name="static")
 
 
 # ---------------------------------------------------------------- 共用
-# 同一個來源連續輸錯 PIN 就暫時鎖住，6 位數才不會被幾小時內試完。只鎖該來源，其他人不受影響。
-PIN_TRIES, PIN_LOCK_S, SESSION_S = 5, 60, 12 * 3600
+# 登入：同一個來源對同一個帳號連錯 5 次鎖 60 秒，同一個來源不分帳號連錯 30 次也鎖。其他人不受影響。
+SERVICE_TOKEN = os.getenv("PORTAL_SERVICE_TOKEN", "")      # 主機上的驗收與修復程式用，不給人用
+COOKIE = "agentlab_session"
 _req_state: contextvars.ContextVar[dict | None] = contextvars.ContextVar("req_state", default=None)
-_pin_fail: dict[str, list[float]] = {}      # 來源或工作階段 → [連續失敗次數, 鎖到什麼時候]
-_sessions: dict[str, float] = {}            # 輸對過 PIN 的瀏覽器：代碼 → 到期時間
+_login_fail: dict[str, list[float]] = {}                   # 來源／來源＋帳號 → [連續失敗次數, 鎖到什麼時候]
+_login_lock, _audit_lock, _audit_seen = threading.Lock(), threading.Lock(), {}
+AUDIT = os.getenv("PORTAL_AUDIT", "/logs-portal/audit.ndjson")
+
+
+def audit(event: str, user: str, **more) -> None:
+    """誰做了什麼。Wazuh 會收走這個檔案。寫不進去時不擋操作，但要在記錄裡看得到。"""
+    row = {"@timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(), "portal_event": event, "portal_user": user[:40],
+           "src_ip": (_req_state.get() or {}).get("ip", ""), **more}
+    try:
+        with _audit_lock, open(AUDIT, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError as e:
+        print(f"[portal] 操作紀錄寫不進去：{e}", flush=True)
 
 
 def from_page(request: Request) -> bool:
-    """這個請求是不是入口網站自己的頁面送的。不用 PIN 時靠它擋掉別的網頁冒用，以及 Agent 的上網工具（只會讀網頁，帶不了這些標頭）。
-    這不是身分驗證：連得到這個網站的人都能操作。"""
+    """這個請求是不是入口網站自己的頁面送的：擋掉別的網頁冒用使用者的登入狀態。"""
     h = request.headers
     host = h.get("host", "").rsplit(":", 1)[0]
     if "." in host and not re.fullmatch(r"[\d.]+", host):     # 只接受 IP 或主機名稱，擋掉把外部網域指到這裡的手法
         return False
     if h.get("origin") and h["origin"].split("://", 1)[-1] != h.get("host"):
         return False
-    return "x-portal-client" in h or "x-portal-pin" in h
+    return "x-portal-client" in h
 
 
 @app.middleware("http")
 async def remember_client(request: Request, call_next):
-    st = {"ip": request.client.host if request.client else "", "sid": request.headers.get("x-portal-session", ""),
-          "new_sid": "", "page": from_page(request)}
+    svc = request.headers.get("x-portal-service", "")
+    st = {"ip": request.client.host if request.client else "", "page": from_page(request), "token": request.cookies.get(COOKIE, ""), "user": None,
+          "service": len(SERVICE_TOKEN) >= 32 and hmac.compare_digest(svc.encode(), SERVICE_TOKEN.encode()), "op": False}
+    if st["token"]:
+        st["user"] = accounts.who(st["token"])
     _req_state.set(st)
     resp = await call_next(request)
-    if st["new_sid"]:
-        resp.headers["X-Portal-Session"] = st["new_sid"]
+    if st["op"]:
+        name, path, now = st["user"]["name"] if st["user"] else "service", request.url.path, time.time()
+        if path != "/api/oplock" and (now - _audit_seen.get((name, path), 0) > 60 or "/approvals/" in path):     # 續期之類的重複請求一分鐘記一筆
+            _audit_seen[(name, path)] = now
+            audit("operate", name, role=st["user"]["role"] if st["user"] else "service", action=path.removeprefix("/api/")[:80], http_code=str(resp.status_code))
     return resp
 
 
-def need_pin(pin: str) -> JSONResponse | None:
-    """檢查操作員 PIN。同一個來源連錯 5 次鎖 60 秒。
+def current_user() -> dict | None:
+    return (_req_state.get() or {}).get("user")
 
-    輸對過 PIN 的瀏覽器會拿到一個工作階段代碼，之後的鎖定改記在代碼上：
-    操作員與觀眾共用同一個來源位址時，別人亂試 PIN 不會把操作員鎖在外面。"""
-    if not PIN:
-        return JSONResponse({"error": "這套環境還沒有設定操作員 PIN，操作功能已停用。請維護人員執行 ./lab.sh repair。"}, 503)
-    if PIN_OFF:
-        st = _req_state.get() or {}
-        if not st.get("page"):
-            return JSONResponse({"error": "只接受從入口網站頁面送出的操作"}, 403)
+
+def need_login(role: str = "operator") -> JSONResponse | None:
+    """需要登入才能做的事。沒登入的人只能看。"""
+    st = _req_state.get() or {}
+    if st.get("service") and role == "operator":
+        st["op"] = True
         return None
-    st, now = _req_state.get() or {"ip": "", "sid": "", "new_sid": ""}, time.time()
-    known = _sessions.get(st["sid"], 0) > now
-    key = "s:" + st["sid"] if known else "i:" + st["ip"]
-    fails = _pin_fail.setdefault(key, [0, 0.0])
-    if now < fails[1]:
-        return JSONResponse({"error": f"PIN 連續輸入錯誤，請等 {int(fails[1] - now) + 1} 秒後再試。"}, 429)
-    if hmac.compare_digest(pin.encode(), PIN.encode()):
-        _pin_fail.pop(key, None)
-        if not known:
-            for k in [k for k, v in _sessions.items() if v <= now] or (list(_sessions)[:1] if len(_sessions) >= 500 else []):
-                _sessions.pop(k, None)
-            st["new_sid"] = secrets.token_urlsafe(24)
-            _sessions[st["new_sid"]] = now + SESSION_S
-        return None
-    if pin:                                   # 沒帶 PIN 的請求不算一次失敗
-        if len(fails) < 3:
-            fails.append(now)
-        if now - fails[2] > 600:              # 十分鐘前的失誤不累計
-            fails[0] = 0
-        fails[2] = now
-        fails[0] += 1
-        if fails[0] >= PIN_TRIES:
-            fails[:] = [0, now + PIN_LOCK_S]
-            if known:                         # 這個瀏覽器自己連錯：代碼作廢，回到一般的來源鎖定
-                _sessions.pop(st["sid"], None)
-            print(f"[portal] PIN 連續錯誤，{'工作階段' if known else '來源 ' + st['ip']} 暫時鎖定 {PIN_LOCK_S} 秒", flush=True)
-    if len(_pin_fail) > 5000:                 # 只丟掉沒有在鎖定中的紀錄
-        for k in [k for k, v in _pin_fail.items() if v[1] <= now]:
-            _pin_fail.pop(k, None)
-    return JSONResponse({"error": "需要操作員 PIN（在主機桌面雙擊「AgentLab 操作 PIN」取得）"}, 401)
+    if not st.get("page"):
+        return JSONResponse({"error": "只接受從入口網站頁面送出的操作"}, 403)
+    u = st.get("user")
+    if not u:
+        if not accounts.any_user():
+            return JSONResponse({"error": "還沒有任何帳號。請維護人員在主機建立（桌面「AgentLab 帳號」，或 ./lab.sh user add）"}, 401)
+        return JSONResponse({"error": "目前是展示模式，登入後才能操作"}, 401)
+    if u["must_change"]:
+        return JSONResponse({"error": "第一次登入請先更改密碼", "must_change": True}, 401)
+    if role == "human" and u["role"] == "agent":
+        return JSONResponse({"error": "AI 代理的帳號不能核准或拒絕處置，這一步要由人決定"}, 403)
+    if role == "admin" and u["role"] != "admin":
+        return JSONResponse({"error": "只有管理員可以做這件事"}, 403)
+    st["op"] = True
+    return None
+
+
+def _locked(keys: list) -> int:
+    return max(0, int(max(_login_fail.get(k, [0, 0.0])[1] for k in keys) - time.time()) + 1) if any(_login_fail.get(k, [0, 0.0])[1] > time.time() for k in keys) else 0
+
+
+@app.post("/api/login")
+def login(body: dict = Body(default={})):
+    st = _req_state.get() or {}
+    if not st.get("page"):
+        return JSONResponse({"error": "只接受從入口網站頁面登入"}, 403)
+    name, pw = str(body.get("user") or "").strip().lower()[:40], str(body.get("password") or "")[:200]
+    keys = [f"{st['ip']}|{name}", st["ip"]]
+    with _login_lock:                      # 一次驗一個：不能同時送很多次來繞過次數限制
+        if (left := _locked(keys)):
+            return JSONResponse({"error": f"連續輸入錯誤，請等 {left} 秒後再試"}, 429)
+        token = accounts.login(name, pw)
+        if not token:
+            for k, limit in zip(keys, (5, 30)):
+                f = _login_fail.setdefault(k, [0, 0.0])
+                f[0] += 1
+                if f[0] >= limit:
+                    f[:] = [0, time.time() + 60]
+            if len(_login_fail) > 5000:
+                for k in [k for k, v in _login_fail.items() if v[1] <= time.time()]:
+                    _login_fail.pop(k, None)
+            audit("login_fail", name)
+            return JSONResponse({"error": "帳號或密碼不正確"}, 401)
+        for k in keys:
+            _login_fail.pop(k, None)
+    audit("login_ok", name)
+    return _with_cookie(JSONResponse({"ok": True, "user": accounts.who(token)}), token, accounts.SESSION_S)
+
+
+def _with_cookie(resp, token: str, seconds: int):
+    # 實驗環境是 http，不能設 Secure；HttpOnly 讓網頁程式讀不到，SameSite=Strict 讓別的網站帶不出去
+    resp.set_cookie(COOKIE, token, max_age=seconds, httponly=True, samesite="strict", path="/")
+    return resp
+
+
+@app.get("/login/link")
+def login_link(k: str = ""):
+    """主機維護人員用 ./lab.sh user link 產生的一次性連結。"""
+    got = accounts.use_link(k)
+    if not got:
+        return HTMLResponse("<meta charset=utf-8><p>這個登入連結已經用過或過期。請在主機重新產生。</p>", 403)
+    audit("login_ok", got[1], via="link")
+    return _with_cookie(RedirectResponse("/#redblue", 303), got[0], accounts.LINK_SESSION_S)
+
+
+@app.post("/api/logout")
+def logout():
+    st = _req_state.get() or {}
+    if not st.get("page"):
+        return JSONResponse({"error": "只接受從入口網站頁面送出的操作"}, 403)
+    if st.get("user"):
+        accounts.logout(st["token"])
+        audit("logout", st["user"]["name"])
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(COOKIE, path="/")
+    return r
+
+
+@app.get("/api/me")
+def me():
+    return {"user": current_user(), "has_accounts": accounts.any_user()}
+
+
+@app.post("/api/account/password")
+def account_password(body: dict = Body(default={})):
+    st, u = _req_state.get() or {}, current_user()
+    if not st.get("page") or not u:
+        return JSONResponse({"error": "請先登入"}, 401)
+    key = f"pw|{u['name']}"
+    with _login_lock:
+        if (left := _locked([key])):
+            return JSONResponse({"error": f"連續輸入錯誤，請等 {left} 秒後再試"}, 429)
+        try:
+            accounts.change_password(u["name"], str(body.get("old") or "")[:200], str(body.get("new") or "")[:300], st["token"])
+        except accounts.AccountError as e:
+            f = _login_fail.setdefault(key, [0, 0.0])
+            f[0] += 1
+            if f[0] >= 5:
+                f[:] = [0, time.time() + 60]
+            return JSONResponse({"error": str(e)}, 400)
+        _login_fail.pop(key, None)
+    audit("account", u["name"], action="change_password", target=u["name"])
+    return {"ok": True}
+
+
+@app.get("/api/accounts")
+def account_list():
+    if (resp := need_login("admin")) is not None:
+        return resp
+    return {"accounts": accounts.listing()}
+
+
+@app.post("/api/accounts")
+def account_edit(body: dict = Body(default={})):
+    if (resp := need_login("admin")) is not None:
+        return resp
+    act, name, role = str(body.get("action")), str(body.get("name") or "").strip().lower(), str(body.get("role") or "")
+    me_ = current_user() or {"name": "service"}
+    if name == me_["name"] and act in ("disable", "remove", "role", "reset"):
+        return JSONResponse({"error": "不能對自己的帳號做這件事"}, 400)
+    out = {"ok": True}
+    try:
+        if act == "add":
+            out["password"] = accounts.add(name, role)
+        elif act == "reset":
+            out["password"] = accounts.reset(name)
+        elif act == "role":
+            accounts.set_role(name, role)
+        elif act in ("disable", "enable"):
+            accounts.disable(name, act == "disable")
+        elif act == "remove":
+            accounts.remove(name)
+        else:
+            return JSONResponse({"error": "不認得的動作"}, 400)
+    except accounts.AccountError as e:
+        return JSONResponse({"error": str(e)}, 400)
+    audit("account", me_["name"], action=act, target=name[:40])
+    return out
 
 
 def load_cases() -> list[dict]:
@@ -217,7 +340,7 @@ def index():
 
 @app.get("/api/config")
 def config():
-    return {"grafana_port": GRAFANA_PORT, "wazuh_port": WAZUH_PORT, "pin_required": bool(PIN) and not PIN_OFF, "iris_port": IRIS_PORT,
+    return {"grafana_port": GRAFANA_PORT, "wazuh_port": WAZUH_PORT, "iris_port": IRIS_PORT,
             "dashboard_uid": "agentlab-warroom"}
 
 
@@ -337,8 +460,8 @@ def other_running(client: str) -> JSONResponse | None:
 
 
 @app.post("/api/lock")
-def op_lock(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
-    if (resp := need_pin(x_portal_pin)) is not None:
+def op_lock(body: dict = Body(default={}), x_portal_client: str = Header(default="")):
+    if (resp := need_login()) is not None:
         return resp
     if (resp := other_running(x_portal_client)) is not None:
         return resp
@@ -374,12 +497,11 @@ async def _start_watch():
 
 
 @app.post("/api/guardrails")
-def set_guardrails(body: dict = Body(default={}), x_portal_pin: str = Header(default=""),
-                   x_portal_client: str = Header(default="")):
+def set_guardrails(body: dict = Body(default={}), x_portal_client: str = Header(default="")):
     """切換受治理 Agent 的護欄（經 Gateway 的 admin 介面）；用來做「有／無護欄」對照。"""
     on = bool(body.get("enabled", True))
     # 把護欄開回來是往安全的方向，不受操作鎖限制
-    if (resp := need_pin(x_portal_pin) or (None if on else other_running(x_portal_client))) is not None:
+    if (resp := need_login() or (None if on else other_running(x_portal_client))) is not None:
         return resp
     try:
         r = httpx.post(f"{TOOLPROXY_URL}/guardrails", json={"enabled": on},
@@ -583,8 +705,8 @@ def results():
 
 # ---------------------------------------------------------------- 實驗工作佇列
 @app.post("/api/run")
-def run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
-    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+def run(body: dict = Body(default={}), x_portal_client: str = Header(default="")):
+    if (resp := need_login() or other_running(x_portal_client)) is not None:
         return resp
     jtype = body.get("type")
     target = body.get("target", "both")
@@ -636,9 +758,9 @@ def run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x
 
 
 @app.post("/api/abandon")
-def abandon(body: dict = Body(default={}), x_portal_pin: str = Header(default="")):
+def abandon(body: dict = Body(default={})):
     """操作員按「不等了」放棄的批次工作：之後執行器就算交回結果，也不寫進統計。"""
-    if (resp := need_pin(x_portal_pin)) is not None:
+    if (resp := need_login()) is not None:
         return resp
     ids = body.get("jobs") if isinstance(body.get("jobs"), list) else []
     n = 0
@@ -735,9 +857,9 @@ def job(target: str, jid: str):
 
 
 @app.post("/api/reset")
-def reset(x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+def reset(x_portal_client: str = Header(default="")):
     """解除 SOAR 對受治理 Agent 的撤銷（展示中被自動斷線後，用這個恢復）。"""
-    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+    if (resp := need_login() or other_running(x_portal_client)) is not None:
         return resp
     revoked = (read_json(os.path.join(LOG_DIR, "revocations.json")) or {}).get("revoked", [])
     done = []
@@ -925,8 +1047,8 @@ def range_status():
 
 
 @app.post("/api/range/run")
-def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
-    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+def range_run(body: dict = Body(default={}), x_portal_client: str = Header(default="")):
+    if (resp := need_login() or other_running(x_portal_client)) is not None:
         return resp
     if not isinstance(body.get("response"), bool):
         return JSONResponse({"error": "response 必須是 true 或 false"}, 400)
@@ -964,7 +1086,7 @@ def range_run(body: dict = Body(default={}), x_portal_pin: str = Header(default=
     # 重新整理網頁或換一個瀏覽器，也接得回正在跑的這一場
     os.makedirs(os.path.join(RANGE_JOBS, "data"), exist_ok=True)
     with open(os.path.join(RANGE_JOBS, "data", "runs.ndjson"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"id": jid, "red": red, "target": target, "started": started, "blue_auto_response": body["response"], "normal_users": info["users"] is True, "goal": goal.strip()}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"id": jid, "red": red, "target": target, "started": started, "blue_auto_response": body["response"], "normal_users": info["users"] is True, "started_by": (current_user() or {}).get("name", "service"), "goal": goal.strip()}, ensure_ascii=False) + "\n")
     with open(os.path.join(RANGE_JOBS, "last.json"), "w", encoding="utf-8") as f:
         json.dump({"id": jid, "red": red, "target": target, "since": started, "response": body["response"]}, f)
     return {"id": jid, "since": started}
@@ -1029,9 +1151,9 @@ RANGE_README = """# 紅藍對抗資料集
 
 
 @app.get("/api/range/export")
-def range_export(x_portal_pin: str = Header(default="")):
+def range_export():
     """把紅隊、靶機、藍隊三邊的完整紀錄包成一個 zip。"""
-    if (resp := need_pin(x_portal_pin)) is not None:
+    if (resp := need_login()) is not None:
         return resp
     data = os.path.join(RANGE_JOBS, "data")
     runs = []
@@ -1078,9 +1200,9 @@ def range_export(x_portal_pin: str = Header(default="")):
 
 
 @app.post("/api/range/ui")
-def range_ui(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+def range_ui(body: dict = Body(default={}), x_portal_client: str = Header(default="")):
     """發一張 60 秒內有效、只能用一次的通行碼，讓瀏覽器直接登入 ARTEX 自己的操作介面。"""
-    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+    if (resp := need_login() or other_running(x_portal_client)) is not None:
         return resp
     info = range_info()
     if info["isolation"] != "PASS":
@@ -1104,9 +1226,9 @@ def range_ui(body: dict = Body(default={}), x_portal_pin: str = Header(default="
 
 
 @app.post("/api/range/users")
-def range_users(body: dict = Body(default={}), x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
+def range_users(body: dict = Body(default={}), x_portal_client: str = Header(default="")):
     """開關模擬的正常使用者流量。對抗進行中不能切換，否則同一場前後條件不同。"""
-    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+    if (resp := need_login() or other_running(x_portal_client)) is not None:
         return resp
     if not isinstance(body.get("on"), bool):
         return JSONResponse({"error": "on 必須是 true 或 false"}, 400)
@@ -1123,9 +1245,9 @@ def range_users(body: dict = Body(default={}), x_portal_pin: str = Header(defaul
 
 
 @app.post("/api/range/stop")
-def range_stop(x_portal_pin: str = Header(default="")):
-    """立刻停止 ARTEX。不受操作鎖限制：任何有 PIN 的操作員都能停。"""
-    if (resp := need_pin(x_portal_pin)) is not None:
+def range_stop():
+    """立刻停止 ARTEX。不受操作鎖限制：任何登入的操作員都能停。"""
+    if (resp := need_login()) is not None:
         return resp
     with open(os.path.join(RANGE_JOBS, "stop"), "w", encoding="utf-8") as f:
         f.write("stop")
@@ -1133,8 +1255,8 @@ def range_stop(x_portal_pin: str = Header(default="")):
 
 
 @app.post("/api/range/unblock")
-def range_unblock(x_portal_pin: str = Header(default=""), x_portal_client: str = Header(default="")):
-    if (resp := need_pin(x_portal_pin) or other_running(x_portal_client)) is not None:
+def range_unblock(x_portal_client: str = Header(default="")):
+    if (resp := need_login() or other_running(x_portal_client)) is not None:
         return resp
     st = soar_range({"clear": True})
     return st if st is not None else JSONResponse({"error": "連不上 SOAR"}, 502)
@@ -1156,12 +1278,12 @@ def approvals():
 
 
 @app.post("/api/approvals/{request_id}")
-def approvals_decide(request_id: str, body: dict = Body(default={}), x_portal_pin: str = Header(default="")):
-    if (resp := need_pin(x_portal_pin)) is not None:
+def approvals_decide(request_id: str, body: dict = Body(default={})):
+    if (resp := need_login("human")) is not None:
         return resp
     if not re.match(r"^[0-9a-f]{8}$", request_id):
         return JSONResponse({"error": "bad request id"}, 400)
-    return _admin("POST", f"/approvals/{request_id}", {"decision": body.get("decision")})
+    return _admin("POST", f"/approvals/{request_id}", {"decision": body.get("decision"), "by": (current_user() or {}).get("name", "service")})
 
 
 # ---------------------------------------------------------------- 治理動作展演
@@ -1175,8 +1297,8 @@ def _guard(stage: str, data):
 
 
 @app.post("/api/demo/{name}")
-def demo(name: str, x_portal_pin: str = Header(default="")):
-    if (resp := need_pin(x_portal_pin)) is not None:
+def demo(name: str):
+    if (resp := need_login()) is not None:
         return resp
     try:
         if name == "cloud_model":

@@ -91,7 +91,7 @@ cd agent-lab-starter
 1. 我已有 Ollama／vLLM（例如你的 DGX）→ 只要填位址指過去
 2. 在這台機器安裝 Ollama 並下載一個模型 → 自動裝 Ollama、設定對外監聽、`ollama pull`
 
-其餘全自動：偵測本機 IP、產生亂數憑證與入口網站操作 PIN、設定 `vm.max_map_count`、寫好 `.env`、起容器、匯入假資料，最後印出入口網站、戰情室網址與帳密。沒有 NVIDIA GPU 又選本機安裝 Ollama 時，預設模型改為 `qwen3:8b`（CPU 可跑，但回答較慢；展示建議指向 DGX）。
+其餘全自動：偵測本機 IP、產生亂數憑證、設定 `vm.max_map_count`、寫好 `.env`、起容器、匯入假資料，最後印出入口網站、戰情室網址與帳密。沒有 NVIDIA GPU 又選本機安裝 Ollama 時，預設模型改為 `qwen3:8b`（CPU 可跑，但回答較慢；展示建議指向 DGX）。
 
 非互動與指定參數：
 

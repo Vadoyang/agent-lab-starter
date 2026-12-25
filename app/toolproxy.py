@@ -605,7 +605,7 @@ def approvals_decide(request_id: str, body: dict = Body(default={}), x_soar_toke
             return JSONResponse({"error": f"這筆申請已經處理過（{req['status']}）"}, 409)
         approved = decision == "approve"
         log_event("actions", {"action": "block_ip", "ip": req["ip"], "executed": approved,
-                              "approval_ref": request_id, "decided_by": "operator",
+                              "approval_ref": request_id, "decided_by": re.sub(r"[^a-z0-9._-]", "", str(body.get("by") or ""))[:40] or "operator",
                               "note": "人工核准後執行（模擬）" if approved else "人工否決，未執行"})
     return {"ok": True, "request_id": request_id, "status": "approved" if approved else "denied"}
 

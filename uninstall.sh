@@ -87,6 +87,7 @@ do_purge(){
   echo -e "${c_r}再刪除設定檔 .env 與自簽憑證（config/wazuh_indexer_ssl_certs/）。${c_0}"
   confirm "確定連設定與憑證也刪？" || { info "保留設定與憑證。"; return; }
   rm -f .env .host_ip 2>/dev/null || true
+  rm -rf data/portal 2>/dev/null || sudo rm -rf data/portal 2>/dev/null || true   # 入口網站的帳號
   find config/wazuh_indexer_ssl_certs -type f ! -name '.gitkeep' -delete 2>/dev/null || true
   ok "已刪除 .env 與憑證。下次要重裝請重跑 ./install.sh。"
 }

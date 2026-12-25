@@ -345,7 +345,7 @@ services:
     build: ./app
     command: uvicorn portal:app --host 0.0.0.0 --port 8080 --no-proxy-headers   # 來源位址不採信 X-Forwarded-For
     environment:
-      PORTAL_PIN: ${PORTAL_PIN:-}
+      PORTAL_SERVICE_TOKEN: ${PORTAL_SERVICE_TOKEN:-}
       GUARDRAILS_DEFAULT: ${GUARDRAILS_DEFAULT:-1}
       GRAFANA_PORT: ${GRAFANA_PORT:-3000}
       WAZUH_DASHBOARD_PORT: ${WAZUH_DASHBOARD_PORT:-8443}
@@ -361,6 +361,8 @@ services:
       - "${PORTAL_PORT:-8080}:8080"
     volumes:
       - ./logs:/logs:ro
+      - ./logs/portal:/logs-portal     # 誰登入、誰做了什麼；Wazuh 會收走
+      - ./data/portal:/data-portal     # 帳號（只有入口網站的容器看得到）
       - ./jobs:/jobs
       - ./results:/results:ro   # 驗收報告與考卷結果（入口網站只讀、只回傳整理過的欄位）
       - ./results/portal:/results-portal   # 網頁上執行的批次統計；只有入口網站能寫，執行器不能

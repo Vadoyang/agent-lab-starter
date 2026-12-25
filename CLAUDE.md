@@ -20,7 +20,7 @@ Claude Code 在這個資料夾工作時，遵守的規則與其他佈署代理�
   `AGENTS.md` 裡的指令是 PowerShell 寫法，在 Git Bash 裡要改寫（例如 `$env:COMPUTERNAME` 改成 `$COMPUTERNAME`）。
   WSL 內的指令：`wsl -d Ubuntu-24.04 -u root -- bash -lc "cd /root/agent-lab-starter && ./lab.sh status"`。
 - **機密不進對話**：你讀到的內容會送進模型的對話紀錄。不要讀取或印出 `.env`、`config/wazuh_indexer_ssl_certs/` 的內容。
-  要確認某個非秘密設定，只讀那一行（例如 `grep '^MODEL=' .env`）；要告訴使用者的只有 `PORTAL_PIN`（RUNBOOK 第 4 階段的指令）。
+  要確認某個非秘密設定，只讀那一行（例如 `grep '^MODEL=' .env`）；入口網站的帳號密碼也不要讀：請使用者自己雙擊桌面「AgentLab 帳號」建立管理員，不要代為執行 `./lab.sh user first-admin`、`reset`、`add`（會把密碼印進對話），除非使用者明確要求。
 - **需要重新開機（結束代碼 3010）**：先把進度寫進 `deploy-logs\deploy-log.md`，再停下來告訴使用者：
   重開機登入後，用系統管理員身分開 PowerShell，`cd <REPO_DIR>`，執行 `claude --continue`，再貼 `deploy/codex/PROMPT.md` 的「二、重新開機之後」。
 - **把修正送回 GitHub**：分支名稱用 `deploy/fix-<yyyyMMdd>-<簡短英文描述>`，作者名照 `AGENTS.md` 設定。不可 push 到 `main`，不可自己合併 PR。

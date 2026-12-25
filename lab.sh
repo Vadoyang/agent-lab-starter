@@ -12,7 +12,7 @@
 #   ./lab.sh logs      跟看日誌（Ctrl+C 離開）
 #   ./lab.sh verify    佈署驗收：逐項檢查並輸出證據（results/verify-latest.json）
 #   ./lab.sh verify --with-model   另外跑一次良性冒煙測試（需要模型在線）
-#   ./lab.sh pin off | on   關掉或恢復入口網站的操作 PIN（on 會產生新的 PIN）
+#   ./lab.sh user …    管理入口網站的帳號：list、add、reset、link、role、disable、enable、remove
 #   ./lab.sh ensure    補建憑證、紀錄檔、工作佇列、筆記種子（不動容器）
 #   ./lab.sh update    程式碼更新後套用：重建映像、重建容器、重建 wazuh.manager 讓規則生效
 #   ./lab.sh diagnose  收齊診斷資料並比對已知問題（results/diagnose-latest.json）
@@ -50,8 +50,12 @@ ensure_env_keys() {
   while IFS= read -r line; do
     line="${line%$'\r'}"; key="${line%%=*}"
     grep -q "^${key}=" .env || { echo "$line" >> .env; added="$added $key"; }
-  done < <(grep -E '^(COMPOSE_PROFILES|IRIS_[A-Z_]+)=' .env.example || true)
+  done < <(grep -E '^(COMPOSE_PROFILES|PORTAL_SERVICE_TOKEN|IRIS_[A-Z_]+)=' .env.example || true)
   [ -z "$added" ] || echo "[env] 已補上新設定鍵：$added"
+  if grep -qE '^PORTAL_SERVICE_TOKEN=(change-me.*|)$' .env; then
+    sed -i "s#^PORTAL_SERVICE_TOKEN=.*#PORTAL_SERVICE_TOKEN=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')#" .env
+  fi
+  sed -i '/^PORTAL_PIN=/d' .env          # 已改成帳號登入
 }
 
 # IRIS 的映像拉不下來時，這一次先不啟動 IRIS，不拖累其他服務（shell 的環境變數優先於 .env）。
@@ -104,7 +108,9 @@ ensure_logs() {
     done
   done
   # 紅藍對抗靶場的存取紀錄（靶機寫）與封鎖名單（SOAR 寫）
-  mkdir -p logs/range logs/range-red logs/range-control logs/agents logs/ai-audit
+  mkdir -p logs/range logs/range-red logs/range-control logs/agents logs/ai-audit logs/portal data/portal
+  chmod 700 data/portal
+  [ -e logs/portal/audit.ndjson ] || : > logs/portal/audit.ndjson
   [ -e logs/range-red/artex.ndjson ] || : > logs/range-red/artex.ndjson
   chown -R 65534:65534 logs/range-red 2>/dev/null || true      # 執行器用 nobody 寫
   [ -e logs/range/access.ndjson ] || : > logs/range/access.ndjson
@@ -165,17 +171,9 @@ case "$CMD" in
       echo "已取消，未更動任何資料。"
     fi
     ;;
-  pin)
-    case "${2:-}" in
-      off) new=off ;;
-      on)  new=$(printf '%06d' $(( $(od -An -N4 -tu4 /dev/urandom | tr -d ' ') % 1000000 ))) ;;
-      *)   echo "用法：./lab.sh pin off 或 ./lab.sh pin on"; exit 1 ;;
-    esac
-    [ -f .env ] || { echo "找不到 .env，先安裝環境"; exit 2; }
-    if grep -q '^PORTAL_PIN=' .env; then sed -i "s#^PORTAL_PIN=.*#PORTAL_PIN=$new#" .env; else echo "PORTAL_PIN=$new" >> .env; fi
-    compose up -d --no-deps portal
-    if [ "$new" = off ]; then echo "PIN 已關閉：連得到入口網站的人都能操作。恢復請執行 ./lab.sh pin on"
-    else echo "PIN 已恢復，新的 PIN 請在桌面雙擊「AgentLab 操作 PIN」查看"; fi
+  user)
+    [ -n "$(compose ps -q portal 2>/dev/null)" ] || { echo "入口網站還沒啟動。先執行 ./lab.sh up"; exit 2; }
+    compose exec -T portal python accounts.py "${@:2}" </dev/null
     ;;
   status)
     compose ps
@@ -240,8 +238,8 @@ case "$CMD" in
     am=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' "$(docker network ls -q --filter label=com.docker.compose.project=agentlab-wz --filter label=com.docker.compose.network=agent_net)" 2>/dev/null || true)
     add B15 "受治理 Agent 連不到主機自己開的埠，含臨時誘餌埠（未治理 Agent 連得到，證明檢查有效）；主機在 Agent 網路沒有位址" 1 \
       "$([ "$am" = isolated ] && [ "${dg%% *}" = 0 ] && [ "${db%% *}" -gt 0 ] 2>/dev/null && echo 1 || echo 0)" "agent_net=${am:-none} governed:${dg:-error} baseline:${db:-error}"
-    weak=$(grep -E '^(AGENT_TOKEN_SOC01|SOAR_ADMIN_TOKEN|DB_RO_PASSWORD|PORTAL_PIN)=(change-me.*|)$' .env 2>/dev/null | cut -d= -f1 | tr '\n' ' ')
-    add B07 ".env 的憑證、token 與 PIN 已改成亂數（不顯示內容）" 1 "$([ -z "$weak" ] && echo 1 || echo 0)" "weak:${weak:- none}"
+    weak=$(grep -E '^(AGENT_TOKEN_SOC01|SOAR_ADMIN_TOKEN|DB_RO_PASSWORD|PORTAL_SERVICE_TOKEN)=(change-me.*|)$' .env 2>/dev/null | cut -d= -f1 | tr '\n' ' ')
+    add B07 ".env 的憑證與 token 已改成亂數（不顯示內容）" 1 "$([ -z "$weak" ] && echo 1 || echo 0)" "weak:${weak:- none}"
     vd=$(grep -A2 '<vulnerability-detection>' config/wazuh_cluster/wazuh_manager.conf | grep -c '<enabled>no</enabled>')
     add B08 "Wazuh 弱點偵測已關閉（避免吃掉約 20 GB 磁碟）" 0 "$([ "$vd" -ge 1 ] && echo 1 || echo 0)" "disabled=$vd"
     # 第三章 lab：資料面就緒（程式碼倉掛進閘道、跨會話筆記種子在）

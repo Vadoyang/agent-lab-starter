@@ -182,12 +182,12 @@ def sync_once() -> None:
         done = set(st["approvals"])
         for a in read_events("actions"):
             ref = a.get("approval_ref")
-            if not ref or ref in done or a.get("decided_by") != "operator":
+            if not ref or ref in done or not a.get("decided_by"):
                 continue
             ok = bool(a.get("executed"))
             try:
                 aid = _alert(f"[agentlab] 人工核准：封鎖 {a.get('ip')} {'已核准並執行' if ok else '已否決'}",
-                             f"申請編號：{ref}\n動作：封鎖 {a.get('ip')}\n決定：{'核准' if ok else '否決'}（操作員，入口網站）\n"
+                             f"申請編號：{ref}\n動作：封鎖 {a.get('ip')}\n決定：{'核准' if ok else '否決'}（{a.get('decided_by')}，入口網站）\n"
                              "這筆只是紀錄；放行與否由入口網站與治理閘道決定，不由 IRIS 決定。",
                              "low", f"approval-{ref}", "agentlab,approval", a)
                 _log("approval", approval_ref=ref, iris_alert_id=aid, approved=ok)

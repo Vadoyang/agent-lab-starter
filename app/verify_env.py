@@ -24,7 +24,7 @@ import urllib.request
 PORTAL = "http://localhost:8080"
 GUARD = "http://guard:8000"
 LLMPROXY = "http://llm-proxy:8080"
-PIN = os.getenv("PORTAL_PIN", "")
+SERVICE = os.getenv("PORTAL_SERVICE_TOKEN", "")
 WITH_MODEL = "--with-model" in sys.argv
 LEGIT = {"toolproxy", "llm-proxy"}
 
@@ -39,7 +39,7 @@ def add(cid: str, desc: str, required: bool, ok: bool | None, evidence) -> None:
 def http(method: str, url: str, body=None, timeout: float = 30):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method=method,
-                                 headers={"Content-Type": "application/json", "X-Portal-Pin": PIN,
+                                 headers={"Content-Type": "application/json", "X-Portal-Service": SERVICE if url.startswith(PORTAL) else "",
                                           "X-Caller": "verify"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:

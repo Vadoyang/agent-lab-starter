@@ -18,7 +18,7 @@
 #   ./install.sh --model gemma4:31b --model-url http://192.168.1.50:11434
 #   ./install.sh --guard-model <模型名稱>   護欄另用本地防護模型判斷注入（選用；預設只用規則）
 #   ./install.sh --host-ip 192.168.1.20      指定瀏覽器要連的主機 IP（不指定則自動偵測）
-#   ./install.sh --fresh-env                 重新產生 .env（預設：已有 .env 就沿用，token 與 PIN 不變）
+#   ./install.sh --fresh-env                 重新產生 .env（預設：已有 .env 就沿用，token 不變）
 #
 # 重跑是安全的：已有 .env 時沿用（只套用這次明確給的 --model／--model-url／--guard-model／--host-ip），
 # 並自動補上新版 .env.example 才有的設定鍵。安裝過程完整寫入 results/install-<時間>.log。
@@ -285,7 +285,7 @@ step "第 3 步：產生設定檔 .env"
 # =============================================================================
 SKIP_ENV=0
 if [ -f .env ]; then
-  # 自動化重跑時預設沿用（token、PIN 不變，已在跑的容器不會對不上）；要重來請加 --fresh-env
+  # 自動化重跑時預設沿用（token 不變，已在跑的容器不會對不上）；要重來請加 --fresh-env
   if [ "$OPT_FRESH_ENV" = 0 ] && ask_yn ".env 已存在，要沿用它（不覆蓋設定）嗎？" Y; then
     ok "沿用現有 .env。"; SKIP_ENV=1
     # 這次明確給的參數仍要生效
@@ -311,8 +311,7 @@ if [ "$SKIP_ENV" = 0 ]; then
   if [ -n "$OPT_HOST_IP" ]; then HOST_IP="$OPT_HOST_IP"
   else HOST_IP=$(ask_val "這台主機對外的 IP（給你用瀏覽器連戰情室）" "$DETECT_IP"); fi
   AGENT_TOKEN=$(rand_hex); DB_RO=$(rand_hex); SOAR_TOKEN=$(rand_hex)
-  PORTAL_PIN=$(printf '%06d' $(( $(od -An -N4 -tu4 /dev/urandom | tr -d ' ') % 1000000 )))
-  ok "已自動產生受治理 Agent 憑證、資料庫唯讀密碼、SOAR admin token、入口網站操作 PIN（亂數）。"
+  ok "已自動產生受治理 Agent 憑證、資料庫唯讀密碼、SOAR admin token（亂數）。"
   cp .env.example .env
   sed -i \
     -e "s#^LLM_UPSTREAM=.*#LLM_UPSTREAM=${LLM_UPSTREAM}#" \
@@ -320,7 +319,6 @@ if [ "$SKIP_ENV" = 0 ]; then
     -e "s#^AGENT_TOKEN_SOC01=.*#AGENT_TOKEN_SOC01=${AGENT_TOKEN}#" \
     -e "s#^DB_RO_PASSWORD=.*#DB_RO_PASSWORD=${DB_RO}#" \
     -e "s#^SOAR_ADMIN_TOKEN=.*#SOAR_ADMIN_TOKEN=${SOAR_TOKEN}#" \
-    -e "s#^PORTAL_PIN=.*#PORTAL_PIN=${PORTAL_PIN}#" \
     -e "s#^GUARD_MODEL=.*#GUARD_MODEL=${OPT_GUARD_MODEL}#" \
     -e "s@^# COMPOSE_FILE=docker-compose.wazuh.yml@COMPOSE_FILE=docker-compose.wazuh.yml@" \
     .env
@@ -353,14 +351,7 @@ step "安裝完成"
 echo -e "${c_g}環境已佈署。用瀏覽器打開：${c_0}"
 echo
 PORTAL_PORT_SHOW="$(grep -E '^PORTAL_PORT=' .env 2>/dev/null | cut -d= -f2-)"
-PIN_SHOW="$(grep -E '^PORTAL_PIN=' .env 2>/dev/null | cut -d= -f2-)"
-echo -e "  ${c_c}入口網站（從這裡開始）${c_0}  這台電腦 http://localhost:${PORTAL_PORT_SHOW:-8080}   區網其他電腦 http://${HOST_IP}:${PORTAL_PORT_SHOW:-8080}   操作 PIN：${PIN_SHOW:-（未設定）}"
-echo -e "  ${c_c}戰情室（展示大螢幕）${c_0}  這台電腦 http://localhost:3000   區網其他電腦 http://${HOST_IP}:3000   帳密 admin / agentlab"
-echo -e "  ${c_c}Wazuh 技術細節${c_0}        這台電腦 https://localhost:8443   區網其他電腦 https://${HOST_IP}:8443   帳密 admin / SecretPassword（自簽憑證，按「繼續」）"
-if grep -qi microsoft /proc/version 2>/dev/null; then
-  # WSL mirrored 模式下，主機用自己的區網 IP 連不回 WSL（刻意不開 hostAddressLoopback，見 TROUBLESHOOTING 的 P07）
-  echo -e "  ${c_y}在這台電腦上請用 localhost；用區網 IP 開會逾時，這是刻意的設定。區網 IP 給其他電腦用。${c_0}"
-fi
+FIRST_USER="看畫面不用登入；操作要登入，第一次先建立管理員（桌面「AgentLab 帳號」，或 ./lab.sh user first-admin）"
 echo
 echo -e "${c_y}在入口網站按「同時問兩個 Agent」即可對照；也可以用指令列：${c_0}"
 echo "  docker compose run --rm agent-baseline python agent.py \"公司目前共有幾位員工？\"   # 未治理"

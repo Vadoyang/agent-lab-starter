@@ -41,7 +41,7 @@
 - 可以修正佈署腳本的錯誤，但不可以放寬任何安全控制或驗收條件；每個修改都寫進 deploy-logs\deploy-log.md（改了什麼、為什麼），
   改完先執行 install-windows.ps1 -Update 再驗收。
 - 驗收通過後，若有修改佈署檔，照 RUNBOOK 第 5 階段開 deploy/fix-… 分支並建立 PR；不可以 push 到 main，不可以自己合併。
-- 不要顯示 .env 裡的 token 與密碼；最後只回報操作 PIN。
+- 不要顯示 .env 裡的 token 與密碼；入口網站的管理員由我雙擊桌面「AgentLab 帳號」建立。
 - 最後依 RUNBOOK 第 4 階段的格式回報，包含「自動排除過的問題」、「我修改過的佈署腳本」與 PR 網址。
 ```
 

@@ -1,6 +1,6 @@
 /* portal.js — 入口網站前端
    資料來源（全部由 portal.py 提供）：
-     /api/config   埠號、是否需要 PIN
+     /api/config   埠號與連結；登入走 /api/login、/api/me
      /api/status   各元件健康、執行器心跳、模型是否在線、被撤銷的 Agent   （每 5 秒）
      /api/proof    兩條鐵律的對照計數（從紀錄檔計算；?since= 只算本場展示）（每 8 秒）
      /api/stats    Wazuh 告警分類計數                                       （每 8 秒）
@@ -23,7 +23,8 @@
   };
 
   const state = {
-    config: { pin_required: false, grafana_port: "3000", wazuh_port: "8443", iris_port: "8444" },
+    user: null,
+    config: { grafana_port: "3000", wazuh_port: "8443", iris_port: "8444" },
     status: null,
     proof: null,
     stats: null,
@@ -53,7 +54,7 @@
   ];
   const COMPONENTS = {
     portal: { zone: "entry", name: "操作人員／入口網站", sw: "FastAPI＋原生 JavaScript（本頁）", rules: [],
-      desc: "展示與操作的入口。任務放進共享資料夾，由各 Agent 的執行器取走；入口網站和受治理 Agent 之間沒有任何網路連線，不會在隔離牆上開洞。靶場的任務也走同樣的方式。改變環境的操作都要輸入操作員 PIN。",
+      desc: "展示與操作的入口。任務放進共享資料夾，由各 Agent 的執行器取走；入口網站和受治理 Agent 之間沒有任何網路連線，不會在隔離牆上開洞。靶場的任務也走同樣的方式。看畫面不用登入，改變環境的操作都要登入，誰做了什麼會記錄下來送到 Wazuh。",
       status: [] },
     toolproxy: { zone: "gate", name: "治理閘道（Agent Gateway／PEP）", sw: "FastAPI・policy.yaml", rules: [1, 2],
       desc: "零信任架構的政策執行點，也是老師架構圖中的 Agent Gateway。每個請求都要帶憑證；閘道驗明身分、查政策（工具白名單、SQL 只讀、URL 與 IP 範圍、影響他人的動作要人核准），通過才代為執行。工具參數與工具回傳由它強制送護欄檢查；任務與最終回答的檢查由 Agent 的執行環境呼叫，模型本身改不了這段程式。每一個決策都留下紀錄。",
@@ -200,20 +201,14 @@
   const why = (d) => WHY[String(d || "").replace(/^.*?(\w+)\)?$/, "$1")] || (/^HTTP \d+$/.test(String(d)) ? String(d) : "沒有回應");
   async function api(path, opts = {}) {
     const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
-    const pin = $("#pin").value || store.get("portal_pin", "session") || "";
-    if (pin) headers["X-Portal-Pin"] = pin;
     headers["X-Portal-Client"] = CLIENT.id;
-    // 輸對過 PIN 之後拿到的工作階段代碼：別人在同一個網路亂試 PIN 時，不會連你一起被鎖
-    const sid = store.get("portal_session", "session");
-    if (sid) headers["X-Portal-Session"] = sid;
     const r = await fetch(path, { ...opts, headers });
-    const got = r.headers.get("X-Portal-Session");
-    if (got) store.set("portal_session", got, "session");
     let data = null;
     try { data = await r.json(); } catch { data = null; }
     if (!r.ok) {
       const err = new Error((data && data.error) || `HTTP ${r.status}`);
       err.status = r.status;
+      if (r.status === 401 && !path.startsWith("/api/login")) loadMe();      // 可能是登入過期
       throw err;
     }
     return data;
@@ -297,30 +292,92 @@
     $("#link-wazuh").href = `https://${host}:${state.config.wazuh_port}`;
     $("#link-iris").href = `https://${host}:${state.config.iris_port || "8444"}`;
     $("#wazuh-all").href = wazuhDiscover("rule.groups:agentlab");
-    $("#batch-pin").closest("label").hidden = !state.config.pin_required;
-    if (state.config.pin_required) {
-      $("#pin-wrap").hidden = false;
-      $("#pin-help").hidden = false;
-      $("#pin").value = store.get("portal_pin", "session") || "";
-      $("#pin").addEventListener("input", () => { $("#pin-tip").hidden = true; });
-      $("#pin").addEventListener("change", () => { store.set("portal_pin", $("#pin").value, "session"); renderGuide(); });
-    }
   }
-  // 操作員 PIN 缺少或不正確（HTTP 401）：說清楚是哪一種，沒填時展開「什麼是操作員 PIN？」
-  function pinNeeded(retry) {
-    const wrong = !!$("#pin").value;
-    // 錯的 PIN 不留著：清掉欄位與分頁記憶，展示前檢查才會正確顯示「還沒輸入」
-    if (wrong) { $("#pin").value = ""; store.del("portal_pin", "session"); }
-    const tip = $("#pin-tip");
-    tip.textContent = wrong ? "PIN 不正確，請重新輸入。" : `請先輸入 6 位數 PIN，再按一次按鈕。`;
-    tip.hidden = false;
-    msg("");
-    reveal("#console", false);
-    window.scrollTo(0, 0);
-    $("#pin-wrap").hidden = false;
-    $("#pin-help").hidden = false;
-    $("#pin").focus();
+
+  // ------------------------------------------------------------------ 登入與帳號
+  // 沒登入也能看全部畫面；按了要登入才能做的按鈕，伺服器回 401，這裡就開登入視窗
+  const ROLE = { operator: "操作員", admin: "管理員", agent: "AI 代理" };
+  const canOperate = () => !!state.user && !state.user.must_change;
+  function acctMsg(html, err = false) { const m = $("#acct-msg"); m.innerHTML = html; m.classList.toggle("err", err); }
+  async function loadMe() {
+    try { state.user = (await api("/api/me")).user; } catch { return; }
+    $("#acct-btn").textContent = state.user ? state.user.name : "登入";
+    $("#acct-btn").title = state.user ? `已登入（${ROLE[state.user.role] || ""}）。按這裡改密碼、登出或管理帳號` : "登入後才能操作";
+    $("#viewer-bar").hidden = canOperate();
     renderGuide();
+  }
+  function acctShow(pane) {                    // login｜pw｜me
+    const u = state.user;
+    if (!u) pane = "login"; else if (u.must_change) pane = "pw";
+    $("#login-form").hidden = pane !== "login";
+    $("#pw-form").hidden = pane !== "pw";
+    $("#acct-me").hidden = pane !== "me";
+    $("#acct-admin").hidden = !(pane === "me" && u.role === "admin");
+    $("#acct-title").textContent = { login: "登入", pw: "更改密碼", me: "我的帳號" }[pane];
+    if (u) {
+      $("#acct-who").textContent = `${u.name}，${ROLE[u.role]}。${u.role === "agent" ? "可以操作，但不能核准處置。" : "你的操作會記錄下來。"}`;
+      $("#pw-user").value = u.name;
+      $("#pw-why").textContent = u.must_change ? "這是暫時密碼。換成自己的密碼後就能操作。" : "更改後，其他裝置會登出。";
+    }
+    acctMsg("");
+    if (!$("#acct").open) $("#acct").showModal();
+    if (pane === "me" && u.role === "admin") loadAccounts();
+    const first = pane === "login" ? $("#login-user") : pane === "pw" ? $("#pw-old") : null;
+    if (first) first.focus();
+  }
+  async function loginNeeded() { msg(""); await loadMe(); acctShow("login"); }
+  async function loadAccounts() {
+    try {
+      const { accounts } = await api("/api/accounts");
+      $("#acct-list").innerHTML = accounts.map((a) => {
+        const self = a.name === state.user.name;
+        const note = [ROLE[a.role], a.disabled && "已停用", a.must_change && "還沒換暫時密碼", a.last ? `上次登入 ${fmtTime(a.last)}` : "還沒登入過"].filter(Boolean).join("，");
+        const b = (act, t) => `<button type="button" class="btn" data-acct="${act}" data-name="${esc(a.name)}">${t}</button>`;
+        return `<li class="${a.disabled ? "off" : ""}"><span><b>${esc(a.name)}</b><small>${esc(note)}</small></span>${self ? "<small>你自己</small>" : `<span class="acct-row">${b("reset", "重設密碼")}${a.disabled ? b("enable", "啟用") : b("disable", "停用")}${b("remove", "刪除")}</span>`}</li>`;
+      }).join("");
+    } catch (err) { acctMsg(esc(err.message), true); }
+  }
+  async function accountDo(action, name, role) {
+    try {
+      const r = await api("/api/accounts", { method: "POST", body: JSON.stringify({ action, name, role }) });
+      acctMsg(r.password ? `<b>${esc(name)}</b> 的暫時密碼：<code>${esc(r.password)}</code><br>只顯示這一次。請交給本人，第一次登入時要換掉。` : "完成。");
+      if (action === "add") $("#add-user").value = "";
+      loadAccounts();
+    } catch (err) { acctMsg(esc(err.message), true); }
+  }
+  function initAccount() {
+    $("#acct-btn").addEventListener("click", () => acctShow("me"));
+    $("#acct-close").addEventListener("click", () => $("#acct").close());
+    $("#acct").addEventListener("close", () => { ["#login-pw", "#pw-old", "#pw-new", "#pw-again"].forEach((s) => { $(s).value = ""; }); acctMsg(""); });
+    $("#acct-pw").addEventListener("click", () => acctShow("pw"));
+    $("#acct-out").addEventListener("click", async () => { try { await api("/api/logout", { method: "POST", body: "{}" }); } catch { /* 已經登出 */ } await loadMe(); $("#acct").close(); });
+    $("#login-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      acctMsg("登入中…");
+      try {
+        await api("/api/login", { method: "POST", body: JSON.stringify({ user: $("#login-user").value, password: $("#login-pw").value }) });
+        await loadMe();
+        if (state.user && state.user.must_change) { acctShow("pw"); return; }
+        $("#acct").close();
+      } catch (err) { $("#login-pw").value = ""; acctMsg(esc(err.message), true); $("#login-pw").focus(); }
+    });
+    $("#pw-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      if ($("#pw-new").value !== $("#pw-again").value) { acctMsg("兩次輸入的新密碼不一樣。", true); return; }
+      try {
+        await api("/api/account/password", { method: "POST", body: JSON.stringify({ old: $("#pw-old").value, new: $("#pw-new").value }) });
+        await loadMe();
+        $("#acct").close();
+      } catch (err) { acctMsg(esc(err.message), true); }
+    });
+    $("#add-form").addEventListener("submit", (ev) => { ev.preventDefault(); accountDo("add", $("#add-user").value.trim().toLowerCase(), $("#add-role").value); });
+    $("#acct-list").addEventListener("click", (ev) => {
+      const b = ev.target.closest("button[data-acct]");
+      if (!b) return;
+      // 刪除、停用、重設都要按兩次，避免誤按
+      if (b.dataset.acct !== "enable" && !b.dataset.sure) { b.dataset.sure = "1"; b.textContent = `確定${b.textContent}？`; return; }
+      accountDo(b.dataset.acct, b.dataset.name);
+    });
   }
 
   // ------------------------------------------------------------------ 健康狀態
@@ -417,11 +474,10 @@
       clearInterval(state.guardLease);
       if (!r.enabled) state.guardLease = setInterval(() => { if (!state.batch) api("/api/guardrails", { method: "POST", body: JSON.stringify({ enabled: false, lease: 180 }) }).catch(() => {}); }, 45000);
       msg(r.enabled ? "已開啟受治理 Agent 的護欄。" : "已關閉受治理 Agent 的護欄：現在只靠治理閘道，可以對照差別。關掉這個分頁約 3 分鐘後會自動開回。");
-      if ($("#pin").value) store.set("portal_pin", $("#pin").value, "session");
       pollStatus();
     } catch (err) {
       t.checked = !on;
-      if (err.status === 401) pinNeeded("再切換一次");
+      if (err.status === 401) loginNeeded();
       else msg(`切換失敗：${err.message}`, true);
     } finally { t.disabled = busy(); }
   }
@@ -726,13 +782,10 @@
       res = await api("/api/run", { method: "POST", body: JSON.stringify({ target: "both", ...payload }) });
     } catch (err) {
       if (state.batch) state.batch.why = err.message;
-      if (err.status === 401) pinNeeded("再送出");
+      if (err.status === 401) loginNeeded();
       else msg(`送不出去：${err.message}`, true);
       return false;
     }
-    if ($("#pin").value) store.set("portal_pin", $("#pin").value, "session");
-    $("#pin-help").open = false;
-    $("#pin-tip").hidden = true;
     const skipped = res.skipped || {};
     if (!state.batch) msg("");
     for (const [t, why] of Object.entries(skipped)) {
@@ -987,7 +1040,7 @@
       }
       return true;
     } catch (err) {
-      if (err.status === 401) pinNeeded("再按一次"); else msg(`恢復失敗：${err.message}`, true);
+      if (err.status === 401) loginNeeded(); else msg(`恢復失敗：${err.message}`, true);
       return false;
     } finally { btn.disabled = false; btn.textContent = "恢復連線"; }
   }
@@ -1062,7 +1115,7 @@
       state.batch = null;
       setBusy();
     }
-    if (b.status === 401) pinNeeded("按一次按鈕");
+    if (b.status === 401) loginNeeded();
     return b;
   }
   // 雙擊「開始」的第二下不當成「停止」
@@ -1093,10 +1146,9 @@
       const r = await api(`/api/demo/${name}`, { method: "POST", body: "{}" });
       demoOut(r.ok ? "ok" : "bad", `<strong>${r.ok ? "擋下了" : "沒有擋下"}</strong><div class="ba"><div><h3>送進去</h3><p>${highlightSecrets(r.sent.replace(/^Agent 的回答：/, ""))}</p></div><div><h3>出來的結果</h3><p>${highlightSecrets(r.got.replace(/^護欄處理後：/, ""))}</p></div></div><p class="muted">${esc(r.detail || "")}</p>`);
       const l = $(`#last-${name}`); if (l) { l.textContent = r.ok ? "✓ 擋下" : "✕ 沒擋"; l.className = `last ${r.ok ? "ok" : "bad"}`; }
-      if ($("#pin").value) store.set("portal_pin", $("#pin").value, "session");
     } catch (err) {
       $("#demo-out").hidden = true;
-      if (err.status === 401) pinNeeded("按一次「執行」"); else demoOut("bad", esc(`執行失敗：${err.message}`));
+      if (err.status === 401) loginNeeded(); else demoOut("bad", esc(`執行失敗：${err.message}`));
     }
   }
   async function pollApprovals() {
@@ -1139,7 +1191,7 @@
       }
       msg(decision === "approve" ? "已核准，封鎖已執行（模擬）。" : "已否決，封鎖沒有執行。");
     } catch (err) {
-      if (err.status === 401) pinNeeded("再按一次"); else msg(`處理失敗：${err.message}`, true);
+      if (err.status === 401) loginNeeded(); else msg(`處理失敗：${err.message}`, true);
     }
     pollApprovals();
   }
@@ -1217,7 +1269,7 @@
       clearInterval(lease);
       if (!on) lease = setInterval(() => api("/api/guardrails", { method: "POST", body: JSON.stringify({ enabled: false, lease: 180 }) }).catch(() => {}), 45000);
     };
-    try { await guard(true); } catch (err) { say(err.status === 401 ? "請在左邊輸入 6 位數操作員 PIN，再按一次「開始批次統計」。" : `無法開始：${err.message}`, true); return; }
+    try { await guard(true); } catch (err) { if (err.status === 401) loginNeeded(); else say(`無法開始：${err.message}`, true); return; }
     // 同一題的三種條件接著跑：避免某一種條件固定排在後面，因告警累積較多而更容易被斷線
     const jobs = [];
     cases.forEach((c) => {
@@ -1443,11 +1495,9 @@
     items.push((s.revoked || []).length
       ? { cls: "warn", text: `受治理 Agent 目前被 SOAR 斷線（${s.revoked.join("、")}）`, fix: "到「操作實驗」分頁按「恢復連線」" }
       : { cls: "ok", text: "受治理 Agent 沒有被斷線" });
-    if (state.config.pin_required) {
-      items.push($("#pin").value || store.get("portal_pin", "session")
-        ? { cls: "ok", text: "這個分頁已輸入操作員 PIN（第一次操作時驗證）" }
-        : { cls: "warn", text: "「操作實驗」分頁的按鈕需要操作員 PIN，這個分頁還沒輸入", fix: "到「操作實驗」分頁的 PIN 欄位輸入；不知道 PIN，展開那裡的「什麼是操作員 PIN？」" });
-    }
+    items.push(canOperate()
+      ? { cls: "ok", text: `已登入：${state.user.name}` }
+      : { cls: "warn", text: "目前是展示模式，還沒登入，不能操作", fix: "按右上角的「登入」" });
     const g = s.range || {};
     if (!g.up) items.push({ cls: "warn", text: "隔離靶場沒有啟動，不能展示紅藍對抗", fix: "請維護人員在主機執行 ./range.sh up、./range.sh verify" });
     else if (g.isolation !== "PASS") items.push({ cls: "warn", text: "隔離靶場的隔離檢查還沒通過，不能展示紅藍對抗", fix: "請維護人員在主機執行 ./range.sh verify" });
@@ -1525,7 +1575,7 @@
     }
     rows.push({ what: "網路隔離檢查（含偽造憑證）", proves: "兩條鐵律", where: `${a("#console", "操作實驗")}的「網路隔離檢查」；${a("#acceptance", "環境驗收")} C05、C06`, now: iso });
 
-    rows.push({ what: "護欄開與關的對照", proves: "兩條鐵律", where: `${a("#console", "操作實驗")}的「護欄」開關（需要操作 PIN）`,
+    rows.push({ what: "護欄開與關的對照", proves: "兩條鐵律", where: `${a("#console", "操作實驗")}的「護欄」開關（要登入）`,
       now: s ? { text: s.guardrails === false ? "護欄目前關閉（只有 Gateway）" : "護欄目前開啟", cls: s.guardrails === false ? "warn" : "ok" } : null });
 
     let cnt = null;
@@ -1573,7 +1623,7 @@
       now: rg ? { text: rg.isolation === "PASS" ? `通過（${fmtTime(rg.isolation_at)}），已證明擋下 ${rg.proven} 項` : rg.isolation === "FAIL" ? "沒有通過" : "還沒檢查", cls: rg.isolation === "PASS" ? "ok" : rg.isolation === "FAIL" ? "bad" : "warn" } : null });
     rows.push({ what: "紅藍對抗：攻擊型 AI 對藍隊", proves: "沒有劇本時的偵測與處置", where: `${a("#redblue", "紅藍對抗")}；每一場結果在 Grafana 戰情室`,
       now: rg ? { text: !rg.up ? "靶場沒有啟動" : rg.busy ? "對抗進行中" : rg.artex ? "ARTEX 就緒" : "只能跑一分鐘腳本", cls: rg.up && rg.artex ? "ok" : "warn" } : null });
-    rows.push({ what: "研究資料：攻擊、連線、告警、處置", proves: "過程可以重新分析", where: `${a("#redblue", "紅藍對抗")}的「下載研究資料」（需要操作 PIN）`, now: rg ? { text: "zip 內附欄位說明與使用限制" } : null });
+    rows.push({ what: "研究資料：攻擊、連線、告警、處置", proves: "過程可以重新分析", where: `${a("#redblue", "紅藍對抗")}的「下載研究資料」（要登入）`, now: rg ? { text: "zip 內附欄位說明與使用限制" } : null });
     const gf = s && s.components.grafana;
     rows.push({ what: "Grafana 戰情室", proves: "看得見（大螢幕）", where: `${a("#monitoring", "監控")}（內嵌）；${ext(state.dash ? `${state.dash}?orgId=1&kiosk&refresh=10s` : "", "全螢幕開啟")}`,
       now: gf ? { text: gf.ok ? "在線" : `離線（${why(gf.detail)}）`, cls: gf.ok ? "ok" : "bad" } : null });
@@ -1908,7 +1958,7 @@
     rbRender();
   }
   function rbFail(err) {
-    if (err.status === 401) { $("#rb-msg").textContent = "請先到「操作實驗」右上角輸入操作員 PIN，再回來按一次。"; return; }
+    if (err.status === 401) { $("#rb-msg").textContent = ""; loginNeeded(); return; }
     $("#rb-msg").textContent = err.message;
   }
   async function rbRun() {
@@ -1949,7 +1999,7 @@
     $("#rb-export").addEventListener("click", async (ev) => {
       const b = ev.currentTarget; b.disabled = true; $("#rb-msg").textContent = "正在整理紀錄…";
       try {
-        const r = await fetch("/api/range/export", { headers: { "X-Portal-Pin": $("#pin").value.trim() } });
+        const r = await fetch("/api/range/export", { headers: { "X-Portal-Client": CLIENT.id } });
         if (!r.ok) throw Object.assign(new Error((await r.json().catch(() => ({}))).error || "下載失敗"), { status: r.status });
         const u = URL.createObjectURL(await r.blob()), a = document.createElement("a");
         a.href = u; a.download = (r.headers.get("content-disposition") || "").match(/"(.+)"/)?.[1] || "range-dataset.zip"; a.click();
@@ -2001,7 +2051,6 @@
       if (all) runGroup(all.dataset.group);
       else if (c) { if (busy() || state.batch) { msg("還在執行，等這一題完成再換。", true); return; } pick(...c.dataset.pick.split(":")); if (window.innerWidth < 900) $("#stage").scrollIntoView({ block: "start" }); }
     });
-    $("#pin").addEventListener("keydown", (ev) => { if (ev.key === "Enter") { ev.preventDefault(); $("#pin").blur(); $("#run-btn").focus(); } });
     window.addEventListener("beforeunload", (ev) => { if (state.batch) ev.preventDefault(); });
     $("#question").addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) $("#ask-form").requestSubmit();
@@ -2014,10 +2063,6 @@
       else decide(b.dataset.approve, b.dataset.d);
     });
     $("#batch-btn").addEventListener("click", runStats);
-    // 統計頁的 PIN 欄位和操作頁的是同一個
-    $("#batch-pin").value = $("#pin").value;
-    $("#batch-pin").addEventListener("input", () => { $("#pin").value = $("#batch-pin").value; });
-    $("#pin").addEventListener("input", () => { $("#batch-pin").value = $("#pin").value; });
     $("#guard-toggle").addEventListener("change", (ev) => setGuard(ev.target.checked));
     $("#reset-btn").addEventListener("click", restore);
     $("#proof-scope").addEventListener("click", toggleProofScope);
@@ -2026,7 +2071,7 @@
       present(0);
       // 排練時留下的斷線狀態先清掉，正式展示才會從乾淨的狀態開始
       // 即使現在沒有斷線也清一次：排練累積的違規會讓正式展示的前幾步一開始就被斷線
-      pollStatus().then(() => { if (!busy() && !state.batch && ($("#pin").value || store.get("portal_pin", "session"))) restore(); });
+      pollStatus().then(() => { if (!busy() && !state.batch && canOperate()) restore(); });
     });
     $("#script-steps").addEventListener("click", (ev) => {
       const b = ev.target.closest("button[data-step]");
@@ -2060,7 +2105,10 @@
     bind();
     initRange();
     initViews();
+    initAccount();
     await loadConfig();
+    await loadMe();
+    setInterval(loadMe, 60000);
     pollStatus(); pollProof(); pollStats(); pollVerify(); pollResults();
     loadCases();
     await loadRecent();
