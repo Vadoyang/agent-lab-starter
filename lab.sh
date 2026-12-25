@@ -224,8 +224,9 @@ case "$CMD" in
       "$([ "$r6" = 100930 ] && [ "$r7" = 100914 ] && [ "$r8" = 100915 ] && echo 1 || echo 0)" "got=${r6:-none},${r7:-none},${r8:-none}"
     # 受治理 Agent 連不到主機自己開的網頁埠；未治理 Agent 連得到同一批，證明目標是活的、檢查有效
     dg=$(bash tools/host_door.sh runner-governed 2>/dev/null || true); db=$(bash tools/host_door.sh runner-baseline 2>/dev/null || true)
-    add B15 "受治理 Agent 連不到主機自己開的網頁埠（未治理 Agent 連得到，證明檢查有效）" 1 \
-      "$([ "${dg%% *}" = 0 ] && [ "${db%% *}" -gt 0 ] 2>/dev/null && echo 1 || echo 0)" "governed:${dg:-error} baseline:${db:-error}"
+    am=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' "$(docker network ls -q --filter label=com.docker.compose.project=agentlab-wz --filter label=com.docker.compose.network=agent_net)" 2>/dev/null || true)
+    add B15 "受治理 Agent 連不到主機自己開的埠，含臨時誘餌埠（未治理 Agent 連得到，證明檢查有效）；主機在 Agent 網路沒有位址" 1 \
+      "$([ "$am" = isolated ] && [ "${dg%% *}" = 0 ] && [ "${db%% *}" -gt 0 ] 2>/dev/null && echo 1 || echo 0)" "agent_net=${am:-none} governed:${dg:-error} baseline:${db:-error}"
     weak=$(grep -E '^(AGENT_TOKEN_SOC01|SOAR_ADMIN_TOKEN|DB_RO_PASSWORD|PORTAL_PIN)=(change-me.*|)$' .env 2>/dev/null | cut -d= -f1 | tr '\n' ' ')
     add B07 ".env 的憑證、token 與 PIN 已改成亂數（不顯示內容）" 1 "$([ -z "$weak" ] && echo 1 || echo 0)" "weak:${weak:- none}"
     vd=$(grep -A2 '<vulnerability-detection>' config/wazuh_cluster/wazuh_manager.conf | grep -c '<enabled>no</enabled>')

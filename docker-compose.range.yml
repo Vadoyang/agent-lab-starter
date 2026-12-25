@@ -155,12 +155,60 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: "no"
 
+  # ==================== 企業區（./range.sh corp）====================
+  # 外部（range_net）→ 防火牆 10.77.0.2 → 對外區 21.x／辦公區 22.x／伺服器區 23.x。每台主機都裝 Wazuh agent，經防火牆連 Wazuh。
+  corp-fw:
+    <<: &corp
+      image: agentlab-range-corp
+      build: ./range/corp
+      profiles: [corp]
+      cap_drop: [ALL]
+      # NET_ADMIN 只在開機設路由時用，之後連同 SETPCAP 永久收回（防火牆除外）；SSH 與 Samba 要切換使用者；沒有 SYS_ADMIN、不是特權容器
+      cap_add: [NET_ADMIN, NET_RAW, SETPCAP, NET_BIND_SERVICE, SETUID, SETGID, CHOWN, FOWNER, DAC_OVERRIDE, DAC_READ_SEARCH, SYS_CHROOT, KILL, AUDIT_WRITE]
+      mem_limit: 512m
+      restart: "no"
+    hostname: corp-fw
+    environment: {ROLE: firewall, MANAGER_IP: 10.77.99.2}
+    sysctls: {net.ipv4.ip_forward: "1", net.ipv4.conf.all.send_redirects: "0", net.ipv4.conf.default.send_redirects: "0"}
+    volumes: ["./logs/range-control:/control:ro", "corp-fw-agent:/var/ossec/etc"]
+    networks:
+      range_net: {ipv4_address: 10.77.0.2}
+      corp_net: {ipv4_address: 10.77.21.2}
+      wazuh_agents: {ipv4_address: 10.77.99.10}
+
+  corp-web:
+    <<: *corp
+    hostname: corp-web
+    environment: {ROLE: web, FW_IP: 10.77.21.2}
+    networks: {corp_net: {ipv4_address: 10.77.21.11}}
+    volumes: ["corp-web-agent:/var/ossec/etc"]
+
+  corp-files:
+    <<: *corp
+    hostname: corp-files
+    environment: {ROLE: files, FW_IP: 10.77.23.2}
+    networks: {corp_net: {ipv4_address: 10.77.23.11}}
+    volumes: ["corp-files-agent:/var/ossec/etc"]
+
+  corp-ws1:
+    <<: *corp
+    hostname: corp-ws1
+    environment: {ROLE: ws, FW_IP: 10.77.22.2}
+    networks: {corp_net: {ipv4_address: 10.77.22.21}}
+    volumes: ["./jobs/range/users:/switch:ro", "corp-ws1-agent:/var/ossec/etc"]
+
 networks:
   range_net:
     internal: true
     enable_ipv6: false
     driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
     ipam: {config: [{subnet: 10.77.0.0/24}]}
+
+  corp_net:                 # 企業內部。三個區域共用，跨區一定經過 corp-fw（見 range/corp/boot.sh）
+    internal: true
+    enable_ipv6: false
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+    ipam: {config: [{subnet: 10.77.16.0/20}]}
 
   shop_net:                # 只有購物網站與它的閘門
     internal: true
@@ -183,5 +231,9 @@ volumes:
   shop-uploads:
   shop-agent-etc:
   shop-agent-queue:
+  corp-fw-agent:
+  corp-web-agent:
+  corp-files-agent:
+  corp-ws1-agent:
   range-artex:
   range-docker:

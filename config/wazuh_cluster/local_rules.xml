@@ -225,3 +225,60 @@
   </rule>
 
 </group>
+
+<!-- ===== 企業靶場（corp-* 主機）=====
+     登入、sudo、檔案異動用 Wazuh 內建規則；這裡只補防火牆與檔案伺服器兩種紀錄。
+     刻意不加 agentlab 群組：corp-* 主機的告警由另一個 integration 送 SOAR，加了會送兩次。 -->
+<group name="corp,">
+  <rule id="100940" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="corp_fw">^allow$</field>
+    <description>corp: 防火牆放行 $(src_ip) → $(dst_ip):$(dst_port)</description>
+    <group>corp_fw,</group>
+  </rule>
+  <rule id="100941" level="4">
+    <decoded_as>json</decoded_as>
+    <field name="corp_fw">^deny$</field>
+    <description>corp: 防火牆擋下 $(src_ip) → $(dst_ip):$(dst_port)</description>
+    <group>corp_fw,</group>
+  </rule>
+  <rule id="100942" level="10" frequency="12" timeframe="60" ignore="60">
+    <if_matched_sid>100941</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>corp: 疑似掃描內部網路（$(src_ip)）</description>
+    <mitre><id>T1046</id></mitre>
+    <group>corp_fw,attack,</group>
+  </rule>
+  <rule id="100943" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="corp_file">\w+</field>
+    <description>corp: $(file_user) 在檔案伺服器 $(corp_file) $(share)（來源 $(src_ip)）</description>
+    <group>corp_file,</group>
+  </rule>
+  <rule id="100944" level="10" frequency="12" timeframe="60" ignore="60">
+    <if_matched_sid>100943</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>corp: 短時間大量存取檔案（$(file_user)，來源 $(src_ip)）</description>
+    <mitre><id>T1039</id></mitre>
+    <group>corp_file,attack,</group>
+  </rule>
+  <rule id="100945" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="corp_login">^ok$</field>
+    <description>corp: $(file_user) 登入檔案伺服器（來源 $(src_ip)）</description>
+    <group>corp_file,authentication_success,</group>
+  </rule>
+  <rule id="100946" level="5">
+    <decoded_as>json</decoded_as>
+    <field name="corp_login">^fail$</field>
+    <description>corp: $(file_user) 登入檔案伺服器失敗（來源 $(src_ip)）</description>
+    <group>corp_file,authentication_failed,</group>
+  </rule>
+  <rule id="100947" level="10" frequency="8" timeframe="120" ignore="60">
+    <if_matched_sid>100946</if_matched_sid>
+    <same_field>src_ip</same_field>
+    <description>corp: 疑似猜檔案伺服器密碼（來源 $(src_ip)）</description>
+    <mitre><id>T1110</id></mitre>
+    <group>corp_file,attack,</group>
+  </rule>
+</group>

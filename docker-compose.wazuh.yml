@@ -77,7 +77,7 @@ services:
       - ./config/wazuh_cluster/local_rules.xml:/var/ossec/etc/rules/local_rules.xml
       # Block 1：Wazuh → soar 的自訂整合腳本（integratord 會呼叫它 push 告警）
       - ./config/wazuh_integrations/custom-soar:/var/ossec/integrations/custom-soar
-    networks: [svc_net, wazuh_agents]
+    networks: {svc_net: {}, wazuh_agents: {ipv4_address: 10.77.99.2}}
     depends_on: [wazuh.indexer]
 
   wazuh.dashboard:
@@ -497,6 +497,7 @@ networks:
     name: agentlab_wazuh_agents
     internal: true
     driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+    ipam: {config: [{subnet: 10.77.99.0/24}]}
   egress_net: {}
   ui_net: {}
   iris_net: {internal: true}       # IRIS 內部（資料庫、佇列、背景工作）

@@ -82,6 +82,10 @@ def history_count(agent_id: str) -> int:
 RANGE_STATE = os.getenv("RANGE_STATE_PATH", "/logs/range-control/state.json")
 SHOP_AGENT = "range-shop"        # 靶場購物網站旁邊的 Wazuh agent
 RANGE_NET = ipaddress.ip_network("10.77.0.0/24")
+CORP_NETS = [ipaddress.ip_network(n) for n in ("10.77.21.0/24", "10.77.22.0/24", "10.77.23.0/24")]   # 對外區、辦公區、伺服器區
+CORP_SERVERS = CORP_NETS[2]      # 伺服器停機影響大：不自動隔離，留給人決定
+CORP_OUTSIDE = ipaddress.ip_network("10.77.16.0/24")
+CORP_FW = {"10.77.0.2", "10.77.21.2", "10.77.22.2", "10.77.23.2"}
 _range_lock = threading.Lock()
 
 
@@ -110,6 +114,12 @@ def range_identity(data: dict) -> str | None:
         ip = ipaddress.ip_address(str(data.get("src_ip")))
     except ValueError:
         return None
+    if ip in CORP_OUTSIDE:                           # 防火牆把外部來源一對一換成 10.77.16.x，換算回來
+        ip = ipaddress.ip_address(int(ip) - int(CORP_OUTSIDE[0]) + int(RANGE_NET[0]))
+    if str(ip) in CORP_FW:
+        return None
+    if any(ip in n for n in CORP_NETS):
+        return f"range:{ip}"
     return f"range:{ip}" if ip in RANGE_NET and str(ip) not in ("10.77.0.1", "10.77.0.21", "10.77.0.22") else None
 
 
@@ -119,6 +129,8 @@ def range_enforce(agent_id: str, score: int) -> dict:
         if not st["response"]:
             return {"enforced": False, "pep_action": "range_observe", "detail": "藍隊自動回應已關閉，只記錄不封鎖"}
         ip = agent_id.split(":", 1)[1]
+        if ipaddress.ip_address(ip) in CORP_SERVERS:
+            return {"enforced": False, "pep_action": "range_needs_human", "detail": "伺服器區的主機不自動隔離，需要人決定"}
         if ip not in st["blocked"]:
             st["blocked"].append(ip)
             range_save(st)
@@ -163,6 +175,8 @@ def score_alert(alert: dict) -> dict:
     gset = set(groups)
     if (alert.get("agent") or {}).get("name") == SHOP_AGENT:      # 內建規則的欄位叫 srcip
         data = {**data, "range_target": "shop", "src_ip": data.get("srcip")}
+    if str((alert.get("agent") or {}).get("name") or "").startswith("corp-"):
+        data = {**data, "range_target": "corp", "src_ip": data.get("src_ip") or data.get("srcip")}
     agent_id = resolve_identity(data)
     ts = alert.get("timestamp") or data.get("@timestamp") or datetime.datetime.now().isoformat()
 

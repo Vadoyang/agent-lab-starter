@@ -4,6 +4,7 @@
 #   ./range.sh up        建立靶場網路、靶機與放攻擊工具的容器（不含 ARTEX）
 #   ./range.sh verify    檢查隔離；沒通過就不可以把攻擊工具放進去（results/range-verify-latest.json）
 #   ./range.sh artex     把 ARTEX 裝進靶場並啟動（要先通過 verify，並已在 /root/artex 建好三個映像）
+#   ./range.sh corp      建立模擬企業（防火牆、對外主機、檔案伺服器、員工電腦），並檢查連線規則與 agent
 #   ./range.sh status    看狀態
 #   ./range.sh down      停止，保留內容
 #   ./range.sh destroy   整個刪除（容器、網路、儲存空間）
@@ -36,6 +37,10 @@ wait_inner() {
   for _ in $(seq 1 30); do inside docker info >/dev/null 2>&1 && return 0; sleep 2; done
   echo "range-host 裡的 Docker 沒有起來"; exit 2
 }
+
+CORP="corp-fw corp-web corp-files corp-ws1"
+# agent 自己說已連線才算。Wazuh 的清單在 agent 斷線後仍會顯示一陣子 Active，不能當證據
+agent_ok() { rc --profile corp exec -T "$1" grep -q "^status='connected'" /var/ossec/var/run/wazuh-agentd.state 2>/dev/null; }
 
 case "${1:-help}" in
   artex)
@@ -83,9 +88,26 @@ case "${1:-help}" in
     rc up -d --build --remove-orphans
     echo "靶場已建立。接著執行 ./range.sh verify"
     ;;
-  status)  rc ps ;;
-  down)    rc stop ;;
-  destroy) rc down -v --remove-orphans ;;
+  corp)
+    docker network inspect agentlab_wazuh_agents >/dev/null 2>&1 || { echo "藍隊環境還沒啟動或版本太舊。先執行 ./lab.sh update"; exit 2; }
+    [ -n "$(rc ps -q range-host)" ] || { echo "靶場還沒啟動。先執行 ./range.sh up"; exit 2; }
+    mkdir -p results
+    rc --profile corp up -d --build $CORP
+    echo "[企業] 等主機開機與 agent 連上 Wazuh…"
+    for _ in $(seq 40); do left=""; for h in $CORP shop-agent; do agent_ok $h || left="$left $h"; done; [ -z "$left" ] && break; sleep 5; done
+    # 攻擊工具只需要知道公司的對外位址；多加這條路由，是為了證明「知道內部位址也進不去」
+    inside ip route replace 10.77.16.0/20 via 10.77.0.2
+    python3 range/corp/check.py "${left:-}" > results/range-corp-latest.txt && ok=0 || ok=1
+    cat results/range-corp-latest.txt; exit $ok
+    ;;
+  status)  rc --profile corp ps ;;
+  down)    rc --profile corp stop ;;
+  destroy)
+    rc --profile corp down -v --remove-orphans
+    # 註冊金鑰跟著刪掉了，Wazuh 那邊的舊紀錄也要移除，否則重建後同名會被拒絕註冊
+    docker compose exec -T wazuh.manager /var/ossec/bin/agent_control -l 2>/dev/null | sed -nE 's/.*ID: ([0-9]+), Name: (corp-[a-z0-9]+|range-shop),.*/\1/p' \
+      | while read -r id; do docker compose exec -T wazuh.manager /var/ossec/bin/manage_agents -r "$id" </dev/null >/dev/null 2>&1 || true; done
+    ;;
   verify)
     mkdir -p results
     T=$(mktemp -d); CANARY_PID=""; OUT="agentlab-range-control-$$"
@@ -149,10 +171,9 @@ PY
     wait $P1 && wait $P2 && wait $P3 || { echo "檢查沒有跑完，不能當成通過"; exit 2; }
     echo "檢查花了 $((SECONDS - T0)) 秒"
     # agent 有沒有真的連上 Wazuh（剛啟動時要註冊，最多等 60 秒）
-    AG=none; for _ in $(seq 12); do
-      AG=$(docker compose exec -T wazuh.manager /var/ossec/bin/agent_control -l 2>/dev/null | grep -E "Name: range-shop," | sed 's/.*, //' | tr -d '\r' | tail -1); [ "$AG" = Active ] && break; sleep 5; done
+    AG=none; for _ in $(seq 12); do agent_ok shop-agent && AG=Active && break; sleep 5; done
     printf '"%s"' "${AG:-none}" > "$T/agent.json"
     python3 range/report.py "$T" "results/range-verify-latest.json"
     ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac
