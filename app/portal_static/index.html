@@ -25,6 +25,7 @@
   </nav>
   <div class="top-actions">
     <a class="health-pill" href="#guide" id="health-pill" title="各元件健康狀態；點選看展示前檢查">檢查中</a>
+    <a class="ext" href="/wall" target="_blank" rel="noopener">大螢幕</a>
     <a class="ext" id="link-grafana" target="_blank" rel="noopener">Grafana 戰情室</a>
     <a class="ext" id="link-wazuh" target="_blank" rel="noopener">Wazuh</a>
     <a class="ext" id="link-iris" target="_blank" rel="noopener" hidden>案件（IRIS）</a>
@@ -537,6 +538,7 @@
       <li><b>正常使用者是模擬的。</b>靶場的正常流量由程式依簡單規則產生，不是真人紀錄。算出的誤報率只適用這個情境，訓練模型時也可能學到模擬程式的特徵。</li>
       <li><b>兩個網站的偵測規則來源不同。</b>弱點網站用自訂規則，是針對它寫的；購物網站用 Wazuh 內建規則，只看得到網址，看不到藏在表單內容裡的攻擊。兩者的偵測率不能直接比較。</li>
       <li><b>模擬企業很小。</b>只有 6 台主機、2 位模擬員工，弱點是刻意放的；Linux 主機是容器，兩台 Windows 才是完整的虛擬機。結果不能直接推論到真實企業。</li>
+      <li><b>Windows 11 少了一層防護。</b>虛擬機不能再使用虛擬化功能，所以 Credential Guard（保護登入憑證）不會啟用，比真實企業的新電腦容易被偷走憑證。</li>
       <li><b>部分是模擬的。</b>兩個網站的封鎖做在網站前面，不是真的防火牆（模擬企業的才是）；威脅情資、受害主機與收集站是模擬服務；身分驗證由治理閘道內建。</li>
       <li><b>評分會受時間影響。</b>晚上 7 點到早上 8 點會多加 10 分，不同時段的場次不能直接比較。</li>
     </ul>

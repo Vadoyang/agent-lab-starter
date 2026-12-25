@@ -208,10 +208,10 @@ services:
       profiles: [win]
       command: [run]
       cap_drop: [ALL]
-      cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP, CHOWN, FOWNER, DAC_OVERRIDE]
+      cap_add: [NET_ADMIN, SETUID, SETGID, SETPCAP, CHOWN, FOWNER, DAC_OVERRIDE, KILL]      # KILL：QEMU 用別的帳號執行，逾時要能強制結束
       devices: [/dev/kvm, /dev/net/tun]
       sysctls: {net.ipv4.ip_forward: "1", net.ipv4.conf.all.proxy_arp: "1", net.ipv4.conf.all.send_redirects: "0", net.ipv4.conf.default.send_redirects: "0"}
-      volumes: ["./data/range-vm:/vm"]
+      volumes: ["./data/range-vm:/vm", "./logs/range-screens:/screens"]
       stop_grace_period: 120s
       restart: "no"
     hostname: corp-dc-host

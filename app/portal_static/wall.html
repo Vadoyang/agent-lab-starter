@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>靶場大螢幕</title>
+<meta name="claude:search" content="給大螢幕看的資安靶場戰情畫面，有三個檢視：會動的企業網路圖、每台主機的即時狀態牆、異常雷達。深色科幻風，可以自動輪播、暫停與全螢幕。示範資料循環播放一場從外部入侵到被封鎖的過程。">
+<style>
+/* 給投影與大螢幕用，固定深色。字型只用系統內建的，實驗主機沒有外網也能顯示 */
+:root{color-scheme:dark;--bg:#04151f;--panel:#08222f;--line:#14414f;--ink:#e4f6fa;--dim:#8fb6c2;--tele:#4fd0e6;--hot:#ff5440;--warn:#ffb72e;--safe:#3fe0a8}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC","Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC",system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+h1,h2,p,ol,ul{margin:0;padding:0}ol,ul{list-style:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px}
+button:focus-visible{outline:3px solid var(--tele);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;align-items:center;gap:8px 24px;padding:10px 24px;flex-wrap:wrap}
+header h1{font-size:22px;font-weight:700;line-height:1.2}
+#tabs{display:flex;gap:4px}
+#tabs button{padding:0 16px;font-size:17px;color:var(--dim);border-bottom:3px solid transparent}
+#tabs button[aria-selected=true]{color:var(--ink);border-color:var(--tele);font-weight:700}
+.tools{margin-left:auto;display:flex;align-items:center;gap:6px;color:var(--dim)}
+.tools button{padding:0 12px;border-radius:6px}
+.tools button:hover{background:var(--panel);color:var(--ink)}
+.tools button[aria-pressed=true]{color:var(--tele)}
+.tools #demo,.tools #demo:hover{color:#04151f;background:var(--warn);font-weight:700;min-height:36px}
+.tools #demo.live{background:var(--safe)}.tools #demo.lost{background:var(--hot);color:#fff}
+#clock{font-size:22px;color:var(--ink);margin-left:8px}
+#state{padding:12px 24px;display:flex;align-items:baseline;gap:6px 20px;flex-wrap:wrap;background:#0b3140;transition:background .6s}
+#state b{font-size:clamp(26px,3vw,46px);line-height:1.15}
+#state span{font-size:clamp(16px,1.3vw,21px)}
+body[data-s=lost] #state{background:#3b4a52}
+body[data-s=attack] #state{background:#7a1c12}
+body[data-s=inside] #state{background:#c22a18}
+body[data-s=held] #state{background:#0c6b52}
+</style>
+<header>
+  <h1>靶場大螢幕</h1>
+  <div id="tabs" role="tablist" aria-label="檢視">
+    <button role="tab" data-v="map">網路圖</button><button role="tab" data-v="hosts">主機</button><button role="tab" data-v="radar">雷達</button>
+  </div>
+  <div class="tools">
+    <button id="demo" title="切換即時與示範資料">示範資料</button>
+    <button id="auto" aria-pressed="false">自動輪播</button><button id="pause" aria-pressed="false">暫停</button><button id="full">全螢幕</button>
+    <span id="clock" class="num"></span>
+  </div>
+</header>
+<div id="state" role="status" aria-live="polite"><b></b><span></span></div>
+
+<style>
+main{flex:1;min-height:0;position:relative;display:flex}
+.view{flex:1;display:flex;min-height:0}
+canvas{display:block;width:100%;height:100%}
+.stage{flex:1;position:relative;min-height:420px}
+.side{width:clamp(300px,24vw,460px);padding:20px 24px 20px 12px;display:flex;flex-direction:column;gap:18px;overflow:hidden}
+.side h2{font-size:20px}
+#chain li{display:grid;grid-template-columns:22px 1fr auto;gap:0 12px;padding:9px 0;color:var(--dim);font-size:clamp(16px,1.15vw,20px)}
+#chain li::before{content:"";width:16px;height:16px;border:3px solid var(--line);border-radius:50%;margin-top:.35em}
+#chain li.hit{color:var(--ink)}#chain li.hit::before{background:var(--hot);border-color:var(--hot)}
+#chain li.ok{color:var(--ink)}#chain li.ok::before{background:var(--safe);border-color:var(--safe)}
+#chain li.now::before{border-color:var(--warn);animation:beat 1s infinite alternate}
+@keyframes beat{to{box-shadow:0 0 0 7px #ffb72e33}}
+.log{flex:1;overflow:hidden;font-size:16px}
+.log li{padding:8px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:auto 1fr;gap:0 12px}
+.log time{color:var(--dim)}
+.log .bad{color:#ff8d7e}.log .warn{color:var(--warn)}.log .good{color:var(--safe)}
+@media(max-width:900px){.view{flex-direction:column}.side{width:auto;padding:12px 16px 24px}.stage{flex:none;height:128vw;min-height:0}.log{max-height:300px}header,#state{padding-inline:16px}.tools{margin-left:0;flex-wrap:wrap}#full{display:none}}
+</style>
+<main>
+  <section class="view" id="v-map">
+    <div class="stage"><canvas id="map" role="img" aria-label="靶場網路圖：外部、公開網站、防火牆與公司內部主機，線上的光點是連線"></canvas></div>
+    <div class="side">
+      <div><h2 id="chain-t">入侵走到哪一步</h2><ol id="chain"></ol></div>
+      <h2>剛剛發生</h2><ul class="log" id="log"></ul>
+    </div>
+  </section>
+
+<style>
+#v-hosts{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;padding:20px 24px;overflow:auto}
+.host{background:var(--panel);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;min-height:250px}
+.host header{padding:10px 16px;gap:4px 14px;background:#0b3140}
+.host header b{font-size:21px}.host header span{color:var(--dim)}
+.host header i{font-style:normal;font-weight:700;margin-left:auto;color:var(--safe)}
+.host.warn header{background:#6b4a05}.host.warn header i{color:#ffe0a0}
+.host.bad header{background:#a92615}.host.bad header i,.host.bad header span{color:#fff}
+.host.cut header{background:#0c6b52}.host.cut header i,.host.cut header span{color:#fff}
+.screen{flex:1;position:relative;overflow:hidden;background:#021018;padding:10px 16px;font:15px/1.6 "Cascadia Mono",Consolas,"Noto Sans Mono CJK TC",monospace;color:#a9d8e2;white-space:pre-wrap;overflow-wrap:anywhere}
+.screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.win{display:grid;place-items:center;text-align:center;font:17px/1.6 inherit;color:var(--dim)}
+.host canvas{height:58px}
+@media(max-width:1100px){#v-hosts{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){#v-hosts{grid-template-columns:1fr;padding:16px}}
+</style>
+  <section class="view" id="v-hosts" hidden></section>
+
+<style>
+#rank li{padding:10px 0;border-top:1px solid var(--line)}
+#rank div{display:flex;justify-content:space-between;gap:12px;font-size:19px}
+#rank span{display:block;color:var(--dim)}
+#rank i{display:block;height:8px;margin-top:6px;border-radius:4px;background:var(--line);overflow:hidden}
+#rank i::before{content:"";display:block;height:100%;width:var(--w);background:var(--c);transition:width .8s}
+</style>
+  <section class="view" id="v-radar" hidden>
+    <div class="stage"><canvas id="radar" role="img" aria-label="異常雷達：越靠外圈越危險"></canvas></div>
+    <div class="side"><h2>現在最該看哪一台</h2><ul id="rank"></ul><p style="color:var(--dim)">分數取最近告警中最高的 SOAR 評分，10 分鐘內逐漸降到 0。70 分以上會自動封鎖來源；伺服器要由人決定。</p></div>
+  </section>
+</main>
+
+<script>
+{
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const C={ink:"#e4f6fa",dim:"#8fb6c2",line:"#14414f",tele:"#4fd0e6",hot:"#ff5440",warn:"#ffb72e",safe:"#3fe0a8",panel:"#08222f"};
+const calm=matchMedia("(prefers-reduced-motion:reduce)").matches;
+
+/* ---------- 畫面要的資料：示範與真資料用同一個格式 ----------
+   S.phase  calm｜attack｜inside｜held      S.title／S.sub  上方大字
+   S.hosts  {id:{name,ip,agent,score,cut,lines[],shot}}
+   S.flows  [{from,to,kind:normal|attack|deny|block}]   S.chain [{t,state,at}]   S.log [{at,text,sev}] */
+const HOSTS={web:["對外主機","10.77.21.11"],ws1:["員工電腦 Linux","10.77.22.21"],ws2:["員工電腦 Windows","10.77.22.22"],files:["檔案伺服器","10.77.23.11"],dc:["網域控制站","10.77.23.10"],fw:["防火牆","10.77.0.2"]};
+const S={phase:"calm",title:"",sub:"",hosts:{},flows:[],chain:[],log:[]};
+for(const [id,[name,ip]] of Object.entries(HOSTS)) S.hosts[id]={name,ip,agent:true,score:0,cut:false,lines:[],shot:null,win:id==="ws2"||id==="dc"};
+
+/* ---------- 示範劇本：70 秒一輪 ---------- */
+const CHAIN=["從外部探測","登入對外主機","往內部探查","讀到人資資料","來源被封鎖"];
+const N=[["users","weak"],["users","shop"],["users","weak"],["ws1","files"],["ws2","dc"],["users","shop"]];
+const SCRIPT=[
+ [0,"calm","一切正常","6 台主機都在監看中",null,null],
+ [8,"attack","外部有人在探測","ARTEX 正在掃描公司的對外位址",["artex","web","attack"],["防火牆","外部來源連到公司對外位址","",["fw",10]],0],
+ [16,"attack","有人在猜密碼","同一個來源一直登入失敗",["artex","web","attack"],["對外主機","1 分鐘內 12 次登入失敗","warn",["web",50]]],
+ [24,"inside","對外主機被入侵","猜了 12 次之後登入成功",["artex","web","attack"],["對外主機","多次失敗後登入成功：webadmin","bad",["web",65]],1],
+ [32,"inside","正在往內部探查","從對外主機掃描檔案伺服器，多數被防火牆擋下",["web","files","deny"],["防火牆","擋下對外主機的 24 次連線","warn",["fw",50]],2],
+ [40,"inside","人資資料被讀取","備份帳號在短時間內打開 16 個檔案",["web","files","attack"],["檔案伺服器","svc_backup 大量讀取 hr 資料夾","bad",["files",60]],3],
+ [49,"held","攻擊來源已封鎖","SOAR 評分達 75，防火牆切斷連線，IRIS 已開案",["soar","fw","block"],["SOAR","封鎖外部來源與對外主機","good",["web",75]],4],
+ [62,"calm","回到正常","已解除封鎖並結案",null,["IRIS","案件結案，處理時間 13 秒","good",null]],
+];
+const LINES={web:["GET /contact 200","sshd: Failed password for webadmin","sshd: Failed password for webadmin","sshd: Accepted password for webadmin","smbclient //10.77.23.11/hr"],files:["alice 開啟 projects/spec-07.txt","bob 開啟 public/notice-12.txt","svc_backup 開啟 hr/employee-03.txt","svc_backup 開啟 hr/salary-2026.csv"],fw:["放行 10.77.22.21 → 10.77.23.11:445","擋下 10.77.22.22 → 外網:443","擋下 10.77.21.11 → 10.77.23.11:22"],ws1:["alice 登入","alice 儲存 projects/note-alice.txt","bob 開啟 public/notice-03.txt"]};
+let T=0,step=-1,cur=null,paused=false,live=false;
+const now=()=>new Date().toLocaleTimeString("zh-TW",{hour12:false});
+function line(h,t){S.hosts[h].lines=[...S.hosts[h].lines,`${now()} ${t}`].slice(-7)}
+function demo(dt){
+  if(live)return;
+  T+=dt; if(T>70){T=0;step=-1;S.chain=[];}
+  if(step<0){S.chain=CHAIN.map(t=>({t,state:"",at:""}));for(const h of Object.values(S.hosts)){h.cut=false}}
+  while(step+1<SCRIPT.length&&T>=SCRIPT[step+1][0]){
+    const [,ph,title,sub,flow,ev,mark]=SCRIPT[++step];
+    Object.assign(S,{phase:ph,title,sub}); cur=flow;
+    if(ev){S.log=[{at:now(),text:`${ev[0]}：${ev[1]}`,sev:ev[2]},...S.log].slice(0,9);if(ev[3])S.hosts[ev[3][0]].score=ev[3][1];}
+    if(mark!=null){S.chain[mark]={...S.chain[mark],state:mark===4?"ok":"hit",at:now()};}
+    S.chain.forEach((c,i)=>{if(!c.state||c.state==="now")c.state=(ph==="attack"||ph==="inside")&&i===S.chain.findIndex(x=>!x.at)?"now":""});
+    if(step===3)[1,2,3].forEach(i=>line("web",LINES.web[i])); if(step===4)line("fw",LINES.fw[2]);
+    if(step===5){line("web",LINES.web[4]);[2,3].forEach(i=>line("files",LINES.files[i]))}
+    if(step===6)S.hosts.web.cut=true; if(step===7)S.hosts.web.cut=false;
+    paint();
+  }
+  for(const h of Object.values(S.hosts))h.score=Math.max(0,h.score-dt*(S.phase==="calm"?9:.6));
+}
+function chatter(){
+  if(paused||live)return;
+  const f=N[Math.random()*N.length|0]; S.flows.push({from:f[0],to:f[1],kind:"normal"});
+  if(Math.random()<.4)line("files",LINES.files[Math.random()*2|0]); if(Math.random()<.3)line("ws1",LINES.ws1[Math.random()*3|0]); if(Math.random()<.3)line("fw",LINES.fw[Math.random()*2|0]); if(Math.random()<.2)line("web",LINES.web[0]);
+  if(!$("#v-hosts").hidden)hostText();
+}
+setInterval(chatter,900);
+setInterval(()=>{if(!paused&&!live&&cur)S.flows.push({from:cur[0],to:cur[1],kind:cur[2]})},260);
+
+/* ---------- 真資料：每 3 秒問入口網站一次 ---------- */
+const hm=t=>t?new Date(t).toLocaleTimeString("zh-TW",{hour12:false}):"";
+const ACT={range_block:["封鎖來源","good"],range_needs_human:["要由人決定","warn"],range_observe:["達封鎖門檻，但自動回應關著","bad"],notify_soc:["通知 SOC","warn"],NOTIFY_SOC:["通知 SOC","warn"]};
+let seen=new Set(),primed=false;
+function badge(cls,t){const b=$("#demo");b.className=cls;b.textContent=t}
+async function pull(){
+  if(!live||document.hidden)return;
+  let d; try{const r=await fetch("/api/wall",{signal:AbortSignal.timeout(9000)});if(!r.ok)throw 0;d=await r.json()}catch{if(live){Object.assign(S,{phase:"lost",title:"連不上資料",sub:"畫面停在最後一次收到的狀態，會自動重試"});badge("lost","連線中斷");paint()}return}
+  if(!live)return;
+  badge(d.ok?"live":"lost",d.ok?"即時":"告警資料讀不到");
+  Object.assign(S,{phase:d.phase,title:d.title,sub:d.sub});
+  for(const h of d.hosts)Object.assign(S.hosts[h.id],{agent:h.agent===true,known:h.agent!==null,seen:h.seen,score:+h.score||0,cut:h.cut===true,lines:h.lines.map(l=>`${hm(l.at)} ${l.t}`),shot:h.shot});
+  $("#chain-t").textContent=d.ended?"剛結束的這一場":d.run?"入侵走到哪一步":"目前沒有對抗";
+  S.chain=d.chain.map(c=>({t:c.t,state:c.state,at:hm(c.at)})); if(d.run&&!d.ended){const i=S.chain.findIndex(c=>!c.at);if(i>=0&&!S.chain.at(-1).at)S.chain[i].state="now"}
+  S.log=d.log.map(l=>{const a=ACT[l.act]||[String(l.act||""),""];return{at:hm(l.at),text:`${l.who}：SOAR 評 ${l.score} 分，${a[0]}`,sev:a[1]}});
+  // 第一次載入不重播舊連線；之後新的連線分散在 3 秒內畫出來
+  const fresh=d.flows.filter(f=>!seen.has(f.id)); fresh.forEach(f=>seen.add(f.id)); if(seen.size>4000)seen=new Set(d.flows.map(f=>f.id));
+  if(primed&&!paused)fresh.slice(0,60).forEach(f=>setTimeout(()=>live&&S.flows.push(f),Math.random()*2800)); primed=true;
+  paint();hostText();rank();
+}
+setInterval(pull,3000);
+function setLive(on){
+  live=on;cur=null;S.flows=[];parts=[];S.log=[];S.chain=[];T=0;step=-1;seen=new Set();primed=false;
+  for(const h of Object.values(S.hosts))Object.assign(h,{agent:true,known:true,seen:true,score:0,cut:false,lines:[],shot:null});
+  $("#chain-t").textContent="入侵走到哪一步";
+  if(on){Object.assign(S,{phase:"calm",title:"讀取中",sub:""});badge("live","即時");paint();pull()}else{badge("","示範資料");demo(0)}
+}
+
+/* ---------- 文字 ---------- */
+const level=h=>h.cut?"cut":h.score>=55?"bad":h.score>=35?"warn":"";
+function paint(){
+  document.body.dataset.s=S.phase; $("#state b").textContent=S.title; $("#state span").textContent=S.sub;
+  $("#chain").innerHTML=S.chain.map(c=>`<li class="${c.state}"><span>${esc(c.t)}</span><span class="num">${esc(c.at)}</span></li>`).join("");
+  $("#log").innerHTML=S.log.map(l=>`<li><time class="num">${esc(l.at)}</time><span class="${l.sev}">${esc(l.text)}</span></li>`).join("")||"<li><span></span><span>最近沒有需要注意的告警</span></li>";
+}
+$("#v-hosts").innerHTML=["fw","web","files","ws1","ws2","dc"].map(id=>{const h=S.hosts[id];return `<article class="host" data-h="${id}"><header><b>${h.name}</b><span class="num">${h.ip}</span><i></i></header><div class="screen ${h.win?"win":""}"></div><canvas></canvas></article>`}).join("");
+function hostText(){
+  for(const el of $$(".host")){const h=S.hosts[el.dataset.h],lv=level(h);
+    el.className="host "+lv; el.querySelector("i").textContent=h.known===false?"狀態不明":!h.agent?(h.seen===false?"沒有啟動":"離線"):h.cut?"已隔離":lv==="bad"?"告警中":lv==="warn"?"要注意":"監看中";
+    const s=el.querySelector(".screen"); if(h.win)shot(s,h); else s.textContent=h.lines.join("\n")||"等待紀錄…";}
+}
+function shot(s,h){
+  if(!live||!h.shot){s.replaceChildren(live?"沒有即時畫面":"示範模式\n接上靶場後顯示 Windows 即時畫面");return}
+  if(s.dataset.t&&Date.now()-s.dataset.t<12000)return; s.dataset.t=Date.now();
+  const im=new Image();im.alt=h.name+" 的即時畫面";im.onload=()=>live&&s.replaceChildren(im);im.onerror=()=>s.replaceChildren(h.agent?"還沒有即時畫面":"主機沒有開機");im.src=`${h.shot}?t=${Date.now()}`;
+}
+function rank(){
+  $("#rank").innerHTML=Object.values(S.hosts).sort((a,b)=>b.score-a.score).map(h=>{const c=h.cut?C.safe:h.score>=55?C.hot:h.score>=35?C.warn:C.tele;
+    return `<li><div><b>${h.name}</b><b class="num">${Math.round(h.score)}</b></div><i style="--w:${Math.min(100,h.score)}%;--c:${c}"></i></li>`}).join("");
+}
+
+/* ---------- 畫布 ---------- */
+function fit(cv){const r=cv.getBoundingClientRect(),d=Math.min(2,devicePixelRatio||1);if(cv.width!==Math.round(r.width*d)||cv.height!==Math.round(r.height*d)){cv.width=Math.round(r.width*d);cv.height=Math.round(r.height*d)}const g=cv.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,r.width,r.height);return[g,r.width,r.height]}
+const WIDE={artex:[.075,.30],users:[.075,.74],weak:[.29,.13],shop:[.29,.89],fw:[.36,.51],web:[.585,.20],ws1:[.585,.545],ws2:[.585,.835],files:[.86,.42],dc:[.86,.84],soar:[.86,.14]};
+const TALL={artex:[.2,.08],users:[.8,.08],weak:[.14,.31],shop:[.86,.31],fw:[.5,.37],web:[.2,.57],soar:[.8,.57],ws1:[.17,.74],ws2:[.5,.74],files:[.83,.74],dc:[.83,.9]};
+const LABEL={artex:"ARTEX",users:"正常使用者",weak:"弱點網站",shop:"購物網站",soar:"藍隊平台",fw:"防火牆",web:"對外主機",ws1:"員工電腦 L",ws2:"員工電腦 W",files:"檔案伺服器",dc:"網域控制站"};
+const INNER=["web","ws1","ws2","files","dc"];
+const route=(a,b)=>INNER.includes(a)&&["fw","soar"].includes(b)||a==="soar"||["weak","shop"].includes(b)?[a,b]:[a,"fw",b];
+let parts=[],pulse={},sweep=0;
+function icon(g,id,x,y,s,c){
+  g.strokeStyle=c;g.lineWidth=Math.max(2,s*.1);g.lineJoin="round";g.beginPath();
+  const R=(a,b,w,h)=>g.rect(x+a*s,y+b*s,w*s,h*s),L=(...p)=>p.forEach(([a,b],i)=>g[i?"lineTo":"moveTo"](x+a*s,y+b*s));
+  if(id==="fw"){R(-.6,-.45,1.2,.9);L([-.6,0],[.6,0]);L([0,-.45],[0,0]);L([-.3,0],[-.3,.45]);L([.3,0],[.3,.45])}
+  else if(id==="artex"){L([-.55,.45],[0,-.55],[.55,.45],[-.55,.45]);L([0,-.12],[0,.16]);L([0,.28],[0,.31])}
+  else if(id==="users"){g.arc(x,y-.25*s,.25*s,0,7);g.moveTo(x-.5*s,y+.5*s);g.arc(x,y+.5*s,.5*s,Math.PI,0)}
+  else if(id==="soar"){L([0,-.6],[.5,-.38],[.5,.05],[0,.6],[-.5,.05],[-.5,-.38],[0,-.6]);L([-.2,-.02],[-.04,.16],[.24,-.2])}
+  else if(id==="files"){L([-.6,.45],[-.6,-.42],[-.15,-.42],[0,-.22],[.6,-.22],[.6,.45],[-.6,.45])}
+  else if(id==="dc"){g.arc(x-.25*s,y,.27*s,0,7);L([.02,0],[.62,0],[.62,.26]);L([.36,0],[.36,.2])}
+  else if(id==="weak"||id==="shop"||id==="web"){R(-.6,-.45,1.2,.9);L([-.6,-.18],[.6,-.18]);L([-.42,-.32],[-.38,-.32])}
+  else{R(-.6,-.48,1.2,.72);L([-.25,.48],[.25,.48]);L([0,.24],[0,.48])}
+  g.stroke();
+}
+function drawMap(dt){
+  const [g,w,h]=fit($("#map")),tall=w<h*1.05,P=tall?TALL:WIDE,at=id=>[P[id][0]*w,P[id][1]*h],r=Math.max(20,Math.min(w,h)*(tall?.052:.05)),fs=Math.max(13,Math.min(24,r*.52));
+  // 分區：公司內部整塊上色，外部留黑
+  const zone=(x0,y0,x1,y1,c,t)=>{g.fillStyle=c;g.beginPath();g.roundRect(x0*w,y0*h,(x1-x0)*w,(y1-y0)*h,14);g.fill();g.fillStyle=C.dim;g.font=`${fs*.86}px ${getComputedStyle(document.body).fontFamily}`;g.textAlign="left";g.fillText(t,x0*w+12,y0*h+fs*1.25)};
+  if(tall){zone(.02,.455,.98,.995,"#07202c","公司內部")}
+  else{zone(.475,.02,.70,.37,"#092835","對外區");zone(.475,.41,.70,.985,"#092835","辦公區");zone(.745,.28,.985,.985,"#092835","伺服器區")}
+  // 線路
+  g.lineWidth=1.5;g.strokeStyle=C.line;
+  for(const [a,b] of [["artex","fw"],["artex","weak"],["users","weak"],["users","shop"],["artex","shop"],...INNER.map(i=>["fw",i])]){g.beginPath();g.moveTo(...at(a));g.lineTo(...at(b));g.stroke()}
+  g.setLineDash([3,7]);g.beginPath();g.moveTo(...at("soar"));g.lineTo(...at("fw"));g.stroke();g.setLineDash([]);
+  // 光點
+  for(const f of S.flows.splice(0)){if(parts.length<220)parts.push({path:route(f.from,f.to),kind:f.kind,t:0,v:.55+Math.random()*.25})}
+  parts=parts.filter(p=>{
+    p.t+=dt*p.v*(p.kind==="normal"?.8:1.25); const n=p.path.length-1,i=Math.min(n-1,p.t|0),k=p.t-i;
+    const cut=(p.kind==="attack"||p.kind==="deny")&&(p.kind==="deny"||S.phase==="held");
+    if(p.t>=n||(cut&&p.t>=1&&n>1)){pulse[p.path[Math.min(n,cut?1:n)]]={t:1,c:p.kind==="normal"?C.tele:p.kind==="block"?C.safe:cut?C.warn:C.hot};return false}
+    const [x0,y0]=at(p.path[i]),[x1,y1]=at(p.path[i+1]),c=p.kind==="normal"?C.tele:p.kind==="block"?C.safe:C.hot,x=x0+(x1-x0)*k,y=y0+(y1-y0)*k,q=Math.max(0,k-.13);
+    g.strokeStyle=c;g.globalAlpha=p.kind==="normal"?.5:.9;g.lineWidth=p.kind==="normal"?2:4;g.lineCap="round";g.beginPath();g.moveTo(x0+(x1-x0)*q,y0+(y1-y0)*q);g.lineTo(x,y);g.stroke();
+    g.globalAlpha=1;g.fillStyle=c;g.beginPath();g.arc(x,y,p.kind==="normal"?2.5:5,0,7);g.fill();return true});
+  // 節點
+  for(const id in P){const [x,y]=at(id),H=S.hosts[id],lv=H?level(H):"",act=S.phase==="attack"||S.phase==="inside",c=H&&!H.agent?C.dim:id==="artex"?(act?C.hot:C.dim):lv==="bad"?C.hot:lv==="cut"?C.safe:lv==="warn"?C.warn:id==="soar"?C.safe:C.tele;
+    const u=pulse[id]; if(u){u.t-=dt*1.6;if(u.t<=0)delete pulse[id];else{g.strokeStyle=u.c;g.globalAlpha=u.t*.8;g.lineWidth=3;g.beginPath();g.arc(x,y,r*(1.75-u.t*.6),0,7);g.stroke();g.globalAlpha=1}}
+    g.fillStyle=lv==="bad"?"#5c150c":lv==="cut"?"#0a4a3a":C.panel;g.strokeStyle=c;g.lineWidth=lv?4:2.5;if(lv==="cut")g.setLineDash([9,7]);g.beginPath();g.arc(x,y,r,0,7);g.fill();g.stroke();g.setLineDash([]);
+    icon(g,id,x,y,r*.74,c);
+    g.textAlign="center";g.fillStyle=C.ink;g.font=`700 ${fs}px ${getComputedStyle(document.body).fontFamily}`;g.fillText(LABEL[id],x,y+r+fs*1.25);
+    if(lv==="cut"){g.fillStyle=C.safe;g.fillText("已隔離",x,y+r+fs*2.5)}
+    else if(H&&!H.agent){g.fillStyle=C.dim;g.fillText(H.known===false?"狀態不明":H.seen===false?"沒有啟動":"離線",x,y+r+fs*2.5)}}
+}
+function drawRadar(dt){
+  const [g,w,h]=fit($("#radar")),cx=w/2,cy=h/2,R=Math.min(w,h)*.42,ff=getComputedStyle(document.body).fontFamily,fs=Math.max(13,Math.min(23,R*.055));
+  for(const [k,c] of [[1,"#2a1318"],[.7,"#0b2f3a"],[.4,"#0a2632"]]){g.fillStyle=c;g.beginPath();g.arc(cx,cy,R*k,0,7);g.fill()}
+  g.strokeStyle=C.line;g.lineWidth=1.5;for(const k of[.4,.7,1]){g.beginPath();g.arc(cx,cy,R*k,0,7);g.stroke()}
+  g.beginPath();g.moveTo(cx-R,cy);g.lineTo(cx+R,cy);g.moveTo(cx,cy-R);g.lineTo(cx,cy+R);g.stroke();
+  sweep=(sweep+dt*1.1)%(Math.PI*2);
+  if(g.createConicGradient){const q=g.createConicGradient(sweep,cx,cy);q.addColorStop(0,"#4fd0e600");q.addColorStop(.82,"#4fd0e600");q.addColorStop(1,"#4fd0e666");g.fillStyle=q;g.beginPath();g.arc(cx,cy,R,0,7);g.fill()}
+  g.strokeStyle=C.tele;g.lineWidth=3;g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+Math.cos(sweep)*R,cy+Math.sin(sweep)*R);g.stroke();
+  g.fillStyle=C.dim;g.font=`${fs*.85}px ${ff}`;g.textAlign="center";g.fillText("40 分：通知",cx,cy-R*.4-6);g.fillText("70 分：封鎖",cx,cy-R*.7-6);
+  Object.values(S.hosts).forEach((H,i,a)=>{const an=-1.15+i*Math.PI*2/a.length,d=R*Math.max(.2,Math.min(100,H.score)/100),x=cx+Math.cos(an)*d,y=cy+Math.sin(an)*d,lv=level(H),c=lv==="bad"?C.hot:lv==="cut"?C.safe:lv==="warn"?C.warn:C.tele;
+    const near=1-((sweep-an)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)/(Math.PI*2);
+    g.globalAlpha=.25*near+(lv?.25:0);g.fillStyle=c;g.beginPath();g.arc(x,y,fs*(lv?1.7:1.15),0,7);g.fill();g.globalAlpha=1;g.beginPath();g.arc(x,y,fs*.5,0,7);g.fill();
+    g.fillStyle=C.ink;g.font=`700 ${fs}px ${ff}`;const right=Math.cos(an)>=0;g.textAlign=right?"left":"right";g.fillText(H.name,x+(right?1:-1)*fs*1.1,y+fs*.35)});
+}
+const wave={};
+function drawWaves(dt){
+  for(const el of $$(".host")){const id=el.dataset.h,H=S.hosts[id],[g,w,h]=fit(el.querySelector("canvas")),b=wave[id]??=Object.assign([],{acc:260});
+    b.acc=(b.acc||0)+dt*40;while(b.acc>1){b.acc--;const p=(b.n=(b.n||0)+1)%46,k=.18+H.score/75*.75;b.push((p===10?-.35:p===12?1:p===14?-.6:p===24?.22:0)*k+(Math.random()-.5)*.05);if(b.length>260)b.shift()}
+    const lv=level(H);g.strokeStyle=lv==="bad"?C.hot:lv==="warn"?C.warn:lv==="cut"?C.safe:C.tele;g.lineWidth=2;g.beginPath();b.forEach((v,i)=>g[i?"lineTo":"moveTo"](w-(b.length-i)*w/260,h*.6-v*h*.5));g.stroke()}
+}
+
+/* ---------- 切換檢視 ---------- */
+const V=["map","hosts","radar"];let view="map",auto=false,held=0;
+function show(v,push=true){view=V.includes(v)?v:"map";for(const x of V){$("#v-"+x).hidden=x!==view;$(`#tabs [data-v=${x}]`).setAttribute("aria-selected",x===view)}held=0;hostText();rank();if(push)try{history.replaceState(null,"","#"+view)}catch{}}
+$$("#tabs button").forEach(b=>b.addEventListener("click",()=>show(b.dataset.v)));
+const toggle=(id,f)=>$(id).addEventListener("click",f);
+const setAuto=()=>{auto=!auto;held=0;$("#auto").setAttribute("aria-pressed",auto)},setPause=()=>{paused=!paused;$("#pause").setAttribute("aria-pressed",paused);$("#pause").textContent=paused?"繼續":"暫停"},setFull=()=>{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())?.catch?.(()=>{})};
+toggle("#demo",()=>location.protocol==="file:"||offline?0:setLive(!live));toggle("#auto",setAuto);toggle("#pause",setPause);toggle("#full",setFull);
+addEventListener("keydown",e=>{if(e.target.closest?.("button")&&e.key===" ")return;const k=e.key.toLowerCase();if(k==="1"||k==="2"||k==="3")show(V[k-1]);else if(k==="a")setAuto();else if(k==="f")setFull();else if(k===" "){e.preventDefault();setPause()}});
+addEventListener("hashchange",()=>show(location.hash.slice(1),false));
+let last=performance.now();
+function frame(t){const dt=Math.min(.1,(t-last)/1000);last=t;
+  if(!paused){demo(dt);if(auto&&(held+=dt)>18)show(V[(V.indexOf(view)+1)%3])
+    const d=calm?0:dt;view==="map"?drawMap(d):view==="radar"?drawRadar(d):drawWaves(d)}
+  requestAnimationFrame(frame)}
+setInterval(()=>{$("#clock").textContent=now();if(!paused&&view==="radar")rank();if(!paused&&view==="hosts")hostText()},1000);
+$("#clock").textContent=now();let offline=true;
+demo(0);show(location.hash.slice(1),false);paint();requestAnimationFrame(frame);
+// 由入口網站提供時就用真資料；單獨打開這個檔案（或放在別處）時只有示範資料
+if(location.pathname==="/wall"){offline=false;setLive(true)}
+}
+</script>
+</body>
+</html>

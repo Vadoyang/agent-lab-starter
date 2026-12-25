@@ -83,9 +83,9 @@ function Add-Check($id, $desc, [bool]$required, $result, $evidence) {
   [void]$checks.Add([ordered]@{ id = $id; desc = $desc; required = $required; result = $result; evidence = $evidence; fix = $fix })
 }
 function Get-SourceStamp {
-  # 與 install-windows.ps1 相同：不算 Claude Code 的本機設定（.claude、CLAUDE.local.md）
+  # 與 install-windows.ps1 相同：不算 Claude Code 的本機設定（.claude、CLAUDE.local.md）與一直在寫的操作稽核（ai-audit）
   $files = Get-ChildItem -Path $PSScriptRoot -Recurse -File -ErrorAction SilentlyContinue |
-           Where-Object { $_.FullName -notmatch '\\(deploy-logs|\.git|\.claude|__pycache__)\\' -and $_.Name -notmatch '^(deploy-report|CLAUDE\.local\.md$)' }
+           Where-Object { $_.FullName -notmatch '\\(deploy-logs|\.git|\.claude|ai-audit|__pycache__)\\' -and $_.Name -notmatch '^(deploy-report|CLAUDE\.local\.md$)' }
   $newest = ($files | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
   if (-not $newest) { return 0 }
   return [int64]([DateTimeOffset]$newest).ToUnixTimeSeconds()

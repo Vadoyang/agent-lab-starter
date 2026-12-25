@@ -56,6 +56,9 @@ def screenshot(path=None):
         qmp("screendump", filename="/tmp/s.ppm")
         with open(path or f"{D}/screen.png", "wb") as f:
             subprocess.run(["pnmtopng", "/tmp/s.ppm"], stdout=f, stderr=subprocess.DEVNULL)
+        if not path and os.path.isdir("/screens"):      # 給入口網站的大螢幕；先寫暫存檔再換名，不會讀到一半
+            shutil.copy(f"{D}/screen.png", f"/screens/.{NAME}.tmp")
+            os.replace(f"/screens/.{NAME}.tmp", f"/screens/{NAME}.png")
     except (OSError, ValueError):
         pass
 
@@ -218,7 +221,7 @@ def run():
     signal.signal(signal.SIGTERM, lambda *_: power_off(p, 100))
     print(f"[{NAME}] 開機中（{V['ip']}）")
     while p.poll() is None:
-        time.sleep(30)
+        time.sleep(15)
         screenshot()
     sys.exit(p.returncode if p.returncode and p.returncode > 0 else 0)
 

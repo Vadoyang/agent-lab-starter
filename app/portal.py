@@ -26,6 +26,7 @@ import hmac
 import os
 import re
 import tempfile
+import threading
 import zipfile
 import time
 import uuid
@@ -33,11 +34,12 @@ import uuid
 import httpx
 import yaml
 from fastapi import Body, FastAPI, Header, Request
-from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 import secrets
 
+import wall
 from common import clean_event, event_files, indexer_request, read_events
 
 LOG_DIR = os.getenv("LOG_DIR", "/logs")
@@ -808,6 +810,95 @@ def range_info() -> dict:
             "artex": alive and st.get("artex_ok") is True, "artex_why": str(st.get("artex_why") or "")[:120], "alive": alive, "isolation": v.get("overall") if v.get("overall") in ("PASS", "FAIL") else None,
             "isolation_at": str(v.get("generated") or "")[:19], "proven": len(v.get("proven_blocked") or []),
             "soar": s is not None, "response": (s or {}).get("response"), "blocked": (s or {}).get("blocked") or []}
+
+
+# ---------------------------------------------------------------- 大螢幕
+_wall_lock, _wall = threading.Lock(), {"t": 0.0, "d": None}
+SCREENS = os.path.join(LOG_DIR, "range-screens")
+
+
+@app.get("/wall")
+def wall_page():
+    return FileResponse(os.path.join(STATIC, "wall.html"), headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/wall/screen/{host}")
+def wall_screen(host: str):
+    path = os.path.join(SCREENS, f"{host}.png")
+    if host not in ("corp-dc", "corp-ws2") or not os.path.exists(path) or time.time() - os.path.getmtime(path) > 120:
+        return JSONResponse({"error": "沒有即時畫面"}, 404)
+    return FileResponse(path, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+def wall_search(body: dict) -> dict | None:
+    try:
+        r = indexer_request("POST", "/wazuh-alerts-*/_search", json=body)
+        return r.json() if r.status_code == 200 else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+@app.get("/api/wall")
+def wall_data():
+    with _wall_lock:                       # 好幾個螢幕同時看，也只查一次
+        if _wall["d"] is None or time.time() - _wall["t"] > 2.5:
+            _wall["d"], _wall["t"] = wall_build(), time.time()
+        return _wall["d"]
+
+
+def wall_build() -> dict:
+    now, info = datetime.datetime.now(datetime.timezone.utc), range_info()
+    src = ["timestamp", "agent.name", "rule.id", "rule.level", "rule.description", "data.src_ip", "data.srcip", "data.dst_ip", "data.corp_fw", "data.range_target"]
+    dec = [d for d in read_events("soar-decisions") if str(d.get("agent_id", "")).startswith("range:")]
+    scores = wall.host_scores(dec, now)
+    near = wall_search({"size": 150, "sort": [{"timestamp": "desc"}], "_source": src, "query": {"bool": {
+        "filter": [{"range": {"timestamp": {"gte": "now-45s"}}}],
+        "should": [{"exists": {"field": "data.corp_fw"}}, {"exists": {"field": "data.range_target"}}, {"term": {"agent.name": "range-shop"}}], "minimum_should_match": 1}}})
+    hits = [h["_source"] | {"_id": h["_id"]} for h in ((near or {}).get("hits") or {}).get("hits", [])]
+    lines = wall_search({"size": 0, "query": {"bool": {"filter": [{"range": {"timestamp": {"gte": "now-60m"}}}, {"prefix": {"agent.name": "corp-"}}]}},
+                         "aggs": {"h": {"terms": {"field": "agent.name", "size": 8}, "aggs": {"l": {"top_hits": {"size": 8, "sort": [{"timestamp": "desc"}], "_source": src}}}}}})
+    last = {b["key"]: [{"at": x["_source"]["timestamp"], "t": wall.clean(x["_source"]["rule"]["description"]), "lv": x["_source"]["rule"]["level"]} for x in reversed(b["l"]["hits"]["hits"])]
+            for b in (((lines or {}).get("aggregations") or {}).get("h") or {}).get("buckets", [])}
+    hosts = [h | {"id": wall.HOSTS[h["id"]], "score": round(scores[h["id"]], 1), "cut": h["ip"] in info["blocked"], "lines": last.get(h["id"], []),
+                  "shot": f"/api/wall/screen/{h['id']}" if h["id"] in ("corp-dc", "corp-ws2") else None} for h in info["hosts"]]
+    # 這一場對抗（從入口網站開始的），或手動下的 ARTEX 任務
+    job, ended = info["job"], False
+    if not job:                            # 剛結束的那一場，結果再留 10 分鐘
+        last_run = read_json(os.path.join(RANGE_JOBS, "last.json"))
+        if isinstance(last_run, dict) and JOB_ID.match(str(last_run.get("id"))):
+            done = os.path.join(RANGE_JOBS, "done", f"{last_run['id']}.json")
+            if os.path.exists(done) and time.time() - os.path.getmtime(done) < 600:
+                job, ended = last_run, True
+    run, steps, since = None, [{"t": t, "state": "", "at": ""} for t in wall.CHAINS["corp"]], (now - datetime.timedelta(minutes=30)).isoformat()
+    if job:
+        target = "corp" if job.get("target") == "corp" else "web"
+        st = read_json(os.path.join(RANGE_JOBS, "done" if ended else "running", f"{job['id']}.json"))
+        a = st.get("artex") if isinstance(st, dict) and isinstance(st.get("artex"), dict) else {}
+        marks = a.get("marks") if isinstance(a.get("marks"), dict) else {}
+        since = str(job.get("since"))
+        run = {"target": target, "red": job.get("red"), "since": since, "ended": ended, "marks": {k: v for k, v in marks.items() if isinstance(v, (int, float))}}
+        red = {"bool": {"should": [{"terms": {f"data.{k}": ["10.77.0.10", "10.77.0.30", "10.77.16.10"]}} for k in ("src_ip", "srcip")], "minimum_should_match": 1}}
+        probe = {"exists": {"field": "data.corp_fw" if target == "corp" else "data.range_target"}}
+        # 進到對外主機之前，它的內部連線是平常的備份，不算探查
+        foothold = run["marks"].get("foothold")
+        entered = datetime.datetime.fromtimestamp(foothold, datetime.timezone.utc).isoformat() if foothold else now.isoformat()
+        first = {"aggs": {"t": {"min": {"field": "timestamp"}}}}
+        r = wall_search({"size": 0, "query": {"range": {"timestamp": {"gte": since}}}, "aggs": {
+            "probe": {"filter": {"bool": {"filter": [red, probe]}}} | first,
+            "inner": {"filter": {"bool": {"filter": [{"exists": {"field": "data.corp_fw"}}, {"term": {"data.src_ip": "10.77.21.11"}}, {"range": {"timestamp": {"gte": entered}}}]}}} | first,
+            "guess": {"filter": {"bool": {"filter": [red, {"terms": {"rule.id": ["100921", "100927"]}}]}}} | first,
+            "admin": {"filter": {"bool": {"filter": [red, {"term": {"rule.id": "100922"}}]}}} | first}})
+        ag = (r or {}).get("aggregations") or {}
+        firsts = {k: datetime.datetime.fromtimestamp(v["t"]["value"] / 1000, datetime.timezone.utc) for k, v in ag.items() if (v.get("t") or {}).get("value")}
+        blk = next((wall.parse(d["@timestamp"]) for d in dec if d.get("pep_action") == "range_block" and str(d["@timestamp"]) >= since), None)
+        steps = wall.chain(target, run, firsts, blk)
+    logs = [{"at": e["@timestamp"], "who": next((h["name"] for h in info["hosts"] if h["id"] == e.get("from_host")), "靶場網站"), "score": e.get("score"), "act": e.get("pep_action") or e.get("action"),
+             "rule": str(e.get("rule_id") or "")} for e in dec if str(e.get("@timestamp", "")) >= since and float(e.get("score") or 0) >= 40][-9:]
+    phase, title, sub = wall.headline(run, steps, hosts, info["blocked"])
+    if info["manual"] and not run and phase == "calm":
+        phase, title, sub = "attack", "ARTEX 正在執行", "在 ARTEX 自己的介面手動開始的任務，沒有裁判判定"
+    return {"ts": now.isoformat(), "ok": near is not None and lines is not None, "phase": phase, "title": title, "sub": sub, "run": bool(run), "ended": ended, "target": (run or {}).get("target"),
+            "hosts": hosts, "flows": wall.flows(hits, dec, scores, now), "chain": steps, "log": logs[::-1]}
 
 
 @app.get("/api/range")
