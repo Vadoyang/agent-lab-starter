@@ -4,6 +4,8 @@
   ./lab.sh model            看目前的設定，並測一次
   ./lab.sh model <網址>     換成這個網址。對方要金鑰時會請你輸入，畫面不顯示，也不會寫進紀錄
 
+在 Windows 上改用 model-key.ps1 比較簡單：它會自己從剪貼簿讀金鑰，不用貼上。
+
 網址可以是 Ollama（http://<IP>:11434），也可以是 Open WebUI（http://<IP>:12000，會自動改走它的模型入口）。
 """
 import getpass
@@ -17,6 +19,7 @@ import urllib.parse
 import urllib.request
 
 ENV = ".env"
+KEY = re.compile(r"[A-Za-z0-9._~+/=:\-]{8,}")
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))    # 模型主機在內部網路，不走代理
 
 
@@ -83,8 +86,34 @@ def fail(msg: str) -> None:
     sys.exit(1)
 
 
+def clean(raw: str) -> str:
+    """去掉貼上時夾帶的東西：換行、空白、BOM、終端機的貼上標記與控制字元。"""
+    raw = re.sub(r"\x1b\[20[01]~", "", raw)
+    return "".join(c for c in raw if c.isprintable()).replace("\ufeff", "").strip()
+
+
+def ask_key() -> str:
+    """請本人貼金鑰。畫面不顯示內容，但一定說收到幾個字，才知道有沒有貼進去。"""
+    print("請貼上 API 金鑰，再按 Enter。畫面不會顯示內容，貼完會告訴你收到幾個字。Windows 的視窗請按滑鼠右鍵貼上。")
+    for _ in range(5):
+        key = clean(getpass.getpass("金鑰："))
+        if KEY.fullmatch(key):
+            print(f"收到 {len(key)} 個字，開頭是 {key[:3]}")
+            return key
+        print(f"收到 {len(key)} 個字，" + (
+            "沒有貼進來。" if not key else "是一排黑點：先按金鑰旁的眼睛，再選取複製。" if "•" in key
+            else "不像金鑰（太短，或含有空格與特殊符號）。"))
+        print("Open WebUI 用 http 開的時候，複製圖示會打勾但沒有真的複製。請按眼睛 → 在金鑰上連點三下 → Ctrl+C。再試一次：")
+    fail("試了 5 次都沒有收到金鑰")
+
+
 def main() -> None:
     args = [a for a in sys.argv[1:] if a]
+    piped = "--key-stdin" in args          # 由 model-key.ps1 從標準輸入送進來
+    args = [a for a in args if a != "--key-stdin"]
+    given = clean(sys.stdin.buffer.read(4096).decode("utf-8-sig", "ignore")) if piped else ""
+    if piped and not KEY.fullmatch(given):
+        fail(f"收到 {len(given)} 個字，不像金鑰")
     if len(args) > 1 or any(a.startswith("-") for a in args):
         print(__doc__)
         sys.exit(2)
@@ -95,7 +124,7 @@ def main() -> None:
     url = (args[0] if args else old_url).strip().rstrip("/")
     url = url[:-3] if url.endswith("/v1") else url
     if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~/\-]*)?", url):
-        fail("網址格式不對，要像 http://192.168.0.53:11434")
+        fail("網址格式不對，要像 http://192.168.1.50:11434")
 
     # 1. 連不連得到，是哪一種服務
     kind = "Open WebUI" if url.endswith("/ollama") else "模型服務"
@@ -109,20 +138,18 @@ def main() -> None:
     print(f"[1/3] 連得到 {url}（{kind}）")
 
     # 2. 金鑰與模型清單
-    key = old_key if url == old_url.rstrip("/") else ""
+    key = given or (old_key if url == old_url.rstrip("/") else "")
     st, data, why = http(f"{url}/v1/models", key)
-    if st == 401 or (st == 403 and not key):
+    if (st == 401 or (st == 403 and not key)) and not given:
         cmd = f"./lab.sh model {url.removesuffix('/ollama')}"
         if not args:
             fail(f"模型主機不接受目前的金鑰。要換金鑰，請本人在終端機執行：{cmd}")
         if not sys.stdin.isatty():
             fail(f"對方要 API 金鑰。請本人在終端機執行，才能輸入金鑰：{cmd}")
-        key = getpass.getpass("請貼上 API 金鑰（畫面不會顯示），再按 Enter：").strip()
-        if not re.fullmatch(r"[A-Za-z0-9._~+/=:\-]{8,}", key):
-            fail("這不像金鑰：太短，或含有空格與特殊符號")
+        key = ask_key()
         st, data, why = http(f"{url}/v1/models", key)
     if st == 401:
-        fail("金鑰不對，或已經失效")
+        fail("對方不認得這把金鑰：可能已經重新產生過，或複製的不完整。請到 Open WebUI 重新複製目前這一把")
     if st == 403 and "API key" in str((data or {}).get("detail", "")):
         fail("這個帳號不能使用 API 金鑰。請管理員在 Open WebUI 打開：使用者 → 群組 → 預設權限 → API 金鑰")
     if st == 403:

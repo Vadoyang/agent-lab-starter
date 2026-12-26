@@ -190,15 +190,7 @@ case "$CMD" in
     command -v python3 >/dev/null || { echo "需要 python3（Ubuntu 預設有）：apt-get install -y python3"; exit 2; }
     python3 tools/set_model.py "${@:2}"
     [ -n "${2:-}" ] || exit 0
-    # 只重建會用到模型位址的容器，其他不動
-    echo "套用新設定…"
-    out=$( { compose up -d --no-deps llm-proxy runner-baseline && ./range.sh model; } 2>&1 ) || { echo "$out"; exit 1; }
-    for _ in $(seq 1 12); do
-      s=$(compose exec -T runner-governed python -c "import runner; ok,d,_=runner.model_status(); print('OK' if ok else '還不行', d)" </dev/null 2>/dev/null | tail -1) || true
-      case "$s" in OK*) break ;; esac; sleep 5
-    done
-    echo "受治理 Agent 經模型代理連模型：${s:-沒有回應}"
-    case "${s:-}" in OK*) echo "完成。接著可以執行 ./lab.sh verify" ;; *) exit 1 ;; esac
+    exec bash tools/apply_model.sh
     ;;
   ensure)
     ensure_certs
