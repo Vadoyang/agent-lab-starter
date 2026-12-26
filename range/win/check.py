@@ -94,13 +94,19 @@ for h in HOSTS:
         show(False, f"{h}：是舊版安裝，沒有 Sysmon。執行 ./range.sh win-remove {h} 之後重裝")
         continue
     conf = wait(600, lambda: [x for x in serial(h) if x.startswith("CONF ")])
-    show(bool(conf) and conf[-1].startswith("CONF OK"), f"{h}：設定已套用（{conf[-1] if conf else '沒有回報'}）")
-    show(bool(wait(180, lambda: next(alerts(h, "Microsoft-Windows-Sysmon/Operational", log="archives/archives.json"), None))), f"{h}：Sysmon 事件有進到 Wazuh")
+    ok = bool(conf) and conf[-1].startswith("CONF OK")
+    show(ok, f"{h}：設定已套用（{conf[-1] if conf else '沒有回報'}）")
+    for x in serial(h):
+        if x.startswith("SYSMON"):
+            print("    ", x, flush=True)
+    # 只認事件頻道欄位：PowerShell 紀錄的指令內容也會出現這個頻道的名字，不能算
+    show(bool(wait(180 if ok else 5, lambda: next(alerts(h, '"channel":"Microsoft-Windows-Sysmon/Operational"', log="archives/archives.json"), None))), f"{h}：Sysmon 事件有進到 Wazuh")
     test = [x for x in serial(h) if x.startswith("SELFTEST")]
     if any("已開啟" in x for x in test):
         show(bool(wait(120, lambda: next(alerts(h, '"id":"105021"'), None))), f"{h}：開啟 LSASS 會告警（規則 105021）")
     else:
-        print("SKIP", f"{h}：LSASS 告警這次沒有實測（{test[-1] if test else '這次開機沒有做自我測試，只在還原後第一次開機做'}）", flush=True)
+        why = test[-1] if test else "以前做過了，還原後第一次開機才會再做" if ok else "前面的設定沒有套用成功，所以沒做"
+        print("SKIP", f"{h}：LSASS 告警這次沒有實測（{why}）", flush=True)
 if dom:
     # 一般網域帳號要一次 svc_sql 的票證，是正常的 Kerberos 操作；沒有人該要這張票，所以要告警。會留下一張 IRIS 告警單
     t0 = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=2)
