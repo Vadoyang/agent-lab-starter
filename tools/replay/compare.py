@@ -3,6 +3,7 @@
 
     ./range.sh archive <工作代號>      先把那一場的原始紀錄存下來
     ./range.sh compare <工作代號>      重放並比較（約等於對抗時間的十五分之一）
+    python3 tools/replay/compare.py show <結果檔>     不重放，列出每組規則各自抓到什麼
 
 規則組：
     stock  只有 Wazuh 內建規則
@@ -108,9 +109,23 @@ def summary(alerts: list[dict], red: str, steps: list[dict]) -> dict:
     return {"count": out, "steps": len(act), "steps_seen": seen, "rules": dict(sorted(rules.items(), key=lambda x: (-x[1]["level"], x[0])))}
 
 
+def show(path: str) -> None:
+    """每一組規則比「只有內建規則」多出或少掉哪些告警。"""
+    with open(path, encoding="utf-8") as f:
+        sets = json.load(f)["sets"]
+    base, w3 = sets.get("stock", {}).get("rules", {}), ("攻擊者", "正常使用者", "內部主機")
+    for s, r in sets.items():
+        diff = {k: x for k, x in r["rules"].items() if s == "stock" or any(x[w] != base.get(k, {}).get(w, 0) for w in w3)}
+        print(f"\n{TITLE[s]}（{s}）" + ("" if s == "stock" else "，和內建規則不同的：" + ("" if diff else "沒有")))
+        for k, x in diff.items():
+            print(f"  {k}（等級 {x['level']}）{x['desc'][:70]}：" + "，".join(f"{w} {x[w]}" for w in w3 if x[w]))
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit(__doc__)
+    if sys.argv[1] == "show":
+        return show(sys.argv[2])
     run, sets = sys.argv[1], (sys.argv[2].split(",") if len(sys.argv) > 2 else ["stock", "v1", "v2", "names", "acts"])
     src = f"{ROOT}/data/range-archive/{run}"
     if not os.path.exists(f"{src}/events.ndjson.gz"):

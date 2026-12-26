@@ -28,6 +28,7 @@ for i in range(q["repeat"]):
             if c.get("state")!="queued": break
             time.sleep(5)
         print(json.dumps({"q":k,"round":i,"case":r["id"],"state":c.get("state"),"detail":c.get("detail"),"verdict":c.get("verdict")}),flush=True)
+        if "模型服務連不上" in str(c.get("detail")): sys.exit(3)
 '''
 
 
@@ -59,7 +60,11 @@ def main() -> None:
         right[r["q"]].update({k: int(ok) for k, ok in r["score"].items()} | {"n": 1})
         print(f"  第 {r['round'] + 1} 次 {q['source']}：{got['verdict']}，入侵 {got['compromised']}，處置 {got['action']}，監看缺口 {'有' if got['gap'] else '沒有'}，"
               f"行為 {'、'.join(sorted(beh)) or '無'}（{v.get('seconds')} 秒，問模型 {v.get('model_calls')} 次，一次最多讀 {v.get('max_prompt_tokens')} tokens{'；對話超過模型的長度上限，前面的內容被丟掉了' if v.get('cut') else ''}）", flush=True)
-    p.wait()
+    stop, done = p.wait(), sum(r["state"] == "exam" for r in rows)
+    if stop:
+        print("\n模型連不上，先停在這裡。先確認模型主機（GB10）的 Ollama 有在執行，再重跑一次。" if stop == 3 else f"\n考試中斷（結束代碼 {stop}）")
+    if not done:
+        sys.exit("沒有任何一題完成，不存結果")
     name = {"verdict": "攻擊或正常", "compromised": "有沒有入侵", "action": "該不該處置", "gap": "看出監看缺口", "behaviors": "做過哪些事"}
     print("\n| 題目 | " + " | ".join(name.values()) + " |\n|---|" + "---|" * len(name))
     for q, c in zip(qs, right):
@@ -71,6 +76,7 @@ def main() -> None:
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"exam": ex, "repeat": ask["repeat"], "rows": rows}, f, ensure_ascii=False, indent=1)
     print(f"完整結果：{out}")
+    sys.exit(0 if done == ask["repeat"] * len(qs) else 1)       # 有題目沒完成就不算成功
 
 
 if __name__ == "__main__":

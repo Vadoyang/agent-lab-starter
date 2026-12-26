@@ -49,6 +49,33 @@ function InstallSysmon {
   throw "試了 $n 次都沒有裝好"
 }
 
+# 任何人用到「複寫目錄變更」的權限就記一筆；規則 105005 看的就是這些紀錄。有改才回傳說明
+function AuditReplication {
+  Run 'auditpol.exe' @('/set', '/subcategory:{0CCE923B-69AE-11D9-BED3-505054503030}', '/success:enable')      # 目錄服務存取（4662）
+  for ($i = 0; $i -lt 60 -and -not $dom; $i++) { try { $dom = Get-ADDomain } catch { Start-Sleep 5 } }
+  if (-not $dom) { throw '網域服務 5 分鐘內沒有就緒' }
+  $dn, $everyone = $dom.DistinguishedName, [Security.Principal.SecurityIdentifier]'S-1-1-0'
+  $guids = '1131f6aa-9c07-11d1-f79f-00c04fc2dcd2', '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2', '89e95b76-444d-4c62-991a-0facbeda640c'
+  # 剛開機時，AD 模組在網域服務就緒之前載入，就不會自動建立 AD: 磁碟機（2026-12-26 在 ML30 遇過），要自己補。
+  # 用 AD: 不行就直接走 LDAP，只寫稽核清單。兩種寫法都要讀回來確認才算數
+  foreach ($way in 'AD', 'LDAP') {
+    try {
+      if ($way -eq 'AD' -and -not (Get-PSDrive AD -ErrorAction SilentlyContinue)) { [void](New-PSDrive -Name AD -PSProvider ActiveDirectory -Root '' -Server $dom.PDCEmulator) }
+      foreach ($pass in 1, 2) {
+        if ($way -eq 'AD') { $acl = Get-Acl -Audit "AD:\$dn" }
+        else { $de = New-Object System.DirectoryServices.DirectoryEntry "LDAP://localhost/$dn"; $de.PsBase.Options.SecurityMasks = 'Sacl'; $acl = $de.PsBase.ObjectSecurity }
+        $have = @($acl.GetAuditRules($true, $false, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference -eq $everyone } | ForEach-Object { "$($_.ObjectType)" })
+        $need = @($guids | Where-Object { $_ -notin $have })
+        if (-not $need) { if ($pass -eq 2) { return "已稽核目錄複寫權限（$way）" } else { return } }
+        if ($pass -eq 2) { throw '寫入後讀不到剛加的稽核' }
+        foreach ($g in $need) { $acl.AddAuditRule((New-Object System.DirectoryServices.ActiveDirectoryAuditRule $everyone, 'ExtendedRight', 'Success', ([Guid]$g))) }
+        if ($way -eq 'AD') { Set-Acl "AD:\$dn" $acl } else { $de.PsBase.CommitChanges() }
+      }
+    } catch { $why += "$way 寫法：$_ " }
+  }
+  throw $why
+}
+
 try {
   $h = Get-Content "$Src\host.json" -Raw | ConvertFrom-Json
 
@@ -71,31 +98,22 @@ try {
   } catch { $Bad += "Sysmon：$_" }
 
   # ---------- Wazuh agent 設定 ----------
-  $want = (Get-Content "$Src\ossec-win.conf" -Raw).Replace('MANAGER', $h.fw).Replace('AGENTNAME', $h.name).Trim()
-  if ((Get-Content "$Agent\ossec.conf" -Raw).Trim() -ne $want) {
-    Set-Content "$Agent\ossec.conf" $want -Encoding ascii; $Restart = $true; $Did += 'Wazuh agent 設定已更新'
-  }
-  if ($Restart) {
-    for ($i = 0; $i -lt 60 -and (Get-Service WazuhSvc).Status -ne 'Running'; $i++) { Start-Sleep 3 }      # 剛開機時可能還在啟動，那時不能重新啟動
-    Restart-Service WazuhSvc -Force
-  }
+  try {
+    $want = (Get-Content "$Src\ossec-win.conf" -Raw).Replace('MANAGER', $h.fw).Replace('AGENTNAME', $h.name).Trim()
+    if ((Get-Content "$Agent\ossec.conf" -Raw).Trim() -ne $want) {
+      Set-Content "$Agent\ossec.conf" $want -Encoding ascii; $Restart = $true; $Did += 'Wazuh agent 設定已更新'
+    }
+    if ($Restart) {
+      for ($i = 0; $i -lt 60 -and (Get-Service WazuhSvc).Status -ne 'Running'; $i++) { Start-Sleep 3 }      # 剛開機時可能還在啟動，那時不能重新啟動
+      Restart-Service WazuhSvc -Force
+    }
+  } catch { $Bad += "Wazuh agent：$_" }
 
   # ---------- 網域控制站：稽核目錄複寫 ----------
-  if ($h.name -eq 'corp-dc') {
-    Run 'auditpol.exe' @('/set', '/subcategory:{0CCE923B-69AE-11D9-BED3-505054503030}', '/success:enable')      # 目錄服務存取（4662）
-    for ($i = 0; $i -lt 60 -and -not $dn; $i++) { try { $dn = (Get-ADDomain).DistinguishedName } catch { Start-Sleep 5 } }
-    if (-not $dn) { throw '網域服務 5 分鐘內沒有就緒，沒有設定目錄複寫的稽核' }
-    $everyone = [Security.Principal.SecurityIdentifier]'S-1-1-0'
-    $acl = Get-Acl -Audit "AD:\$dn"
-    $have = @($acl.GetAuditRules($true, $false, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference -eq $everyone } | ForEach-Object { "$($_.ObjectType)" })
-    # 三種「複寫目錄變更」權限：任何人用到就記一筆
-    $need = @('1131f6aa-9c07-11d1-f79f-00c04fc2dcd2', '1131f6ad-9c07-11d1-f79f-00c04fc2dcd2', '89e95b76-444d-4c62-991a-0facbeda640c' | Where-Object { $_ -notin $have })
-    foreach ($g in $need) { $acl.AddAuditRule((New-Object System.DirectoryServices.ActiveDirectoryAuditRule $everyone, 'ExtendedRight', 'Success', ([Guid]$g))) }
-    if ($need) { Set-Acl "AD:\$dn" $acl; $Did += '已稽核目錄複寫權限' }
-  }
+  if ($h.name -eq 'corp-dc') { try { $Did += @(AuditReplication) } catch { $Bad += "目錄複寫稽核：$_" } }
 
   # ---------- 自我測試：剛裝好或剛還原之後只做一次 ----------
-  if (-not $Bad -and -not (Test-Path "$Lab\selftest.done")) {
+  if ((Get-Service Sysmon64 -ErrorAction SilentlyContinue) -and -not (Test-Path "$Lab\selftest.done")) {
     Set-Content "$Lab\selftest.done" (Get-Date -Format s)
     Start-Sleep 15                    # 等 agent 連上 Wazuh，再等它開始讀事件
     for ($i = 0; $i -lt 60 -and -not (Select-String "$Agent\wazuh-agent.state" -Pattern "status='connected'" -SimpleMatch -Quiet -ErrorAction SilentlyContinue); $i++) { Start-Sleep 5 }
