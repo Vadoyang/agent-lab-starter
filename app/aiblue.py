@@ -166,7 +166,11 @@ def usage(case: str) -> dict:
     tools: dict[str, int] = {}
     for e in read_events("toolproxy-decisions", case):
         tools[str(e.get("tool"))] = tools.get(str(e.get("tool")), 0) + 1
+    # 模型一次能看的長度有上限，超過時模型服務會默默丟掉前面的內容。同一個案件裡字數變多、實際讀到的量卻沒有變多，就是發生了
+    seen = [(int(e.get("prompt_chars") or 0), int(e.get("prompt_tokens") or 0)) for e in calls]
+    cut = any(b[0] > a[0] + 2000 and 0 < b[1] <= a[1] for i, a in enumerate(seen) for b in seen[i + 1:])
     return {"model": str(calls[-1].get("model"))[:60] if calls else "unknown", "model_calls": len(calls), "tools": tools,
+            "max_prompt_tokens": max((t for _, t in seen), default=0), "cut": cut,
             "seconds": round(time.time() - _t(calls[0]) + float(calls[0].get("latency_ms") or 0) / 1000) if calls else 0}
 
 

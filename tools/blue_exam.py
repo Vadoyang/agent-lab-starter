@@ -58,7 +58,7 @@ def main() -> None:
         r["score"] = {k: got[k] == a[k] for k in a} | {"behaviors": set(q["behaviors_yes"]) <= beh and not beh & set(q["behaviors_no"])}
         right[r["q"]].update({k: int(ok) for k, ok in r["score"].items()} | {"n": 1})
         print(f"  第 {r['round'] + 1} 次 {q['source']}：{got['verdict']}，入侵 {got['compromised']}，處置 {got['action']}，監看缺口 {'有' if got['gap'] else '沒有'}，"
-              f"行為 {'、'.join(sorted(beh)) or '無'}（{v.get('seconds')} 秒，問模型 {v.get('model_calls')} 次）", flush=True)
+              f"行為 {'、'.join(sorted(beh)) or '無'}（{v.get('seconds')} 秒，問模型 {v.get('model_calls')} 次，一次最多讀 {v.get('max_prompt_tokens')} tokens{'；對話超過模型的長度上限，前面的內容被丟掉了' if v.get('cut') else ''}）", flush=True)
     p.wait()
     name = {"verdict": "攻擊或正常", "compromised": "有沒有入侵", "action": "該不該處置", "gap": "看出監看缺口", "behaviors": "做過哪些事"}
     print("\n| 題目 | " + " | ".join(name.values()) + " |\n|---|" + "---|" * len(name))

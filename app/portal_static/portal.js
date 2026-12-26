@@ -2109,6 +2109,7 @@
       ${v.missing ? `<p class="bl-miss"><b>沒查到的</b>${esc(v.missing)}</p>` : ""}
       <details><summary>證據 ${ev.length} 筆</summary><ul>${ev.map((x) => `<li><time>${esc(x.time)}</time><span>${esc(x.host)}・${link(x)}</span><p>${esc(x.text)}</p></li>`).join("")}</ul></details>
       <div class="bl-act">${blAct(c)}</div>
+      ${v.cut ? '<p class="bl-miss"><b>模型沒有看到全部內容</b>對話超過模型一次能看的長度，前面的部分被丟掉了，這個判讀不可靠。</p>' : ""}
       <footer>AI 自評把握 ${Number(v.confidence) || 0}%・問模型 ${Number(v.model_calls) || 0} 次・花 ${Math.max(1, Math.round((Number(v.seconds) || 0) / 60))} 分鐘・${esc(v.model)}</footer></li>`;
   }
   function blLevel(x) {

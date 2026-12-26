@@ -45,11 +45,12 @@ def model_ok(model: str) -> tuple[bool, str]:
 
 
 def record(req: Request, model: str, decision: str, reason: str, status: int, t0: float,
-           prompt_chars: int = 0, completion_chars: int = 0) -> None:
+           prompt_chars: int = 0, completion_chars: int = 0, tokens: dict | None = None) -> None:
     log_event("llm-calls", {
         "trace_id": req.headers.get("x-trace-id", ""), "caller": req.headers.get("x-caller", "unknown"),
         "model": model, "llm_decision": decision, "reason": reason, "http_status": status,
         "prompt_chars": prompt_chars, "completion_chars": completion_chars,
+        "prompt_tokens": (tokens or {}).get("prompt_tokens"), "completion_tokens": (tokens or {}).get("completion_tokens"),
         "latency_ms": int((time.time() - t0) * 1000)})
 
 
@@ -95,14 +96,15 @@ async def chat(req: Request):
     except Exception as e:  # noqa: BLE001
         record(req, model, "error", f"模型服務連不上：{type(e).__name__}", 502, t0, prompt_chars)
         return JSONResponse({"error": f"模型服務連不上：{type(e).__name__}"}, 502)
-    completion_chars = 0
+    completion_chars, tokens = 0, None
     try:
+        tokens = r.json().get("usage")
         msg = r.json()["choices"][0]["message"]
         completion_chars = len(msg.get("content") or "") + len(json.dumps(msg.get("tool_calls") or []))
     except Exception:  # noqa: BLE001
         pass
     record(req, model, "allow" if r.status_code < 300 else "error", f"HTTP {r.status_code}",
-           r.status_code, t0, prompt_chars, completion_chars)
+           r.status_code, t0, prompt_chars, completion_chars, tokens if isinstance(tokens, dict) else None)
     return Response(r.content, r.status_code, media_type="application/json")
 
 
