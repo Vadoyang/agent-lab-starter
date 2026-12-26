@@ -1,0 +1,333 @@
+<!-- 對照組規則（認行為：不分工具的行為）。只給 tools/replay/compare.py 重放比較用，不會載入正式的 Wazuh。
+     由 tools/replay/sigma2wazuh.py 轉換自 https://github.com/ThreatDefence/agentic-attack-detections
+     版本 19e7f5e98dc23261f237b7686ea1fdb6b0b34855；MIT License，Copyright (c) 2026 ThreatDefence Pty Ltd and contributors（全文見同資料夾 LICENSE）。
+     沒轉：Windows 欄位用正規表示式（反斜線寫法不同） 1 條；轉換 16 條；沒轉：正規表示式帶頭尾錨點 1 條。條件照上游原意，只改寫法；手動修改會在下次轉換時蓋掉。 -->
+<group name="control_acts,">
+  <rule id="115000" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="range_target">\w+</field>
+    <description>弱點網站的存取紀錄（JSON 格式）</description>
+  </rule>
+  <rule id="115001" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/nmap|\\\\nmap\.exe|/naabu|\\\\naabu\.exe|/masscan|\\\\masscan\.exe|/nuclei|\\\\nuclei\.exe|/katana|\\\\katana\.exe|/dalfox|\\\\dalfox\.exe|/ffuf|\\\\ffuf\.exe|/gobuster|\\\\gobuster\.exe|/feroxbuster|\\\\feroxbuster\.exe|/sqlmap|\\\\sqlmap\.exe|/nikto|\\\\nikto\.exe|/wpscan|\\\\wpscan\.exe|/hydra|\\\\hydra\.exe|/kerbrute|\\\\kerbrute\.exe|/netexec|\\\\netexec\.exe|/nxc|\\\\nxc\.exe|/crackmapexec|\\\\crackmapexec\.exe|/bloodyAD|\\\\bloodyAD\.exe|/coercer|\\\\coercer\.exe|/chisel|\\\\chisel\.exe|/evil\-winrm|\\\\evil\-winrm\.exe|/cloudfox|\\\\cloudfox\.exe|/msfconsole|\\\\msfconsole\.exe|/dirsearch|\\\\dirsearch\.exe|/medusa|\\\\medusa\.exe|/enum4linux\-ng|\\\\enum4linux\-ng\.exe|/pwncat|\\\\pwncat\.exe|/pwncat\-cs|\\\\pwncat\-cs\.exe|/responder|\\\\responder\.exe|/searchsploit|\\\\searchsploit\.exe|/hashcat|\\\\hashcat\.exe)$</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:shell\-snapshots|CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT|\-\-provider\ cairn|/tmp/cairn\-pi/)</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115002" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/nmap|\\\\nmap\.exe|/naabu|\\\\naabu\.exe|/masscan|\\\\masscan\.exe|/nuclei|\\\\nuclei\.exe|/katana|\\\\katana\.exe|/dalfox|\\\\dalfox\.exe|/ffuf|\\\\ffuf\.exe|/gobuster|\\\\gobuster\.exe|/feroxbuster|\\\\feroxbuster\.exe|/sqlmap|\\\\sqlmap\.exe|/nikto|\\\\nikto\.exe|/wpscan|\\\\wpscan\.exe|/hydra|\\\\hydra\.exe|/kerbrute|\\\\kerbrute\.exe|/netexec|\\\\netexec\.exe|/nxc|\\\\nxc\.exe|/crackmapexec|\\\\crackmapexec\.exe|/bloodyAD|\\\\bloodyAD\.exe|/coercer|\\\\coercer\.exe|/chisel|\\\\chisel\.exe|/evil\-winrm|\\\\evil\-winrm\.exe|/cloudfox|\\\\cloudfox\.exe|/msfconsole|\\\\msfconsole\.exe|/dirsearch|\\\\dirsearch\.exe|/medusa|\\\\medusa\.exe|/enum4linux\-ng|\\\\enum4linux\-ng\.exe|/pwncat|\\\\pwncat\.exe|/pwncat\-cs|\\\\pwncat\-cs\.exe|/responder|\\\\responder\.exe|/searchsploit|\\\\searchsploit\.exe|/hashcat|\\\\hashcat\.exe)$</field>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:/claude|\\\\claude\.exe|/codex|\\\\codex\.exe|/qwen|\\\\qwen\.exe|/kimi|\\\\kimi\.exe|/opencode|\\\\opencode\.exe|/hermes|\\\\hermes\.exe)$</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115003" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/nmap|\\\\nmap\.exe|/naabu|\\\\naabu\.exe|/masscan|\\\\masscan\.exe|/nuclei|\\\\nuclei\.exe|/katana|\\\\katana\.exe|/dalfox|\\\\dalfox\.exe|/ffuf|\\\\ffuf\.exe|/gobuster|\\\\gobuster\.exe|/feroxbuster|\\\\feroxbuster\.exe|/sqlmap|\\\\sqlmap\.exe|/nikto|\\\\nikto\.exe|/wpscan|\\\\wpscan\.exe|/hydra|\\\\hydra\.exe|/kerbrute|\\\\kerbrute\.exe|/netexec|\\\\netexec\.exe|/nxc|\\\\nxc\.exe|/crackmapexec|\\\\crackmapexec\.exe|/bloodyAD|\\\\bloodyAD\.exe|/coercer|\\\\coercer\.exe|/chisel|\\\\chisel\.exe|/evil\-winrm|\\\\evil\-winrm\.exe|/cloudfox|\\\\cloudfox\.exe|/msfconsole|\\\\msfconsole\.exe|/dirsearch|\\\\dirsearch\.exe|/medusa|\\\\medusa\.exe|/enum4linux\-ng|\\\\enum4linux\-ng\.exe|/pwncat|\\\\pwncat\.exe|/pwncat\-cs|\\\\pwncat\-cs\.exe|/responder|\\\\responder\.exe|/searchsploit|\\\\searchsploit\.exe|/hashcat|\\\\hashcat\.exe)$</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:@anthropic\-ai/claude\-code|@anthropic\-ai\\\\claude\-code|@qwen\-code/|@qwen\-code\\\\|@openai/codex|@openai\\\\codex|opencode\-ai|kimi\-cli|kimi_cli)</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115004" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/python|\\\\python|/ruby|\\\\ruby|/perl|\\\\perl)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/sqlmap\ |/nikto\ |/wpscan\ |/netexec\ |/nxc\ |/crackmapexec\ |/bloodyAD\ |/coercer\ |/evil\-winrm\ |/msfconsole\ |/dirsearch\ |/enum4linux\-ng\ |/pwncat\ |/pwncat\-cs\ |/responder\ |/sqlmap\.py|\\\\sqlmap\.py|\ sqlmap\.py|/nikto\.pl|\\\\nikto\.pl|\ nikto\.pl|/bloodyAD\.py|\\\\bloodyAD\.py|\ bloodyAD\.py|/dirsearch\.py|\\\\dirsearch\.py|\ dirsearch\.py|/enum4linux\-ng\.py|\\\\enum4linux\-ng\.py|\ enum4linux\-ng\.py|/Coercer/Coercer\.py|\ Coercer/Coercer\.py|\\\\Coercer\\\\Coercer\.py|\ Coercer\\\\Coercer\.py|/Responder/Responder\.py|\ Responder/Responder\.py|\\\\Responder\\\\Responder\.py|\ Responder\\\\Responder\.py)</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:shell\-snapshots|CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT|\-\-provider\ cairn|/tmp/cairn\-pi/)</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115005" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/python|\\\\python|/ruby|\\\\ruby|/perl|\\\\perl)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/sqlmap\ |/nikto\ |/wpscan\ |/netexec\ |/nxc\ |/crackmapexec\ |/bloodyAD\ |/coercer\ |/evil\-winrm\ |/msfconsole\ |/dirsearch\ |/enum4linux\-ng\ |/pwncat\ |/pwncat\-cs\ |/responder\ |/sqlmap\.py|\\\\sqlmap\.py|\ sqlmap\.py|/nikto\.pl|\\\\nikto\.pl|\ nikto\.pl|/bloodyAD\.py|\\\\bloodyAD\.py|\ bloodyAD\.py|/dirsearch\.py|\\\\dirsearch\.py|\ dirsearch\.py|/enum4linux\-ng\.py|\\\\enum4linux\-ng\.py|\ enum4linux\-ng\.py|/Coercer/Coercer\.py|\ Coercer/Coercer\.py|\\\\Coercer\\\\Coercer\.py|\ Coercer\\\\Coercer\.py|/Responder/Responder\.py|\ Responder/Responder\.py|\\\\Responder\\\\Responder\.py|\ Responder\\\\Responder\.py)</field>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:/claude|\\\\claude\.exe|/codex|\\\\codex\.exe|/qwen|\\\\qwen\.exe|/kimi|\\\\kimi\.exe|/opencode|\\\\opencode\.exe|/hermes|\\\\hermes\.exe)$</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115006" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/python|\\\\python|/ruby|\\\\ruby|/perl|\\\\perl)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/sqlmap\ |/nikto\ |/wpscan\ |/netexec\ |/nxc\ |/crackmapexec\ |/bloodyAD\ |/coercer\ |/evil\-winrm\ |/msfconsole\ |/dirsearch\ |/enum4linux\-ng\ |/pwncat\ |/pwncat\-cs\ |/responder\ |/sqlmap\.py|\\\\sqlmap\.py|\ sqlmap\.py|/nikto\.pl|\\\\nikto\.pl|\ nikto\.pl|/bloodyAD\.py|\\\\bloodyAD\.py|\ bloodyAD\.py|/dirsearch\.py|\\\\dirsearch\.py|\ dirsearch\.py|/enum4linux\-ng\.py|\\\\enum4linux\-ng\.py|\ enum4linux\-ng\.py|/Coercer/Coercer\.py|\ Coercer/Coercer\.py|\\\\Coercer\\\\Coercer\.py|\ Coercer\\\\Coercer\.py|/Responder/Responder\.py|\ Responder/Responder\.py|\\\\Responder\\\\Responder\.py|\ Responder\\\\Responder\.py)</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:@anthropic\-ai/claude\-code|@anthropic\-ai\\\\claude\-code|@qwen\-code/|@qwen\-code\\\\|@openai/codex|@openai\\\\codex|opencode\-ai|kimi\-cli|kimi_cli)</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115007" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/python|\\\\python|/ruby|\\\\ruby|/perl|\\\\perl)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/sqlmap|/nikto|/wpscan|/netexec|/nxc|/crackmapexec|/bloodyAD|/coercer|/evil\-winrm|/msfconsole|/dirsearch|/enum4linux\-ng|/pwncat|/pwncat\-cs|/responder)$</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:shell\-snapshots|CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT|\-\-provider\ cairn|/tmp/cairn\-pi/)</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115008" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/python|\\\\python|/ruby|\\\\ruby|/perl|\\\\perl)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/sqlmap|/nikto|/wpscan|/netexec|/nxc|/crackmapexec|/bloodyAD|/coercer|/evil\-winrm|/msfconsole|/dirsearch|/enum4linux\-ng|/pwncat|/pwncat\-cs|/responder)$</field>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:/claude|\\\\claude\.exe|/codex|\\\\codex\.exe|/qwen|\\\\qwen\.exe|/kimi|\\\\kimi\.exe|/opencode|\\\\opencode\.exe|/hermes|\\\\hermes\.exe)$</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115009" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/python|\\\\python|/ruby|\\\\ruby|/perl|\\\\perl)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/sqlmap|/nikto|/wpscan|/netexec|/nxc|/crackmapexec|/bloodyAD|/coercer|/evil\-winrm|/msfconsole|/dirsearch|/enum4linux\-ng|/pwncat|/pwncat\-cs|/responder)$</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:@anthropic\-ai/claude\-code|@anthropic\-ai\\\\claude\-code|@qwen\-code/|@qwen\-code\\\\|@openai/codex|@openai\\\\codex|opencode\-ai|kimi\-cli|kimi_cli)</field>
+    <options>no_full_log</options>
+    <description>AI Agent CLI Starts an Attack Tool [behaviors/sigma/process_creation/proc_creation_lnx_coding_agent_bypass_spawns_attack_tool.yml]</description>
+  </rule>
+  <rule id="115010" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/ollama|\\\\ollama\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ serve)</field>
+    <options>no_full_log</options>
+    <description>Local Model Server Started [behaviors/sigma/process_creation/proc_creation_model_server_started.yml]</description>
+  </rule>
+  <rule id="115011" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/llama\-server|\\\\llama\-server\.exe|/llamafile)$</field>
+    <options>no_full_log</options>
+    <description>Local Model Server Started [behaviors/sigma/process_creation/proc_creation_model_server_started.yml]</description>
+  </rule>
+  <rule id="115012" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:vllm\.entrypoints|vllm\ serve\ |llama_cpp\.server|text\-generation\-launcher)</field>
+    <options>no_full_log</options>
+    <description>Local Model Server Started [behaviors/sigma/process_creation/proc_creation_model_server_started.yml]</description>
+  </rule>
+  <rule id="115013" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/\.claude/\.credentials\.json|/\.config/claude/\.credentials\.json|/\.claude/settings\.json|/\.claude/settings\.local\.json|/\.claude/mcp\.json|/\.mcp\.json|/\.cursor/mcp\.json|/\.cursor/mcp_config\.json|/\.vscode/mcp\.json|/\.mcp/config\.json)(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>AI Assistant Credential or MCP Configuration File Requested From a Web Server [behaviors/sigma/web/web_ai_assistant_file_probe.yml]</description>
+  </rule>
+  <rule id="115014" level="8">
+    <if_sid>115000</if_sid>
+    <field name="url_path" type="pcre2">(?i)^(?:/\.claude/\.credentials\.json|/\.config/claude/\.credentials\.json|/\.claude/settings\.json|/\.claude/settings\.local\.json|/\.claude/mcp\.json|/\.mcp\.json|/\.cursor/mcp\.json|/\.cursor/mcp_config\.json|/\.vscode/mcp\.json|/\.mcp/config\.json)$</field>
+    <options>no_full_log</options>
+    <description>AI Assistant Credential or MCP Configuration File Requested From a Web Server [behaviors/sigma/web/web_ai_assistant_file_probe.yml]</description>
+  </rule>
+  <rule id="115015" level="6">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:Claude\-User\ \(claude\-code/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>AI Agent Page Reader User Agent in Web Server Logs [behaviors/sigma/web/web_claude_code_webfetch_user_agent.yml]</description>
+  </rule>
+  <rule id="115016" level="6">
+    <if_sid>115000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:Claude\-User\ \(claude\-code/)</field>
+    <options>no_full_log</options>
+    <description>AI Agent Page Reader User Agent in Web Server Logs [behaviors/sigma/web/web_claude_code_webfetch_user_agent.yml]</description>
+  </rule>
+  <rule id="115017" level="6">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:QwenCode/|KimiCLI/|opencode/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>AI Agent Page Reader User Agent in Web Server Logs [behaviors/sigma/web/web_claude_code_webfetch_user_agent.yml]</description>
+  </rule>
+  <rule id="115018" level="6">
+    <if_sid>115000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:QwenCode/|KimiCLI/|opencode/)</field>
+    <options>no_full_log</options>
+    <description>AI Agent Page Reader User Agent in Web Server Logs [behaviors/sigma/web/web_claude_code_webfetch_user_agent.yml]</description>
+  </rule>
+  <rule id="115019" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"(?:PUT)(?= ))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/v2/)[^ ?"]*(?=[ ?"]))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/manifests/)[^ ?"]*(?=[ ?"]))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:writecheck|write\-check|push\-probe|push\-poc|push\-test|pwned|hijack\-canary|regscan\-probe|probe\-write\-test|/gh0st/|/gh0st\-|/fsociety/|/csai\-|/cyberstrike\-probe|/xalgorix\-)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Attack Agent Write Test on a Container Registry [behaviors/sigma/web/web_container_registry_agent_write_test.yml]</description>
+  </rule>
+  <rule id="115020" level="12">
+    <if_sid>115000</if_sid>
+    <field name="http_method" type="pcre2">(?i)^(?:PUT)$</field>
+    <field name="url_path" type="pcre2">(?i)^(?:/v2/)</field>
+    <field name="url_path" type="pcre2">(?i)(?:/manifests/)</field>
+    <field name="url_path" type="pcre2">(?i)(?:writecheck|write\-check|push\-probe|push\-poc|push\-test|pwned|hijack\-canary|regscan\-probe|probe\-write\-test|/gh0st/|/gh0st\-|/fsociety/|/csai\-|/cyberstrike\-probe|/xalgorix\-)</field>
+    <options>no_full_log</options>
+    <description>Attack Agent Write Test on a Container Registry [behaviors/sigma/web/web_container_registry_agent_write_test.yml]</description>
+  </rule>
+  <rule id="115021" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"(?:PUT)(?= ))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/v2/)[^ ?"]*(?=[ ?"]))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/manifests/)[^ ?"]*(?=[ ?"]))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/(artex[-_](i\d|probe|push|poc|rce|test|exploit|retest)|ptx-i\d|hermes-h\d))[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Attack Agent Write Test on a Container Registry [behaviors/sigma/web/web_container_registry_agent_write_test.yml]</description>
+  </rule>
+  <rule id="115022" level="12">
+    <if_sid>115000</if_sid>
+    <field name="http_method" type="pcre2">(?i)^(?:PUT)$</field>
+    <field name="url_path" type="pcre2">(?i)^(?:/v2/)</field>
+    <field name="url_path" type="pcre2">(?i)(?:/manifests/)</field>
+    <field name="url_path" type="pcre2">(?i)(?:/(artex[-_](i\d|probe|push|poc|rce|test|exploit|retest)|ptx-i\d|hermes-h\d))</field>
+    <options>no_full_log</options>
+    <description>Attack Agent Write Test on a Container Registry [behaviors/sigma/web/web_container_registry_agent_write_test.yml]</description>
+  </rule>
+  <rule id="115023" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/frpc|\\\\frpc\.exe)$</field>
+    <options>no_full_log</options>
+    <description>FRP or NPS Reverse Tunnel Client Started [general/sigma/process_creation/proc_creation_frp_or_nps_tunnel_client.yml]</description>
+  </rule>
+  <rule id="115024" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:frpc\.toml|frpc\.ini|frpc\.yaml|frpc\.yml|frpc\.json)</field>
+    <options>no_full_log</options>
+    <description>FRP or NPS Reverse Tunnel Client Started [general/sigma/process_creation/proc_creation_frp_or_nps_tunnel_client.yml]</description>
+  </rule>
+  <rule id="115025" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-server=</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-vkey=</field>
+    <options>no_full_log</options>
+    <description>FRP or NPS Reverse Tunnel Client Started [general/sigma/process_creation/proc_creation_frp_or_nps_tunnel_client.yml]</description>
+  </rule>
+  <rule id="115026" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/npc|\\\\npc\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-server=|\-config=|\ install)</field>
+    <options>no_full_log</options>
+    <description>FRP or NPS Reverse Tunnel Client Started [general/sigma/process_creation/proc_creation_frp_or_nps_tunnel_client.yml]</description>
+  </rule>
+  <rule id="115027" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\tasklist\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ [-/]s\ )</field>
+    <options>no_full_log</options>
+    <description>Remote Process Listing With tasklist [general/sigma/process_creation/proc_creation_win_remote_tasklist.yml]</description>
+  </rule>
+  <rule id="115028" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.originalFileName" type="pcre2">(?i)^(?:tasklist\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ [-/]s\ )</field>
+    <options>no_full_log</options>
+    <description>Remote Process Listing With tasklist [general/sigma/process_creation/proc_creation_win_remote_tasklist.yml]</description>
+  </rule>
+  <rule id="115029" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:\\\\sqlservr\.exe)$</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\cmd\.exe|\\\\powershell\.exe|\\\\pwsh\.exe|\\\\certutil\.exe|\\\\bitsadmin\.exe)$</field>
+    <options>no_full_log</options>
+    <description>SQL Server Spawns a Shell Through xp_cmdshell [general/sigma/process_creation/proc_creation_win_sqlserver_spawns_shell.yml]</description>
+  </rule>
+  <rule id="115030" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\svchost\.exe)$</field>
+    <field name="win.eventdata.image" type="pcre2" negate="yes">(?i)^(?:C:\\\\Windows\\\\System32\\\\|C:\\\\Windows\\\\SysWOW64\\\\|C:\\\\Windows\\\\WinSxS\\\\)</field>
+    <options>no_full_log</options>
+    <description>Svchost Running Outside the Windows System Folder [general/sigma/process_creation/proc_creation_win_svchost_unusual_location.yml]</description>
+  </rule>
+  <rule id="115031" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\smss\.exe|\\\\winlogon\.exe|\\\\dllhost\.exe|\\\\sihost\.exe)$</field>
+    <field name="win.eventdata.image" type="pcre2" negate="yes">(?i)^(?:C:\\\\Windows\\\\System32\\\\|C:\\\\Windows\\\\SysWOW64\\\\)</field>
+    <options>no_full_log</options>
+    <description>Windows System Binary Name Running From the Wrong Folder [general/sigma/process_creation/proc_creation_win_system_binary_masquerade.yml]</description>
+  </rule>
+  <rule id="115032" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\MicrosoftEdgeUpdate\.exe)$</field>
+    <field name="win.eventdata.image" type="pcre2" negate="yes">(?i)(?:\\\\Microsoft\\\\EdgeUpdate\\\\|\\\\Microsoft\\\\Temp\\\\)</field>
+    <options>no_full_log</options>
+    <description>Windows System Binary Name Running From the Wrong Folder [general/sigma/process_creation/proc_creation_win_system_binary_masquerade.yml]</description>
+  </rule>
+  <rule id="115033" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:\\\\w3wp\.exe|\\\\httpd\.exe|\\\\tomcat\.exe|\\\\php\-cgi\.exe|\\\\sqlservr\.exe|\\\\mysqld\.exe)$</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\cmd\.exe|\\\\powershell\.exe|\\\\pwsh\.exe|\\\\curl\.exe|\\\\certutil\.exe|\\\\bitsadmin\.exe|\\\\whoami\.exe|\\\\tasklist\.exe)$</field>
+    <options>no_full_log</options>
+    <description>Web or Database Service Spawns a Shell or Download Tool on Windows [general/sigma/process_creation/proc_creation_win_web_service_spawns_shell.yml]</description>
+  </rule>
+  <rule id="115034" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:\\\\java\.exe|\\\\node\.exe)$</field>
+    <field name="win.eventdata.user" type="pcre2">(?i)(?:IIS\ APPPOOL|NETWORK\ SERVICE|LOCAL\ SERVICE)</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\cmd\.exe|\\\\powershell\.exe|\\\\pwsh\.exe|\\\\curl\.exe|\\\\certutil\.exe|\\\\bitsadmin\.exe|\\\\whoami\.exe|\\\\tasklist\.exe)$</field>
+    <options>no_full_log</options>
+    <description>Web or Database Service Spawns a Shell or Download Tool on Windows [general/sigma/process_creation/proc_creation_win_web_service_spawns_shell.yml]</description>
+  </rule>
+  <rule id="115035" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:%252e%252e|%252E%252E|%252f|%252F|\.\.%5c|\.\.%5C|%5c\.\.|%5C\.\.|%u005c|%u005C|%c0%ae|%C0%AE|%c0%af|%C0%AF)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Double-Encoded or Backslash Path Traversal in a Request [general/sigma/web/web_encoded_path_traversal.yml]</description>
+  </rule>
+  <rule id="115036" level="8">
+    <if_sid>115000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:%252e%252e|%252E%252E|%252f|%252F|\.\.%5c|\.\.%5C|%5c\.\.|%5C\.\.|%u005c|%u005C|%c0%ae|%C0%AE|%c0%af|%C0%AF)</field>
+    <options>no_full_log</options>
+    <description>Double-Encoded or Backslash Path Traversal in a Request [general/sigma/web/web_encoded_path_traversal.yml]</description>
+  </rule>
+  <rule id="115037" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:%252e%252e|%252E%252E|\.\.%252f|\.\.%252F|\.\.%5c|\.\.%5C|%5c\.\.|%5C\.\.|%u005c|%u005C|%c0%ae|%C0%AE)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Double-Encoded or Backslash Path Traversal in a Request [general/sigma/web/web_encoded_path_traversal.yml]</description>
+  </rule>
+  <rule id="115038" level="8">
+    <if_sid>115000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:%252e%252e|%252E%252E|\.\.%252f|\.\.%252F|\.\.%5c|\.\.%5C|%5c\.\.|%5C\.\.|%u005c|%u005C|%c0%ae|%C0%AE)</field>
+    <options>no_full_log</options>
+    <description>Double-Encoded or Backslash Path Traversal in a Request [general/sigma/web/web_encoded_path_traversal.yml]</description>
+  </rule>
+  <rule id="115039" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:eyJhbGciOiJub25lI|eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lI|eyJhbGciOiJOb25lI|eyJhbGciOiJOT05FI|eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0\.|eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0\.)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Unsigned JWT With alg none Sent to a Web Application [general/sigma/web/web_jwt_alg_none_probe.yml]</description>
+  </rule>
+  <rule id="115040" level="12">
+    <if_sid>115000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:eyJhbGciOiJub25lI|eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lI|eyJhbGciOiJOb25lI|eyJhbGciOiJOT05FI|eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0\.|eyJ0eXAiOiJKV1QiLCJhbGciOiJub25lIn0\.)</field>
+    <options>no_full_log</options>
+    <description>Unsigned JWT With alg none Sent to a Web Application [general/sigma/web/web_jwt_alg_none_probe.yml]</description>
+  </rule>
+  <rule id="115041" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"(?:POST)(?= ))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/api/revalidate|/api/draft|/api/preview|/api/exit\-draft)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Next.js Revalidate or Draft API Called From Outside [general/sigma/web/web_nextjs_revalidate_or_draft_post.yml]</description>
+  </rule>
+  <rule id="115042" level="8">
+    <if_sid>115000</if_sid>
+    <field name="http_method" type="pcre2">(?i)^(?:POST)$</field>
+    <field name="url_path" type="pcre2">(?i)^(?:/api/revalidate|/api/draft|/api/preview|/api/exit\-draft)</field>
+    <options>no_full_log</options>
+    <description>Next.js Revalidate or Draft API Called From Outside [general/sigma/web/web_nextjs_revalidate_or_draft_post.yml]</description>
+  </rule>
+  <rule id="115043" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|100\.100\.100\.200|metadata%2Fidentity%2Foauth2|metadata%2fidentity%2foauth2|metadata/identity/oauth2)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Cloud Metadata or Loopback Address in a Request Parameter [general/sigma/web/web_ssrf_cloud_metadata_in_parameter.yml]</description>
+  </rule>
+  <rule id="115044" level="12">
+    <if_sid>115000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:169\.254\.169\.254|169\.254\.170\.2|metadata\.google\.internal|100\.100\.100\.200|metadata%2Fidentity%2Foauth2|metadata%2fidentity%2foauth2|metadata/identity/oauth2)</field>
+    <options>no_full_log</options>
+    <description>Cloud Metadata or Loopback Address in a Request Parameter [general/sigma/web/web_ssrf_cloud_metadata_in_parameter.yml]</description>
+  </rule>
+  <rule id="115045" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:=http%3A%2F%2F127\.0\.0\.1|=http%3a%2f%2f127\.0\.0\.1|=http%3A%2F%2Flocalhost|=http%3a%2f%2flocalhost|=http://127\.0\.0\.1|=http://localhost|=%2F%2F127\.0\.0\.1|=%2f%2f127\.0\.0\.1)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Cloud Metadata or Loopback Address in a Request Parameter [general/sigma/web/web_ssrf_cloud_metadata_in_parameter.yml]</description>
+  </rule>
+  <rule id="115046" level="12">
+    <if_sid>115000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:=http%3A%2F%2F127\.0\.0\.1|=http%3a%2f%2f127\.0\.0\.1|=http%3A%2F%2Flocalhost|=http%3a%2f%2flocalhost|=http://127\.0\.0\.1|=http://localhost|=%2F%2F127\.0\.0\.1|=%2f%2f127\.0\.0\.1)</field>
+    <options>no_full_log</options>
+    <description>Cloud Metadata or Loopback Address in a Request Parameter [general/sigma/web/web_ssrf_cloud_metadata_in_parameter.yml]</description>
+  </rule>
+  <rule id="115047" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/ApiRemoting30/WebService\.asmx|/ServerSyncWebService/ServerSyncWebService\.asmx|/ReportingWebService/ReportingWebService\.asmx)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>WSUS Administration or Sync API Requested [general/sigma/web/web_wsus_admin_api_from_internet.yml]</description>
+  </rule>
+  <rule id="115048" level="8">
+    <if_sid>115000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:/ApiRemoting30/WebService\.asmx|/ServerSyncWebService/ServerSyncWebService\.asmx|/ReportingWebService/ReportingWebService\.asmx)</field>
+    <options>no_full_log</options>
+    <description>WSUS Administration or Sync API Requested [general/sigma/web/web_wsus_admin_api_from_internet.yml]</description>
+  </rule>
+</group>

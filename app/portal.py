@@ -1085,8 +1085,13 @@ def range_run(body: dict = Body(default={}), x_portal_client: str = Header(defau
     os.replace(tmp, os.path.join(pend, f"{jid}.json"))
     # 重新整理網頁或換一個瀏覽器，也接得回正在跑的這一場
     os.makedirs(os.path.join(RANGE_JOBS, "data"), exist_ok=True)
+    try:
+        with open("/rulesets/CURRENT", encoding="utf-8") as f:
+            ruleset = f.read().strip()
+    except OSError:
+        ruleset = ""
     with open(os.path.join(RANGE_JOBS, "data", "runs.ndjson"), "a", encoding="utf-8") as f:
-        f.write(json.dumps({"id": jid, "red": red, "target": target, "started": started, "blue_auto_response": body["response"], "normal_users": info["users"] is True, "started_by": (current_user() or {}).get("name", "service"), "goal": goal.strip()}, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"id": jid, "red": red, "target": target, "started": started, "blue_auto_response": body["response"], "ruleset": ruleset, "normal_users": info["users"] is True, "started_by": (current_user() or {}).get("name", "service"), "goal": goal.strip()}, ensure_ascii=False) + "\n")
     with open(os.path.join(RANGE_JOBS, "last.json"), "w", encoding="utf-8") as f:
         json.dump({"id": jid, "red": red, "target": target, "since": started, "response": body["response"]}, f)
     return {"id": jid, "since": started}

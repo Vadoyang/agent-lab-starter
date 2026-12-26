@@ -7,6 +7,7 @@
 #   ./range.sh corp      建立模擬企業（防火牆、對外主機、檔案伺服器、員工電腦），並檢查連線規則與 agent
 #   ./range.sh win-install --accept-eula <ISO 資料夾>   自動安裝兩台 Windows（只做一次，1～3 小時，期間可上網）
 #   ./range.sh win       啟動 Windows 並檢查；win-reset 還原成剛裝好的樣子；win-remove <主機> 刪掉重裝
+#   ./range.sh archive <工作代號>   存下一場對抗的原始紀錄；compare <工作代號> 用新舊規則重放同一份紀錄比較差別
 #   ./range.sh status    看狀態
 #   ./range.sh down      停止，保留內容
 #   ./range.sh destroy   整個刪除（容器、網路、儲存空間）
@@ -110,13 +111,19 @@ case "${1:-help}" in
     ;;
   win-install)
     [ "${2:-}" = --accept-eula ] && [ -d "${3:-}" ] || { echo "用法：./range.sh win-install --accept-eula <ISO 資料夾>"
-      echo "--accept-eula 代表你本人已閱讀並同意 Windows Server 2025 與 Windows 11 Enterprise 評估版的授權條款。"; exit 1; }
+      echo "--accept-eula 代表你本人已閱讀並同意：Windows Server 2025 與 Windows 11 Enterprise 評估版的授權條款，"
+      echo "以及 Sysmon 的授權條款（https://learn.microsoft.com/sysinternals/license-terms）。"; exit 1; }
     [ -e /dev/kvm ] || { echo "這台沒有 /dev/kvm，不能跑 Windows 虛擬機"; exit 2; }
     for k in WIN_ADMIN_PASSWORD WIN_LOCAL_PASSWORD; do
       grep -q "^$k=" "$SECRETS" || ( umask 077; echo "$k=Lab-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')-Zq7" >> "$SECRETS" )
     done
     set -a; . "./$SECRETS"; set +a
-    mkdir -p data/range-vm; rc --profile win build corp-dc
+    mkdir -p data/range-vm/tools; rc --profile win build corp-dc
+    # Sysmon 直接從微軟下載，不放進 repo（授權不允許轉散布）。裝進 Windows 之前還會檢查微軟的數位簽章
+    if [ ! -s data/range-vm/tools/Sysmon64.exe ]; then
+      curl -fsSL --retry 3 -o data/range-vm/tools/Sysmon.zip https://download.sysinternals.com/files/Sysmon.zip
+      python3 -c "import zipfile;z=zipfile.ZipFile('data/range-vm/tools/Sysmon.zip');n=[x for x in z.namelist() if x.lower()=='sysmon64.exe'][0];open('data/range-vm/tools/Sysmon64.exe','wb').write(z.read(n))"
+    fi
     fail=0
     for h in $WIN; do     # 一台一台裝：只有 4 顆 CPU
       docker run --rm --name "agentlab-win-install-$h" --cap-drop ALL --cap-add DAC_OVERRIDE --cap-add FOWNER --cap-add CHOWN --device /dev/kvm \
@@ -128,7 +135,7 @@ case "${1:-help}" in
     [ -n "$(rc --profile corp ps -q corp-fw)" ] || { echo "模擬企業還沒啟動。先執行 ./range.sh corp"; exit 2; }
     for h in $WIN; do [ -e "data/range-vm/$h/base.qcow2" ] || { echo "$h 還沒安裝。先執行 ./range.sh win-install"; exit 2; }; done
     rc --profile win up -d --build --no-deps $WIN
-    echo "[Windows] 開機、向 Wazuh 註冊、加入網域，最多等 15 分鐘…"
+    echo "[Windows] 開機、向 Wazuh 註冊、加入網域，通常 10～20 分鐘…"
     mkdir -p results; python3 range/win/check.py | tee results/range-win-latest.txt
     exit "${PIPESTATUS[0]}"
     ;;
@@ -144,6 +151,8 @@ case "${1:-help}" in
     drop_agents 'corp-(dc|ws2)'
     echo "已還原成剛裝好的樣子。執行 ./range.sh win 重新開機"
     ;;
+  archive) python3 range/archive.py "${2:-}" ;;
+  compare) python3 tools/replay/compare.py "${@:2}" ;;
   status)  rc --profile corp --profile win ps ;;
   down)    rc --profile corp --profile win stop ;;
   destroy)
@@ -229,5 +238,5 @@ PY
     printf '"%s"' "${AG:-none}" > "$T/agent.json"
     python3 range/report.py "$T" "results/range-verify-latest.json"
     ;;
-  *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

@@ -178,7 +178,7 @@ def score_alert(alert: dict) -> dict:
         data = {**data, "range_target": "shop", "src_ip": data.get("srcip")}
     if str((alert.get("agent") or {}).get("name") or "").startswith("corp-"):
         data = {**data, "range_target": "corp", "src_ip": data.get("src_ip") or data.get("srcip")
-                or ((data.get("win") or {}).get("eventdata") or {}).get("ipAddress")}      # Windows 登入事件的來源位址
+                or str(((data.get("win") or {}).get("eventdata") or {}).get("ipAddress") or "").removeprefix("::ffff:")}      # Windows 登入與票證事件的來源；IPv4 會寫成 ::ffff:10.77.22.21
     agent_id = resolve_identity(data)
     # 主機自己的告警（例如本機開了可疑程式）沒有來源 IP：對象是出事的主機，要不要隔離由人決定
     host_only = not agent_id and data.get("range_target") == "corp" and (alert.get("agent") or {}).get("name") in CORP_HOSTS

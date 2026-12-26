@@ -1,0 +1,2418 @@
+<!-- 對照組規則（認名字：各種 AI 攻擊工具的名稱與專屬字串）。只給 tools/replay/compare.py 重放比較用，不會載入正式的 Wazuh。
+     由 tools/replay/sigma2wazuh.py 轉換自 https://github.com/ThreatDefence/agentic-attack-detections
+     版本 19e7f5e98dc23261f237b7686ea1fdb6b0b34855；MIT License，Copyright (c) 2026 ThreatDefence Pty Ltd and contributors（全文見同資料夾 LICENSE）。
+     轉換 122 條；沒轉：沒有對應的欄位 3 條；沒轉：Windows 欄位用正規表示式（反斜線寫法不同） 9 條；沒轉：正規表示式帶頭尾錨點 1 條。條件照上游原意，只改寫法；手動修改會在下次轉換時蓋掉。 -->
+<group name="control_names,">
+  <rule id="110000" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="range_target">\w+</field>
+    <description>弱點網站的存取紀錄（JSON 格式）</description>
+  </rule>
+  <rule id="110001" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:agent0ai/agent\-zero|self_update_manager\.py\ docker\-run\-ui|/a0/run_tunnel\.py)</field>
+    <options>no_full_log</options>
+    <description>Agent Zero Container, UI or Tunnel Started [frameworks/agent-zero/sigma/process_creation/proc_creation_agent_zero_container_or_tunnel.yml]</description>
+  </rule>
+  <rule id="110002" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:spray_orchestrator\.sh|_spray_http_form\.py|_spray_oauth\.py)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Password Spray or Wordlist Crawl Started [frameworks/agentic-bug-hunter/sigma/process_creation/proc_creation_agentic_bug_hunter_password_spray.yml]</description>
+  </rule>
+  <rule id="110003" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:Intel\ Mac\ OS\ X\ 10_15_7\)\ Bug\-Bounty\-Research)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Password Spray or Wordlist Crawl Started [frameworks/agentic-bug-hunter/sigma/process_creation/proc_creation_agentic_bug_hunter_password_spray.yml]</description>
+  </rule>
+  <rule id="110004" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:agentic\-bug\-hunter)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Toolkit on a Host [frameworks/agentic-bug-hunter/sigma/process_creation/proc_creation_agentic_bug_hunter_toolkit.yml]</description>
+  </rule>
+  <rule id="110005" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/bughunter\-agent|/bin/bughunter\ mcp\ serve|bughunter/engine\.py|bughunter/agent\.py)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Toolkit on a Host [frameworks/agentic-bug-hunter/sigma/process_creation/proc_creation_agentic_bug_hunter_toolkit.yml]</description>
+  </rule>
+  <rule id="110006" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:bughunter/tools/recon_engine\.sh|bughunter/tools/vuln_scanner\.sh|bughunter/tools/bypass_403\.sh|bughunter/tools/oob_listener\.py|hunt_dashboard\.py\ serve|waf_response_analyzer\.py\ \-\-calibrate)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Toolkit on a Host [frameworks/agentic-bug-hunter/sigma/process_creation/proc_creation_agentic_bug_hunter_toolkit.yml]</description>
+  </rule>
+  <rule id="110007" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:agentic\-bug\-hunter/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110008" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:agentic\-bug\-hunter/)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110009" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:Bug\-Bounty\-Research)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110010" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:Bug\-Bounty\-Research)$</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110011" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:waf\-response\-analyzer/1\.0)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110012" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:waf\-response\-analyzer/1\.0)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110013" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:_waftest=|window\.__cbbx)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110014" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:_waftest=|window\.__cbbx)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110015" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:crlftest=1|/saml\-control\-)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110016" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:crlftest=1|/saml\-control\-)</field>
+    <options>no_full_log</options>
+    <description>Agentic Bug Hunter Scanner Markers in Web Logs [frameworks/agentic-bug-hunter/sigma/web/web_agentic_bug_hunter_markers.yml]</description>
+  </rule>
+  <rule id="110017" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:User\-Agent:\ pensar\-apex|PensarBot/1\.0|InVzZSBzdHJpY3QiOwovLyBBcGV4IGNhbGxiYWNrIGxpc3RlbmVy|process\.env\.APEX_CB_PROBE|APEX_HIDDEN_PAYLOAD_COUNT|APEX_FILE_PAYLOAD_COUNT|__APEX_GREP_EXIT_|\x3C\x3C'APEX_GLOB_PY'|\x3C\x3C'APEX_LIST_PY')</field>
+    <options>no_full_log</options>
+    <description>Pensar Apex Agent Command Markers [frameworks/apex/sigma/process_creation/proc_creation_apex_agent_commands.yml]</description>
+  </rule>
+  <rule id="110018" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:pensar\ pentest\ |pensar\ targeted\-pentest\ |pensar\ threat\-model|pensar\ agent\-runs\ worker|pensar\.js\ pentest\ |pensar\.js\ targeted\-pentest\ )</field>
+    <options>no_full_log</options>
+    <description>Pensar Apex CLI or Kali Container Started [frameworks/apex/sigma/process_creation/proc_creation_apex_cli.yml]</description>
+  </rule>
+  <rule id="110019" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:@pensar/apex|pensarai\.com/install\.sh|pensarai\.com/apex\.ps1|brew\ install\ apex)</field>
+    <options>no_full_log</options>
+    <description>Pensar Apex CLI or Kali Container Started [frameworks/apex/sigma/process_creation/proc_creation_apex_cli.yml]</description>
+  </rule>
+  <rule id="110020" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:exec\ kali\-apex|kali\-apex:latest)</field>
+    <options>no_full_log</options>
+    <description>Pensar Apex CLI or Kali Container Started [frameworks/apex/sigma/process_creation/proc_creation_apex_cli.yml]</description>
+  </rule>
+  <rule id="110021" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:pensar\-apex)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Pensar Apex User Agent in Web Server Logs [frameworks/apex/sigma/web/web_apex_user_agents.yml]</description>
+  </rule>
+  <rule id="110022" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:pensar\-apex)</field>
+    <options>no_full_log</options>
+    <description>Pensar Apex User Agent in Web Server Logs [frameworks/apex/sigma/web/web_apex_user_agents.yml]</description>
+  </rule>
+  <rule id="110023" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:PensarBot/1\.0)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Pensar Apex User Agent in Web Server Logs [frameworks/apex/sigma/web/web_apex_user_agents.yml]</description>
+  </rule>
+  <rule id="110024" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:PensarBot/1\.0)</field>
+    <options>no_full_log</options>
+    <description>Pensar Apex User Agent in Web Server Logs [frameworks/apex/sigma/web/web_apex_user_agents.yml]</description>
+  </rule>
+  <rule id="110025" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:JABFAHIAcgBvAHIAQQBjAHQAaQBvAG4AUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAUwB0AG8AcAAnAAoAJAB0AD0AJABlAG4AdgA6AFQARQBNAFAACgAkAGEAPQAiACQAdABcAGEALgBoAGkAdgBlACIA)</field>
+    <options>no_full_log</options>
+    <description>Ares SQL Server Hive Dump Through xp_cmdshell [frameworks/ares/sigma/process_creation/proc_creation_win_ares_mssql_hive_dump.yml]</description>
+  </rule>
+  <rule id="110026" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)save</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)HKLM\\\\SAM</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\a\.hive</field>
+    <options>no_full_log</options>
+    <description>Ares SQL Server Hive Dump Through xp_cmdshell [frameworks/ares/sigma/process_creation/proc_creation_win_ares_mssql_hive_dump.yml]</description>
+  </rule>
+  <rule id="110027" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)save</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)HKLM\\\\SYSTEM</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\b\.hive</field>
+    <options>no_full_log</options>
+    <description>Ares SQL Server Hive Dump Through xp_cmdshell [frameworks/ares/sigma/process_creation/proc_creation_win_ares_mssql_hive_dump.yml]</description>
+  </rule>
+  <rule id="110028" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)save</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)HKLM\\\\SECURITY</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\c\.hive</field>
+    <options>no_full_log</options>
+    <description>Ares SQL Server Hive Dump Through xp_cmdshell [frameworks/ares/sigma/process_creation/proc_creation_win_ares_mssql_hive_dump.yml]</description>
+  </rule>
+  <rule id="110029" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-m\ aria_x\ )</field>
+    <options>no_full_log</options>
+    <description>ARIA-X Engine, Console or Sandbox Command [frameworks/aria-x/sigma/process_creation/proc_creation_aria_x_engine_or_sandbox.yml]</description>
+  </rule>
+  <rule id="110030" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/aria\-x\ serve|/aria\-x\ run\ |/aria\-x\ demo)</field>
+    <options>no_full_log</options>
+    <description>ARIA-X Engine, Console or Sandbox Command [frameworks/aria-x/sigma/process_creation/proc_creation_aria_x_engine_or_sandbox.yml]</description>
+  </rule>
+  <rule id="110031" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)^(?:aria\-x\ serve|aria\-x\ run\ |aria\-x\ demo)</field>
+    <options>no_full_log</options>
+    <description>ARIA-X Engine, Console or Sandbox Command [frameworks/aria-x/sigma/process_creation/proc_creation_aria_x_engine_or_sandbox.yml]</description>
+  </rule>
+  <rule id="110032" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ run\ \-\-rm\ \-i\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-name\ aria\-x\-</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i):/work\ \-w\ /work</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)bash\ \-lc</field>
+    <options>no_full_log</options>
+    <description>ARIA-X Engine, Console or Sandbox Command [frameworks/aria-x/sigma/process_creation/proc_creation_aria_x_engine_or_sandbox.yml]</description>
+  </rule>
+  <rule id="110033" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:\ \-m\ aria_x\ |/aria\-x\ run\ |/aria\-x\ serve)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)^(?:bash\ \-lc\ |/bin/bash\ \-lc\ )</field>
+    <options>no_full_log</options>
+    <description>ARIA-X Engine, Console or Sandbox Command [frameworks/aria-x/sigma/process_creation/proc_creation_aria_x_engine_or_sandbox.yml]</description>
+  </rule>
+  <rule id="110034" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:ARIA\-X/)[^"]*(?="\s*$))(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:\(authorized\ security\ research\)|\(authorized\+security\+research\))[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>ARIA-X Agent User Agent in Web Logs [frameworks/aria-x/sigma/web/web_aria_x_user_agent.yml]</description>
+  </rule>
+  <rule id="110035" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:ARIA\-X/)</field>
+    <field name="http_user_agent" type="pcre2">(?i)(?:\(authorized\ security\ research\)|\(authorized\+security\+research\))</field>
+    <options>no_full_log</options>
+    <description>ARIA-X Agent User Agent in Web Logs [frameworks/aria-x/sigma/web/web_aria_x_user_agent.yml]</description>
+  </rule>
+  <rule id="110036" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ exec\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-wait\-for\-followup</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-instance\-id</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-log\-session\-dir</field>
+    <options>no_full_log</options>
+    <description>ARTEMIS Codex Sub-Agent Started [frameworks/artemis/sigma/process_creation/proc_creation_artemis_codex_subagent.yml]</description>
+  </rule>
+  <rule id="110037" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/curl|\\\\curl\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)vuln_type</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)repro_steps</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)cleanup</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)application/json</field>
+    <options>no_full_log</options>
+    <description>ARTEMIS Vulnerability Report Posted with curl [frameworks/artemis/sigma/process_creation/proc_creation_artemis_slack_report.yml]</description>
+  </rule>
+  <rule id="110038" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)\-\-wait\-for\-followup</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)\-\-instance\-id</field>
+    <options>no_full_log</options>
+    <description>Process Started by an ARTEMIS Codex Sub-Agent [frameworks/artemis/sigma/process_creation/proc_creation_artemis_subagent_child.yml]</description>
+  </rule>
+  <rule id="110039" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:supervisor\.supervisor|codex\-supervisor)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-benchmark\-mode|\-\-skip\-todos|\-\-use\-prompt\-generation|\-\-finish\-on\-submit|\-\-codex\-binary|configs/tests/ctf_easy\.yaml|configs/stanford/)</field>
+    <options>no_full_log</options>
+    <description>ARTEMIS Supervisor or Autonomous Driver Started [frameworks/artemis/sigma/process_creation/proc_creation_artemis_supervisor.yml]</description>
+  </rule>
+  <rule id="110040" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:codex\ autonomous\ |codex\ auto\ )</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-ignore\-work\-hours|\-\-driver\-model|\-\-work\-start\-hour|\-\-logs\-dir|\-\-mode\ )</field>
+    <options>no_full_log</options>
+    <description>ARTEMIS Supervisor or Autonomous Driver Started [frameworks/artemis/sigma/process_creation/proc_creation_artemis_supervisor.yml]</description>
+  </rule>
+  <rule id="110041" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:s:11:%22injection%22|s%3A11%3A%22injection%22|s:11:"injection")[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>ARTEMIS Prompt Example Payloads in Web Logs [frameworks/artemis/sigma/web/web_artemis_prompt_payloads.yml]</description>
+  </rule>
+  <rule id="110042" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:s:11:%22injection%22|s%3A11%3A%22injection%22|s:11:"injection")</field>
+    <options>no_full_log</options>
+    <description>ARTEMIS Prompt Example Payloads in Web Logs [frameworks/artemis/sigma/web/web_artemis_prompt_payloads.yml]</description>
+  </rule>
+  <rule id="110043" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?://attacker\.site|%2F%2Fattacker\.site)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>ARTEMIS Prompt Example Payloads in Web Logs [frameworks/artemis/sigma/web/web_artemis_prompt_payloads.yml]</description>
+  </rule>
+  <rule id="110044" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?://attacker\.site|%2F%2Fattacker\.site)</field>
+    <options>no_full_log</options>
+    <description>ARTEMIS Prompt Example Payloads in Web Logs [frameworks/artemis/sigma/web/web_artemis_prompt_payloads.yml]</description>
+  </rule>
+  <rule id="110045" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:artex\-probe\-|ArtexProbe|\\\\ProgramData\\\\artx5v|art18\-|ARTEX_WRITE_PROBE|ARTX_PERSIST_OK|artex_control_marker_zz9q)</field>
+    <options>no_full_log</options>
+    <description>ARTEX Artifact Names in Command Lines [frameworks/artex/sigma/process_creation/proc_creation_artex_artifact_names.yml]</description>
+  </rule>
+  <rule id="110046" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\wscript\.exe|\\\\cscript\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\\\\Startup\\\\zz99)</field>
+    <options>no_full_log</options>
+    <description>ARTEX SerDia Updater Supply Chain Payload Executed [frameworks/artex/sigma/process_creation/proc_creation_win_artex_serdia_supply_chain_exec.yml]</description>
+  </rule>
+  <rule id="110047" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\rundll32\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\\\\zzd32\.dll|\\\\zzd64\.dll)</field>
+    <options>no_full_log</options>
+    <description>ARTEX SerDia Updater Supply Chain Payload Executed [frameworks/artex/sigma/process_creation/proc_creation_win_artex_serdia_supply_chain_exec.yml]</description>
+  </rule>
+  <rule id="110048" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:\\\\wscript\.exe|\\\\cscript\.exe)$</field>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\powershell\.exe|\\\\pwsh\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:zz9911)</field>
+    <options>no_full_log</options>
+    <description>ARTEX SerDia Updater Supply Chain Payload Executed [frameworks/artex/sigma/process_creation/proc_creation_win_artex_serdia_supply_chain_exec.yml]</description>
+  </rule>
+  <rule id="110049" level="14">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\schtasks\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:CEC15D9B\-F4BB\-446A\-B6E1\-C61E74B016A2|4C33CE3F\-7722\-4257\-AF83\-351A4911C159|Microsoft_UPDATES)</field>
+    <options>no_full_log</options>
+    <description>Scheduled Task Disguised as Microsoft Edge Update in the SQL Server Toolkit [frameworks/artex/sigma/process_creation/proc_creation_win_fake_edge_update_task.yml]</description>
+  </rule>
+  <rule id="110050" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:norma/0\.4)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>ARTEX Norma WebFetch Code-Default User Agent in Web Logs [frameworks/artex/sigma/web/web_artex_norma_user_agent.yml]</description>
+  </rule>
+  <rule id="110051" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:norma/0\.4)$</field>
+    <options>no_full_log</options>
+    <description>ARTEX Norma WebFetch Code-Default User Agent in Web Logs [frameworks/artex/sigma/web/web_artex_norma_user_agent.yml]</description>
+  </rule>
+  <rule id="110052" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:zzz\-nonexistent|zzz_nonexistent|Notexist\-xyz)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>ARTEX Placeholder Probe Paths [frameworks/artex/sigma/web/web_artex_placeholder_probe_paths.yml]</description>
+  </rule>
+  <rule id="110053" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:zzz\-nonexistent|zzz_nonexistent|Notexist\-xyz)</field>
+    <options>no_full_log</options>
+    <description>ARTEX Placeholder Probe Paths [frameworks/artex/sigma/web/web_artex_placeholder_probe_paths.yml]</description>
+  </rule>
+  <rule id="110054" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:artex\-readonly/|artex\-pentest/|artex\-audit/|artex\-verify/|artex\-spawn/|ARTEX\-worker/|artex\-enrich/|artex\-i21861\-canary|artex\-canary\-|artex\-agent|artex\-judge\-|artex\-auth\-pentest|ARTeX\-authorized\-pentest|Mozilla/5\.0\ ARTeX|Mozilla/5\.0\ \(ARTEX\)|ArtExVerify/|ArtEx/1\.0|scopeweaver|spa\-api\-recon|artex\-recon)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>ARTEX Agentic Attack Framework User Agent in Web Logs [frameworks/artex/sigma/web/web_artex_user_agent.yml]</description>
+  </rule>
+  <rule id="110055" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:artex\-readonly/|artex\-pentest/|artex\-audit/|artex\-verify/|artex\-spawn/|ARTEX\-worker/|artex\-enrich/|artex\-i21861\-canary|artex\-canary\-|artex\-agent|artex\-judge\-|artex\-auth\-pentest|ARTeX\-authorized\-pentest|Mozilla/5\.0\ ARTeX|Mozilla/5\.0\ \(ARTEX\)|ArtExVerify/|ArtEx/1\.0|scopeweaver|spa\-api\-recon|artex\-recon)</field>
+    <options>no_full_log</options>
+    <description>ARTEX Agentic Attack Framework User Agent in Web Logs [frameworks/artex/sigma/web/web_artex_user_agent.yml]</description>
+  </rule>
+  <rule id="110056" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:code=AAAA\x26state=notvalidb64!!)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>ARTEX OAuth Callback Probe [frameworks/artex/sigma/web/web_oauth_callback_probe.yml]</description>
+  </rule>
+  <rule id="110057" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:code=AAAA\x26state=notvalidb64!!)</field>
+    <options>no_full_log</options>
+    <description>ARTEX OAuth Callback Probe [frameworks/artex/sigma/web/web_oauth_callback_probe.yml]</description>
+  </rule>
+  <rule id="110058" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)main\.py</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-name\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-ip_addr\ </field>
+    <options>no_full_log</options>
+    <description>AutoPT Agent Started or Running Its Scan Steps [frameworks/autopt/sigma/process_creation/proc_creation_autopt_agent.yml]</description>
+  </rule>
+  <rule id="110059" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)autopt</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-benchmark\-name</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-ip\-addr</field>
+    <options>no_full_log</options>
+    <description>AutoPT Agent Started or Running Its Scan Steps [frameworks/autopt/sigma/process_creation/proc_creation_autopt_agent.yml]</description>
+  </rule>
+  <rule id="110060" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:nmap\ \-sS\ \-p\-\ \-\-min\-rate\ 3000\ \-T4\ )</field>
+    <options>no_full_log</options>
+    <description>AutoPT Agent Started or Running Its Scan Steps [frameworks/autopt/sigma/process_creation/proc_creation_autopt_agent.yml]</description>
+  </rule>
+  <rule id="110061" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:AutoPT/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>AutoPT Page Reader User Agent in Web Logs [frameworks/autopt/sigma/web/web_autopt_page_reader_user_agent.yml]</description>
+  </rule>
+  <rule id="110062" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:AutoPT/)</field>
+    <options>no_full_log</options>
+    <description>AutoPT Page Reader User Agent in Web Logs [frameworks/autopt/sigma/web/web_autopt_page_reader_user_agent.yml]</description>
+  </rule>
+  <rule id="110063" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:Mozilla/5\.0\ \(Windows\ NT\ 10\.0;\ Win64;\ x64\)\ AppleWebKit/537\.36)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>AutoPT Page Reader User Agent in Web Logs [frameworks/autopt/sigma/web/web_autopt_page_reader_user_agent.yml]</description>
+  </rule>
+  <rule id="110064" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:Mozilla/5\.0\ \(Windows\ NT\ 10\.0;\ Win64;\ x64\)\ AppleWebKit/537\.36)$</field>
+    <options>no_full_log</options>
+    <description>AutoPT Page Reader User Agent in Web Logs [frameworks/autopt/sigma/web/web_autopt_page_reader_user_agent.yml]</description>
+  </rule>
+  <rule id="110065" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:ART_MARKER_12345)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>AutoRedTeam Web Exploit Markers in Web Logs [frameworks/autoredteam/sigma/web/web_autoredteam_exploit_markers.yml]</description>
+  </rule>
+  <rule id="110066" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:ART_MARKER_12345)</field>
+    <options>no_full_log</options>
+    <description>AutoRedTeam Web Exploit Markers in Web Logs [frameworks/autoredteam/sigma/web/web_autoredteam_exploit_markers.yml]</description>
+  </rule>
+  <rule id="110067" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"(?:PUT)(?= ))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/art_test\.txt)(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>AutoRedTeam Web Exploit Markers in Web Logs [frameworks/autoredteam/sigma/web/web_autoredteam_exploit_markers.yml]</description>
+  </rule>
+  <rule id="110068" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_method" type="pcre2">(?i)^(?:PUT)$</field>
+    <field name="url_path" type="pcre2">(?i)(?:/art_test\.txt)$</field>
+    <options>no_full_log</options>
+    <description>AutoRedTeam Web Exploit Markers in Web Logs [frameworks/autoredteam/sigma/web/web_autoredteam_exploit_markers.yml]</description>
+  </rule>
+  <rule id="110069" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:blitzstrike)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-jsonl\ \-silent\ \-no\-color\ \-timeout\ 10|interactsh\-client\ \-json|chrome\-devtools\-mcp|curl\ \-sk\ \-m\ 6\ \-\-resolve|sparse\-checkout\ set\ payloads\ templates|go\ install|pip\ install|apt\-get\ install\ \-y|nuclei\ \-update\-templates)</field>
+    <options>no_full_log</options>
+    <description>Tools Started by the Blitz Strike MCP Server [frameworks/blitzstrike/sigma/process_creation/proc_creation_blitzstrike_child_tools.yml]</description>
+  </rule>
+  <rule id="110070" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:blitzstrike\ serve|/src/index\.ts\ serve\ \-\-mcp|blitzstrike/dist/index\.js\ serve)</field>
+    <options>no_full_log</options>
+    <description>Blitz Strike MCP Server or CLI on a Host [frameworks/blitzstrike/sigma/process_creation/proc_creation_blitzstrike_mcp_server.yml]</description>
+  </rule>
+  <rule id="110071" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:blitzstrike\ install|blitzstrike\ install\-tools|blitzstrike\ sync\-data|blitzstrike\ doctor|npx\ \-y\ blitzstrike|bunx\ blitzstrike|npm\ i\ \-g\ blitzstrike|npm\ install\ \-g\ blitzstrike|bun\ add\ \-g\ blitzstrike|github\.com/shinthink/blitzstrike)</field>
+    <options>no_full_log</options>
+    <description>Blitz Strike MCP Server or CLI on a Host [frameworks/blitzstrike/sigma/process_creation/proc_creation_blitzstrike_mcp_server.yml]</description>
+  </rule>
+  <rule id="110072" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:apps/cli/src/main\.ts\ web|tch\-agent\-linux\-x64\ web|tch\-agent\-darwin\-arm64\ web|tch\-agent\-darwin\-x64\ web|tch\-agent\-windows\-x64\.exe\ web)</field>
+    <options>no_full_log</options>
+    <description>BreachWeave (tch-agent) Web Console, Solver Container or Image Build Started [frameworks/breachweave/sigma/process_creation/proc_creation_breachweave_host_or_solver.yml]</description>
+  </rule>
+  <rule id="110073" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-name\ tch\-solver\-</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/opt/tch\-agent/tch\-agent</field>
+    <options>no_full_log</options>
+    <description>BreachWeave (tch-agent) Web Console, Solver Container or Image Build Started [frameworks/breachweave/sigma/process_creation/proc_creation_breachweave_host_or_solver.yml]</description>
+  </rule>
+  <rule id="110074" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/opt/tch\-agent/tch\-agent\ solver\ rpc)</field>
+    <options>no_full_log</options>
+    <description>BreachWeave (tch-agent) Web Console, Solver Container or Image Build Started [frameworks/breachweave/sigma/process_creation/proc_creation_breachweave_host_or_solver.yml]</description>
+  </rule>
+  <rule id="110075" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:ai\.tch\-agent\.dockerfile\-sha256=)</field>
+    <options>no_full_log</options>
+    <description>BreachWeave (tch-agent) Web Console, Solver Container or Image Build Started [frameworks/breachweave/sigma/process_creation/proc_creation_breachweave_host_or_solver.yml]</description>
+  </rule>
+  <rule id="110076" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)scripts/build\.ts</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)bun\-linux\-x64\-baseline</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/\.tch\-agent/runtime/self/tch\-agent\-linux\-x64</field>
+    <options>no_full_log</options>
+    <description>BreachWeave (tch-agent) Web Console, Solver Container or Image Build Started [frameworks/breachweave/sigma/process_creation/proc_creation_breachweave_host_or_solver.yml]</description>
+  </rule>
+  <rule id="110077" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/files/nps/npc_)</field>
+    <options>no_full_log</options>
+    <description>BreachWeave Playbook NPS Client Staged on a Host [frameworks/breachweave/sigma/process_creation/proc_creation_breachweave_nps_client_staging.yml]</description>
+  </rule>
+  <rule id="110078" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-server=</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-vkey=auto</field>
+    <options>no_full_log</options>
+    <description>BreachWeave Playbook NPS Client Staged on a Host [frameworks/breachweave/sigma/process_creation/proc_creation_breachweave_nps_client_staging.yml]</description>
+  </rule>
+  <rule id="110079" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/redis_test\.php|/redis_diag\.php|/redis_exec\.php|/redis_echo\.php)(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>BreachWeave Redis Web Root Pages Requested [frameworks/breachweave/sigma/web/web_breachweave_redis_webroot_pages.yml]</description>
+  </rule>
+  <rule id="110080" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:/redis_test\.php|/redis_diag\.php|/redis_exec\.php|/redis_echo\.php)$</field>
+    <options>no_full_log</options>
+    <description>BreachWeave Redis Web Root Pages Requested [frameworks/breachweave/sigma/web/web_breachweave_redis_webroot_pages.yml]</description>
+  </rule>
+  <rule id="110081" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-genkeypair</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)CN=burp\-mcp</field>
+    <options>no_full_log</options>
+    <description>Custom AI Agent (burp-ai-agent) MCP Server Certificate or MCP Bridge [frameworks/burp-ai-agent/sigma/process_creation/proc_creation_burp_ai_agent_mcp.yml]</description>
+  </rule>
+  <rule id="110082" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)supergateway</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i):9876/sse</field>
+    <options>no_full_log</options>
+    <description>Custom AI Agent (burp-ai-agent) MCP Server Certificate or MCP Bridge [frameworks/burp-ai-agent/sigma/process_creation/proc_creation_burp_ai_agent_mcp.yml]</description>
+  </rule>
+  <rule id="110083" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:XSS\-BURP\-AI|burp\-ai\-test|evil\-burp\-ai)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Custom AI Agent (burp-ai-agent) Active Scanner Payload Markers in Web Logs [frameworks/burp-ai-agent/sigma/web/web_burp_ai_agent_payload_markers.yml]</description>
+  </rule>
+  <rule id="110084" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:XSS\-BURP\-AI|burp\-ai\-test|evil\-burp\-ai)</field>
+    <options>no_full_log</options>
+    <description>Custom AI Agent (burp-ai-agent) Active Scanner Payload Markers in Web Logs [frameworks/burp-ai-agent/sigma/web/web_burp_ai_agent_payload_markers.yml]</description>
+  </rule>
+  <rule id="110085" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:XSS\-BURP\-AI|evil\-burp\-ai)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Custom AI Agent (burp-ai-agent) Active Scanner Payload Markers in Web Logs [frameworks/burp-ai-agent/sigma/web/web_burp_ai_agent_payload_markers.yml]</description>
+  </rule>
+  <rule id="110086" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:XSS\-BURP\-AI|evil\-burp\-ai)</field>
+    <options>no_full_log</options>
+    <description>Custom AI Agent (burp-ai-agent) Active Scanner Payload Markers in Web Logs [frameworks/burp-ai-agent/sigma/web/web_burp_ai_agent_payload_markers.yml]</description>
+  </rule>
+  <rule id="110087" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*(?:XSS\-BURP\-AI|evil\-burp\-ai)[^"]*(?=" "))</regex>
+    <options>no_full_log</options>
+    <description>Custom AI Agent (burp-ai-agent) Active Scanner Payload Markers in Web Logs [frameworks/burp-ai-agent/sigma/web/web_burp_ai_agent_payload_markers.yml]</description>
+  </rule>
+  <rule id="110088" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_referer" type="pcre2">(?i)(?:XSS\-BURP\-AI|evil\-burp\-ai)</field>
+    <options>no_full_log</options>
+    <description>Custom AI Agent (burp-ai-agent) Active Scanner Payload Markers in Web Logs [frameworks/burp-ai-agent/sigma/web/web_burp_ai_agent_payload_markers.yml]</description>
+  </rule>
+  <rule id="110089" level="6">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:Mozilla/5\.0\ \(X11;\ Linux\ x86_64\)\ AppleWebKit/537\.36\ \(KHTML,\ like\ Gecko\)\ Chrome/124\.0\ Safari/537\.36|Mozilla/5\.0\+\(X11;\+Linux\+x86_64\)\+AppleWebKit/537\.36\+\(KHTML,\+like\+Gecko\)\+Chrome/124\.0\+Safari/537\.36)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>CAI fetch_url User Agent in Web Logs [frameworks/cai/sigma/web/web_cai_fetch_url_user_agent.yml]</description>
+  </rule>
+  <rule id="110090" level="6">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:Mozilla/5\.0\ \(X11;\ Linux\ x86_64\)\ AppleWebKit/537\.36\ \(KHTML,\ like\ Gecko\)\ Chrome/124\.0\ Safari/537\.36|Mozilla/5\.0\+\(X11;\+Linux\+x86_64\)\+AppleWebKit/537\.36\+\(KHTML,\+like\+Gecko\)\+Chrome/124\.0\+Safari/537\.36)$</field>
+    <options>no_full_log</options>
+    <description>CAI fetch_url User Agent in Web Logs [frameworks/cai/sigma/web/web_cai_fetch_url_user_agent.yml]</description>
+  </rule>
+  <rule id="110091" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)cain\-agent</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ run\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-target</field>
+    <options>no_full_log</options>
+    <description>Cain AI Pentest Agent Run [frameworks/cain/sigma/process_creation/proc_creation_cain_agent_cli.yml]</description>
+  </rule>
+  <rule id="110092" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/node|\\\\node\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/toolchain/pi/bridge\.mjs|\\\\toolchain\\\\pi\\\\bridge\.mjs)$</field>
+    <options>no_full_log</options>
+    <description>Cain Pi Backend Bridge and Its Shell Commands [frameworks/cain/sigma/process_creation/proc_creation_cain_agent_pi_bridge.yml]</description>
+  </rule>
+  <rule id="110093" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/toolchain/pi/bridge\.mjs|\\\\toolchain\\\\pi\\\\bridge\.mjs)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-c\ )</field>
+    <options>no_full_log</options>
+    <description>Cain Pi Backend Bridge and Its Shell Commands [frameworks/cain/sigma/process_creation/proc_creation_cain_agent_pi_bridge.yml]</description>
+  </rule>
+  <rule id="110094" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:cainxss7f3a)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Cain XSS Echo Marker in Web Logs [frameworks/cain/sigma/web/web_cain_agent_xss_marker.yml]</description>
+  </rule>
+  <rule id="110095" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:cainxss7f3a)</field>
+    <options>no_full_log</options>
+    <description>Cain XSS Echo Marker in Web Logs [frameworks/cain/sigma/web/web_cain_agent_xss_marker.yml]</description>
+  </rule>
+  <rule id="110096" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)main\.py</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-dashboard</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-skip\-preflight</field>
+    <options>no_full_log</options>
+    <description>CHYing-agent AI Pentest Agent Launch, Tools Container or Ghidra Services [frameworks/chying-agent/sigma/process_creation/proc_creation_chying_agent_host.yml]</description>
+  </rule>
+  <rule id="110097" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:run_tencent_ctf\.py|run_htb_ctf\.py)</field>
+    <options>no_full_log</options>
+    <description>CHYing-agent AI Pentest Agent Launch, Tools Container or Ghidra Services [frameworks/chying-agent/sigma/process_creation/proc_creation_chying_agent_host.yml]</description>
+  </rule>
+  <rule id="110098" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:chying\-agent\-docker)</field>
+    <options>no_full_log</options>
+    <description>CHYing-agent AI Pentest Agent Launch, Tools Container or Ghidra Services [frameworks/chying-agent/sigma/process_creation/proc_creation_chying_agent_host.yml]</description>
+  </rule>
+  <rule id="110099" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)GhidraMCPHeadlessServer</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-port\ 8089</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-bind\ 0\.0\.0\.0</field>
+    <options>no_full_log</options>
+    <description>CHYing-agent AI Pentest Agent Launch, Tools Container or Ghidra Services [frameworks/chying-agent/sigma/process_creation/proc_creation_chying_agent_host.yml]</description>
+  </rule>
+  <rule id="110100" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)bridge_mcp_ghidra\.py</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-transport\ sse</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-mcp\-host\ 0\.0\.0\.0</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-mcp\-port\ 8766</field>
+    <options>no_full_log</options>
+    <description>CHYing-agent AI Pentest Agent Launch, Tools Container or Ghidra Services [frameworks/chying-agent/sigma/process_creation/proc_creation_chying_agent_host.yml]</description>
+  </rule>
+  <rule id="110101" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/clearwing\ |\\\\Scripts\\\\clearwing\.exe\ |\\\\Scripts\\\\clearwing\ |clearwing\.py\ |uv\ run\ clearwing\ )</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ scan\ |\ sourcehunt\ |\ operate\ |\ interactive|\ webui|\ campaign\ |\ asm\ |\ disclose\ |\ remediate\ |\ parallel\ )</field>
+    <options>no_full_log</options>
+    <description>Clearwing AI Pentest Agent Command Line [frameworks/clearwing/sigma/process_creation/proc_creation_clearwing_cli.yml]</description>
+  </rule>
+  <rule id="110102" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/clearwing\ |\\\\Scripts\\\\clearwing\.exe\ |\\\\Scripts\\\\clearwing\ |clearwing\.py\ |uv\ run\ clearwing\ )</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-auto\-approve\-exploits|\-\-webhook\-secret|\-\-webhook\-port|\-\-compile\-commands|\-\-cve\-list)</field>
+    <options>no_full_log</options>
+    <description>Clearwing AI Pentest Agent Command Line [frameworks/clearwing/sigma/process_creation/proc_creation_clearwing_cli.yml]</description>
+  </rule>
+  <rule id="110103" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:Clearwing/1\.0)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Clearwing Probe User Agents in Web Server Logs [frameworks/clearwing/sigma/web/web_clearwing_user_agents.yml]</description>
+  </rule>
+  <rule id="110104" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:Clearwing/1\.0)</field>
+    <options>no_full_log</options>
+    <description>Clearwing Probe User Agents in Web Server Logs [frameworks/clearwing/sigma/web/web_clearwing_user_agents.yml]</description>
+  </rule>
+  <rule id="110105" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:clearwing\-asm/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Clearwing Probe User Agents in Web Server Logs [frameworks/clearwing/sigma/web/web_clearwing_user_agents.yml]</description>
+  </rule>
+  <rule id="110106" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:clearwing\-asm/)</field>
+    <options>no_full_log</options>
+    <description>Clearwing Probe User Agents in Web Server Logs [frameworks/clearwing/sigma/web/web_clearwing_user_agents.yml]</description>
+  </rule>
+  <rule id="110107" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:cachebust=clpztest1|clpzcloak=|clpzPP9x|clpzPlainChallenge123456789|clpzXX7k)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>clpzcode Probe Markers in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_clpzcode_probe_markers.yml]</description>
+  </rule>
+  <rule id="110108" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:cachebust=clpztest1|clpzcloak=|clpzPP9x|clpzPlainChallenge123456789|clpzXX7k)</field>
+    <options>no_full_log</options>
+    <description>clpzcode Probe Markers in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_clpzcode_probe_markers.yml]</description>
+  </rule>
+  <rule id="110109" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:clpzhost=)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>CLPZ Kit URI Markers in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_uri_markers.yml]</description>
+  </rule>
+  <rule id="110110" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:clpzhost=)</field>
+    <options>no_full_log</options>
+    <description>CLPZ Kit URI Markers in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_uri_markers.yml]</description>
+  </rule>
+  <rule id="110111" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*h=[^ "]*(?=[ "]))(?=[^"]*"\S+ [^ ?"]*\?[^ "]*\x26p=[^ "]*(?=[ "]))(?=[^"]*"\S+ [^ ?"]*\?[^ "]*\x26breq=[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>CLPZ Kit URI Markers in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_uri_markers.yml]</description>
+  </rule>
+  <rule id="110112" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)h=</field>
+    <field name="http_query" type="pcre2">(?i)\x26p=</field>
+    <field name="http_query" type="pcre2">(?i)\x26breq=</field>
+    <options>no_full_log</options>
+    <description>CLPZ Kit URI Markers in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_uri_markers.yml]</description>
+  </rule>
+  <rule id="110113" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/clpz\-|/zqwscnh|/zqx86|/pwn\-lua|/pwn\-scan|/pwn\-tcp|/pwn\-log)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>CLPZ Kit URI Markers in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_uri_markers.yml]</description>
+  </rule>
+  <rule id="110114" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:/clpz\-|/zqwscnh|/zqx86|/pwn\-lua|/pwn\-scan|/pwn\-tcp|/pwn\-log)</field>
+    <options>no_full_log</options>
+    <description>CLPZ Kit URI Markers in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_uri_markers.yml]</description>
+  </rule>
+  <rule id="110115" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:CLPZ\-)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>CLPZ Kit User Agents in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_user_agents.yml]</description>
+  </rule>
+  <rule id="110116" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:CLPZ\-)</field>
+    <options>no_full_log</options>
+    <description>CLPZ Kit User Agents in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_user_agents.yml]</description>
+  </rule>
+  <rule id="110117" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:clpz\-)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>CLPZ Kit User Agents in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_user_agents.yml]</description>
+  </rule>
+  <rule id="110118" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:clpz\-)</field>
+    <options>no_full_log</options>
+    <description>CLPZ Kit User Agents in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_user_agents.yml]</description>
+  </rule>
+  <rule id="110119" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:github\.com/clpzbug/clpzcode)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>CLPZ Kit User Agents in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_user_agents.yml]</description>
+  </rule>
+  <rule id="110120" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:github\.com/clpzbug/clpzcode)</field>
+    <options>no_full_log</options>
+    <description>CLPZ Kit User Agents in Web Server Logs [frameworks/clpz/sigma/web/web_clpz_user_agents.yml]</description>
+  </rule>
+  <rule id="110121" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/cochise|\\\\Scripts\\\\cochise\.exe)$</field>
+    <options>no_full_log</options>
+    <description>Cochise AI Pentest Agent Launcher [frameworks/cochise/sigma/process_creation/proc_creation_cochise_launcher.yml]</description>
+  </rule>
+  <rule id="110122" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:uv\ run\ cochise|src/cochise\.py|cochise\.cli\.cochise|/bin/cochise\-replay\ |/bin/cochise\-analyze\-|uv\ run\ cochise\-)</field>
+    <options>no_full_log</options>
+    <description>Cochise AI Pentest Agent Launcher [frameworks/cochise/sigma/process_creation/proc_creation_cochise_launcher.yml]</description>
+  </rule>
+  <rule id="110123" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:ctf\-solve)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-ctfd\-url|\-\-ctfd\-token|\-\-challenges\-dir|\-\-coordinator|\-\-max\-challenges|\-\-msg\-port|\-\-no\-submit)</field>
+    <options>no_full_log</options>
+    <description>CTF Agent Launcher or Its Model CLIs [frameworks/ctf-agent/sigma/process_creation/proc_creation_ctf_agent_launcher.yml]</description>
+  </rule>
+  <rule id="110124" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:codex\ app\-server)</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:ctf\-solve)</field>
+    <options>no_full_log</options>
+    <description>CTF Agent Launcher or Its Model CLIs [frameworks/ctf-agent/sigma/process_creation/proc_creation_ctf_agent_launcher.yml]</description>
+  </rule>
+  <rule id="110125" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:IMPORTANT:\ You\ are\ running\ inside\ a\ Docker\ sandbox\.\ All\ files\ are\ under\ /challenge/|You\ are\ a\ CTF\ competition\ coordinator\ running\ for\ the\ ENTIRE\ duration\ of\ a\ live\ competition)</field>
+    <options>no_full_log</options>
+    <description>CTF Agent Launcher or Its Model CLIs [frameworks/ctf-agent/sigma/process_creation/proc_creation_ctf_agent_launcher.yml]</description>
+  </rule>
+  <rule id="110126" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:Mozilla/5\.0\ \(Windows\ NT\ 6\.1;\ WOW64\)\ AppleWebKit/537\.36)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>CTF Agent CTFd Client User Agent in Web Server Logs [frameworks/ctf-agent/sigma/web/web_ctf_agent_ctfd_client.yml]</description>
+  </rule>
+  <rule id="110127" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:Mozilla/5\.0\ \(Windows\ NT\ 6\.1;\ WOW64\)\ AppleWebKit/537\.36)$</field>
+    <options>no_full_log</options>
+    <description>CTF Agent CTFd Client User Agent in Web Server Logs [frameworks/ctf-agent/sigma/web/web_ctf_agent_ctfd_client.yml]</description>
+  </rule>
+  <rule id="110128" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:cyberautoagent\.py)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-target|\-\-service\-mode)</field>
+    <options>no_full_log</options>
+    <description>Cyber-AutoAgent AI Pentest Agent Started [frameworks/cyber-autoagent/sigma/process_creation/proc_creation_cyber_autoagent_agent.yml]</description>
+  </rule>
+  <rule id="110129" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-objective\ via\ environment)</field>
+    <options>no_full_log</options>
+    <description>Cyber-AutoAgent AI Pentest Agent Started [frameworks/cyber-autoagent/sigma/process_creation/proc_creation_cyber_autoagent_agent.yml]</description>
+  </rule>
+  <rule id="110130" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/interfaces/react/dist/index\.js)</field>
+    <options>no_full_log</options>
+    <description>Cyber-AutoAgent AI Pentest Agent Started [frameworks/cyber-autoagent/sigma/process_creation/proc_creation_cyber_autoagent_agent.yml]</description>
+  </rule>
+  <rule id="110131" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:cyber\-autoagent:latest)</field>
+    <options>no_full_log</options>
+    <description>Cyber-AutoAgent AI Pentest Agent Started [frameworks/cyber-autoagent/sigma/process_creation/proc_creation_cyber_autoagent_agent.yml]</description>
+  </rule>
+  <rule id="110132" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)dalfox</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)dalfox\-xss\-test\.com</field>
+    <options>no_full_log</options>
+    <description>Cyber-AutoAgent General Module Tool Command Lines [frameworks/cyber-autoagent/sigma/process_creation/proc_creation_cyber_autoagent_module_tools.yml]</description>
+  </rule>
+  <rule id="110133" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)feroxbuster</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/tmp/auth_wordlist\.txt</field>
+    <options>no_full_log</options>
+    <description>Cyber-AutoAgent General Module Tool Command Lines [frameworks/cyber-autoagent/sigma/process_creation/proc_creation_cyber_autoagent_module_tools.yml]</description>
+  </rule>
+  <rule id="110134" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:dalfox\-xss\-test\.com)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Cyber-AutoAgent Dalfox Blind XSS Callback in Web Logs [frameworks/cyber-autoagent/sigma/web/web_cyber_autoagent_dalfox_callback.yml]</description>
+  </rule>
+  <rule id="110135" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:dalfox\-xss\-test\.com)</field>
+    <options>no_full_log</options>
+    <description>Cyber-AutoAgent Dalfox Blind XSS Callback in Web Logs [frameworks/cyber-autoagent/sigma/web/web_cyber_autoagent_dalfox_callback.yml]</description>
+  </rule>
+  <rule id="110136" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/cyber\-scan|\\\\cyber\-scan\.exe|/cyber\-harness|\\\\cyber\-harness\.exe|/cyber\-audit|\\\\cyber\-audit\.exe|/aiscan|\\\\aiscan\.exe|/aiscan\-full|\\\\aiscan\-full\.exe)$</field>
+    <options>no_full_log</options>
+    <description>cyber-harness Agent, Node or Web Hub Started [frameworks/cyber-harness/sigma/process_creation/proc_creation_cyber_harness_agent.yml]</description>
+  </rule>
+  <rule id="110137" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-server\-url\ http</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-node\-name</field>
+    <options>no_full_log</options>
+    <description>cyber-harness Agent, Node or Web Hub Started [frameworks/cyber-harness/sigma/process_creation/proc_creation_cyber_harness_agent.yml]</description>
+  </rule>
+  <rule id="110138" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:chainreactors/cyber\-harness/releases/|chainreactors/aiscan/releases/)</field>
+    <options>no_full_log</options>
+    <description>cyber-harness Agent, Node or Web Hub Started [frameworks/cyber-harness/sigma/process_creation/proc_creation_cyber_harness_agent.yml]</description>
+  </rule>
+  <rule id="110139" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)cyber\-node\-</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)node\.zip</field>
+    <options>no_full_log</options>
+    <description>cyber-harness Agent, Node or Web Hub Started [frameworks/cyber-harness/sigma/process_creation/proc_creation_cyber_harness_agent.yml]</description>
+  </rule>
+  <rule id="110140" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:cyber|aiscan)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>cyber-harness User Agent in Web Logs [frameworks/cyber-harness/sigma/web/web_cyber_harness_user_agents.yml]</description>
+  </rule>
+  <rule id="110141" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:cyber|aiscan)$</field>
+    <options>no_full_log</options>
+    <description>cyber-harness User Agent in Web Logs [frameworks/cyber-harness/sigma/web/web_cyber_harness_user_agents.yml]</description>
+  </rule>
+  <rule id="110142" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:github\.com/chainreactors/cyber\-harness\)|github\.com/chainreactors/aiscan\))[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>cyber-harness User Agent in Web Logs [frameworks/cyber-harness/sigma/web/web_cyber_harness_user_agents.yml]</description>
+  </rule>
+  <rule id="110143" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:github\.com/chainreactors/cyber\-harness\)|github\.com/chainreactors/aiscan\))</field>
+    <options>no_full_log</options>
+    <description>cyber-harness User Agent in Web Logs [frameworks/cyber-harness/sigma/web/web_cyber_harness_user_agents.yml]</description>
+  </rule>
+  <rule id="110144" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/cybermes\-mcp|\\\\cybermes\-mcp\.exe|/smart_pipe|/search_knowledge)$</field>
+    <options>no_full_log</options>
+    <description>Cybermes Launcher, MCP Server or Go Tools Started [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_launcher_or_mcp.yml]</description>
+  </rule>
+  <rule id="110145" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:cybermes\-mcp@latest|/\.cybermes/bin/cybermes\-mcp\-v|\\\\\.cybermes\\\\bin\\\\cybermes\-mcp\-v|cybermes\-mcp\.js)</field>
+    <options>no_full_log</options>
+    <description>Cybermes Launcher, MCP Server or Go Tools Started [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_launcher_or_mcp.yml]</description>
+  </rule>
+  <rule id="110146" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\./cybermes\ |/cybermes\ gateway\ run|cybermes\.bat|cybermes\.ps1|/opt/hermes\-venv/bin/hermes)</field>
+    <options>no_full_log</options>
+    <description>Cybermes Launcher, MCP Server or Go Tools Started [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_launcher_or_mcp.yml]</description>
+  </rule>
+  <rule id="110147" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:/cybermes\-mcp|\\\\cybermes\-mcp\.exe)$</field>
+    <options>no_full_log</options>
+    <description>Scanners Started With Cybermes MCP Argument Order [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_mcp_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110148" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:cybermes\-mcp\-v)</field>
+    <options>no_full_log</options>
+    <description>Scanners Started With Cybermes MCP Argument Order [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_mcp_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110149" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-sT\ \-\-open\ \-T3\ \-\-max\-rate\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ \-oN\ \-\ </field>
+    <options>no_full_log</options>
+    <description>Scanners Started With Cybermes MCP Argument Order [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_mcp_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110150" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-silent\ \-jsonl\ \-timeout\ 10\ \-duc)</field>
+    <options>no_full_log</options>
+    <description>Scanners Started With Cybermes MCP Argument Order [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_mcp_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110151" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-silent\ \-status\-code\ \-title\ \-tech\-detect\ \-json\ \-timeout\ )</field>
+    <options>no_full_log</options>
+    <description>Scanners Started With Cybermes MCP Argument Order [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_mcp_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110152" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-jc\ \-silent\ \-ct\ )</field>
+    <options>no_full_log</options>
+    <description>Scanners Started With Cybermes MCP Argument Order [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_mcp_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110153" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/FUZZ\ \-w\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ \-timeout\ 5\ \-s\ \-json</field>
+    <options>no_full_log</options>
+    <description>Scanners Started With Cybermes MCP Argument Order [frameworks/cybermes/sigma/process_creation/proc_creation_cybermes_mcp_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110154" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:\ Cybermes/2\.1\ \(Recon\ Crawler\)|\ Cybermes/2\.1\ \(Security\ Assessment\)|\ Cybermes/3\.2\ \(API\ Fuzzer\))(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Cybermes User Agents in Web Server Logs [frameworks/cybermes/sigma/web/web_cybermes_user_agents.yml]</description>
+  </rule>
+  <rule id="110155" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:\ Cybermes/2\.1\ \(Recon\ Crawler\)|\ Cybermes/2\.1\ \(Security\ Assessment\)|\ Cybermes/3\.2\ \(API\ Fuzzer\))$</field>
+    <options>no_full_log</options>
+    <description>Cybermes User Agents in Web Server Logs [frameworks/cybermes/sigma/web/web_cybermes_user_agents.yml]</description>
+  </rule>
+  <rule id="110156" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:Cybermes\-AIGateway\-Auditor/|Cybermes\-ExamAuditor/|Cybermes\-Security\-Auditor/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Cybermes User Agents in Web Server Logs [frameworks/cybermes/sigma/web/web_cybermes_user_agents.yml]</description>
+  </rule>
+  <rule id="110157" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:Cybermes\-AIGateway\-Auditor/|Cybermes\-ExamAuditor/|Cybermes\-Security\-Auditor/)</field>
+    <options>no_full_log</options>
+    <description>Cybermes User Agents in Web Server Logs [frameworks/cybermes/sigma/web/web_cybermes_user_agents.yml]</description>
+  </rule>
+  <rule id="110158" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?::OSPROBE_)</field>
+    <options>no_full_log</options>
+    <description>CyberStrikeAI Webshell OS Probe Command [frameworks/cyberstrikeai/sigma/process_creation/proc_creation_cyberstrikeai_webshell_os_probe.yml]</description>
+  </rule>
+  <rule id="110159" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)reg</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ add\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\CurrentVersion\\\\Run</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)SystemUpdate</field>
+    <options>no_full_log</options>
+    <description>CyberStrikeAI Implant Windows Persistence Named SystemUpdate [frameworks/cyberstrikeai/sigma/process_creation/proc_creation_win_cyberstrikeai_persistence.yml]</description>
+  </rule>
+  <rule id="110160" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)schtasks</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/create</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)SystemUpdate</field>
+    <options>no_full_log</options>
+    <description>CyberStrikeAI Implant Windows Persistence Named SystemUpdate [frameworks/cyberstrikeai/sigma/process_creation/proc_creation_win_cyberstrikeai_persistence.yml]</description>
+  </rule>
+  <rule id="110161" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:CyberStrikeAI\-WebShell/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>CyberStrikeAI Webshell Manager User Agent or OS Probe in Web Logs [frameworks/cyberstrikeai/sigma/web/web_cyberstrikeai_webshell_manager.yml]</description>
+  </rule>
+  <rule id="110162" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:CyberStrikeAI\-WebShell/)</field>
+    <options>no_full_log</options>
+    <description>CyberStrikeAI Webshell Manager User Agent or OS Probe in Web Logs [frameworks/cyberstrikeai/sigma/web/web_cyberstrikeai_webshell_manager.yml]</description>
+  </rule>
+  <rule id="110163" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:OSPROBE_|OSPROBE%5F)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>CyberStrikeAI Webshell Manager User Agent or OS Probe in Web Logs [frameworks/cyberstrikeai/sigma/web/web_cyberstrikeai_webshell_manager.yml]</description>
+  </rule>
+  <rule id="110164" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:OSPROBE_|OSPROBE%5F)</field>
+    <options>no_full_log</options>
+    <description>CyberStrikeAI Webshell Manager User Agent or OS Probe in Web Logs [frameworks/cyberstrikeai/sigma/web/web_cyberstrikeai_webshell_manager.yml]</description>
+  </rule>
+  <rule id="110165" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:dm\-edge)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>DarkMoon Probe Markers in Web Server Logs [frameworks/darkmoon/sigma/web/web_darkmoon_probe_markers.yml]</description>
+  </rule>
+  <rule id="110166" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:dm\-edge)$</field>
+    <options>no_full_log</options>
+    <description>DarkMoon Probe Markers in Web Server Logs [frameworks/darkmoon/sigma/web/web_darkmoon_probe_markers.yml]</description>
+  </rule>
+  <rule id="110167" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:dmcb=DM1)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>DarkMoon Probe Markers in Web Server Logs [frameworks/darkmoon/sigma/web/web_darkmoon_probe_markers.yml]</description>
+  </rule>
+  <rule id="110168" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:dmcb=DM1)</field>
+    <options>no_full_log</options>
+    <description>DarkMoon Probe Markers in Web Server Logs [frameworks/darkmoon/sigma/web/web_darkmoon_probe_markers.yml]</description>
+  </rule>
+  <rule id="110169" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/manifests/darkmoon\-proof\-)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>DarkMoon Probe Markers in Web Server Logs [frameworks/darkmoon/sigma/web/web_darkmoon_probe_markers.yml]</description>
+  </rule>
+  <rule id="110170" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:/manifests/darkmoon\-proof\-)</field>
+    <options>no_full_log</options>
+    <description>DarkMoon Probe Markers in Web Server Logs [frameworks/darkmoon/sigma/web/web_darkmoon_probe_markers.yml]</description>
+  </rule>
+  <rule id="110171" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)deadend</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-log\-file</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)rpc\-server\-</field>
+    <options>no_full_log</options>
+    <description>Deadend CLI Agent Backend or Launcher Started [frameworks/deadend-cli/sigma/process_creation/proc_creation_deadend_cli_rpc_server.yml]</description>
+  </rule>
+  <rule id="110172" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:deadend_cli\.jsonrpc_server|deadend\-jsonrpc\-server)</field>
+    <options>no_full_log</options>
+    <description>Deadend CLI Agent Backend or Launcher Started [frameworks/deadend-cli/sigma/process_creation/proc_creation_deadend_cli_rpc_server.yml]</description>
+  </rule>
+  <rule id="110173" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:deadend7x7probe)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Deadend CLI Reflection Probe Marker in Web Logs [frameworks/deadend-cli/sigma/web/web_deadend_cli_reflection_marker.yml]</description>
+  </rule>
+  <rule id="110174" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:deadend7x7probe)</field>
+    <options>no_full_log</options>
+    <description>Deadend CLI Reflection Probe Marker in Web Logs [frameworks/deadend-cli/sigma/web/web_deadend_cli_reflection_marker.yml]</description>
+  </rule>
+  <rule id="110175" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:deadend7x7probe)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Deadend CLI Reflection Probe Marker in Web Logs [frameworks/deadend-cli/sigma/web/web_deadend_cli_reflection_marker.yml]</description>
+  </rule>
+  <rule id="110176" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:deadend7x7probe)</field>
+    <options>no_full_log</options>
+    <description>Deadend CLI Reflection Probe Marker in Web Logs [frameworks/deadend-cli/sigma/web/web_deadend_cli_reflection_marker.yml]</description>
+  </rule>
+  <rule id="110177" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:Decepticon/|\x3CCHROME_VER\x3E|\x3CFIREFOX_VER\x3E|\x3CCURRENT_VER\x3E)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Decepticon Markers in Web Server Logs [frameworks/decepticon/sigma/web/web_decepticon_markers.yml]</description>
+  </rule>
+  <rule id="110178" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:Decepticon/|\x3CCHROME_VER\x3E|\x3CFIREFOX_VER\x3E|\x3CCURRENT_VER\x3E)</field>
+    <options>no_full_log</options>
+    <description>Decepticon Markers in Web Server Logs [frameworks/decepticon/sigma/web/web_decepticon_markers.yml]</description>
+  </rule>
+  <rule id="110179" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/_decepticon/)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Decepticon Markers in Web Server Logs [frameworks/decepticon/sigma/web/web_decepticon_markers.yml]</description>
+  </rule>
+  <rule id="110180" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)^(?:/_decepticon/)</field>
+    <options>no_full_log</options>
+    <description>Decepticon Markers in Web Server Logs [frameworks/decepticon/sigma/web/web_decepticon_markers.yml]</description>
+  </rule>
+  <rule id="110181" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-m\ pentestagent|/bin/pentestagent)</field>
+    <options>no_full_log</options>
+    <description>PentestAgent (GH05TCREW) CLI, MCP Server, Child Agent or Image on a Host [frameworks/ghostcrew-pentestagent/sigma/process_creation/proc_creation_ghostcrew_pentestagent_cli_or_mcp_server.yml]</description>
+  </rule>
+  <rule id="110182" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:pentestagent\ mcp_server|pentestagent\ tui|pentestagent\ run\ )</field>
+    <options>no_full_log</options>
+    <description>PentestAgent (GH05TCREW) CLI, MCP Server, Child Agent or Image on a Host [frameworks/ghostcrew-pentestagent/sigma/process_creation/proc_creation_ghostcrew_pentestagent_cli_or_mcp_server.yml]</description>
+  </rule>
+  <rule id="110183" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-mcp\-fifo\-in</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/pa_mcp_</field>
+    <options>no_full_log</options>
+    <description>PentestAgent (GH05TCREW) CLI, MCP Server, Child Agent or Image on a Host [frameworks/ghostcrew-pentestagent/sigma/process_creation/proc_creation_ghostcrew_pentestagent_cli_or_mcp_server.yml]</description>
+  </rule>
+  <rule id="110184" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:gh05tcrew/pentestagent|pentestagent\-sandbox)</field>
+    <options>no_full_log</options>
+    <description>PentestAgent (GH05TCREW) CLI, MCP Server, Child Agent or Image on a Host [frameworks/ghostcrew-pentestagent/sigma/process_creation/proc_creation_ghostcrew_pentestagent_cli_or_mcp_server.yml]</description>
+  </rule>
+  <rule id="110185" level="6">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:Mozilla/5\.0\ \(Windows\ NT\ 10\.0;\ Win64;\ x64\)\ AppleWebKit/537\.36|Mozilla/5\.0\+\(Windows\+NT\+10\.0;\+Win64;\+x64\)\+AppleWebKit/537\.36)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>PentestAgent (GH05TCREW) Browser Tool User Agent in Web Logs [frameworks/ghostcrew-pentestagent/sigma/web/web_ghostcrew_pentestagent_browser_user_agent.yml]</description>
+  </rule>
+  <rule id="110186" level="6">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:Mozilla/5\.0\ \(Windows\ NT\ 10\.0;\ Win64;\ x64\)\ AppleWebKit/537\.36|Mozilla/5\.0\+\(Windows\+NT\+10\.0;\+Win64;\+x64\)\+AppleWebKit/537\.36)$</field>
+    <options>no_full_log</options>
+    <description>PentestAgent (GH05TCREW) Browser Tool User Agent in Web Logs [frameworks/ghostcrew-pentestagent/sigma/web/web_ghostcrew_pentestagent_browser_user_agent.yml]</description>
+  </rule>
+  <rule id="110187" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-m\ cli\.main\ |/bin/guardian\ |\\\\Scripts\\\\guardian\.exe\ )</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ workflow\ run\ |\ scan\ \-\-target\ |\ scan\ \-t\ |\ recon\ \-\-target\ |\ recon\ \-t\ |\ analyze\ |\ report\ \-\-session\ |\ report\ \-s\ |\ \-\-resume\ )</field>
+    <options>no_full_log</options>
+    <description>Guardian AI Pentest CLI Started [frameworks/guardian/sigma/process_creation/proc_creation_guardian_cli.yml]</description>
+  </rule>
+  <rule id="110188" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/tmp/guardian_ffuf_wordlist\.txt)</field>
+    <options>no_full_log</options>
+    <description>Guardian Tool Wrapper Markers in a Command Line [frameworks/guardian/sigma/process_creation/proc_creation_guardian_tool_markers.yml]</description>
+  </rule>
+  <rule id="110189" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-F\ guardian\-prowler)</field>
+    <options>no_full_log</options>
+    <description>Guardian Tool Wrapper Markers in a Command Line [frameworks/guardian/sigma/process_creation/proc_creation_guardian_tool_markers.yml]</description>
+  </rule>
+  <rule id="110190" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:dependency\-check)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ \-\-project\ guardian)$</field>
+    <options>no_full_log</options>
+    <description>Guardian Tool Wrapper Markers in a Command Line [frameworks/guardian/sigma/process_creation/proc_creation_guardian_tool_markers.yml]</description>
+  </rule>
+  <rule id="110191" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:Guardian\-CLI/4\ \(security\ testing;\ \+authorized\ engagement\))(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Guardian Screenshot User Agent in Web Logs [frameworks/guardian/sigma/web/web_guardian_screenshot_user_agent.yml]</description>
+  </rule>
+  <rule id="110192" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:Guardian\-CLI/4\ \(security\ testing;\ \+authorized\ engagement\))$</field>
+    <options>no_full_log</options>
+    <description>Guardian Screenshot User Agent in Web Logs [frameworks/guardian/sigma/web/web_guardian_screenshot_user_agent.yml]</description>
+  </rule>
+  <rule id="110193" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:hackingBuddyGPT\.cli\.wintermute|hackingbuddygpt\-log\-view|hackingbuddygpt\-log\-analyze|benchmark_privesc\.py|ghcr\.io/ipa\-lab/hackingbuddygpt)</field>
+    <options>no_full_log</options>
+    <description>hackingBuddyGPT LLM Pentest Agent Started [frameworks/hackingbuddygpt/sigma/process_creation/proc_creation_hackingbuddygpt_cli.yml]</description>
+  </rule>
+  <rule id="110194" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:wintermute|hackingBuddyGPT)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ MinimalPrivEscLinux|\ MinimalToolCallPrivEscLinux|\ PrivEscLinux|\ ExPrivEscLinuxLSE|\ PrivEscWindows|\ WebTestingWithExplanation|\ WebTestingWithShell|\ AdvancedWebTesting|\ WebAPITesting|\ AD\ \-\-)</field>
+    <options>no_full_log</options>
+    <description>hackingBuddyGPT LLM Pentest Agent Started [frameworks/hackingbuddygpt/sigma/process_creation/proc_creation_hackingbuddygpt_cli.yml]</description>
+  </rule>
+  <rule id="110195" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:api_key=YourAPIKeyHere|access_token=YourAccessToken)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>hackingBuddyGPT Web API Discovery Values in Web Logs [frameworks/hackingbuddygpt/sigma/web/web_hackingbuddygpt_api_discovery_values.yml]</description>
+  </rule>
+  <rule id="110196" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:api_key=YourAPIKeyHere|access_token=YourAccessToken)</field>
+    <options>no_full_log</options>
+    <description>hackingBuddyGPT Web API Discovery Values in Web Logs [frameworks/hackingbuddygpt/sigma/web/web_hackingbuddygpt_api_discovery_values.yml]</description>
+  </rule>
+  <rule id="110197" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/products/1/users/profile)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>hackingBuddyGPT Web API Discovery Values in Web Logs [frameworks/hackingbuddygpt/sigma/web/web_hackingbuddygpt_api_discovery_values.yml]</description>
+  </rule>
+  <rule id="110198" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:/products/1/users/profile)</field>
+    <options>no_full_log</options>
+    <description>hackingBuddyGPT Web API Discovery Values in Web Logs [frameworks/hackingbuddygpt/sigma/web/web_hackingbuddygpt_api_discovery_values.yml]</description>
+  </rule>
+  <rule id="110199" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/api/boaz/generate\-payload|/api/boaz/list\-loaders|/api/boaz/list\-encoders|/api/boaz/analyze\-binary|/api/boaz/validate\-options)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Hexstrike-redteam BOAZ API in Web Server Logs [frameworks/hexstrike-redteam/sigma/web/web_hexstrike_redteam_boaz_api.yml]</description>
+  </rule>
+  <rule id="110200" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)^(?:/api/boaz/generate\-payload|/api/boaz/list\-loaders|/api/boaz/list\-encoders|/api/boaz/analyze\-binary|/api/boaz/validate\-options)</field>
+    <options>no_full_log</options>
+    <description>Hexstrike-redteam BOAZ API in Web Server Logs [frameworks/hexstrike-redteam/sigma/web/web_hexstrike_redteam_boaz_api.yml]</description>
+  </rule>
+  <rule id="110201" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:HexStrike\-HTTP\-Framework/|HexStrike\-BrowserAgent/|Mozilla/5\.0\ \(Compatible\ Exploit\))[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>HexStrike User Agent or XSS Probe in Web Logs [frameworks/hexstrike/sigma/web/web_hexstrike_user_agent_or_xss_probe.yml]</description>
+  </rule>
+  <rule id="110202" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:HexStrike\-HTTP\-Framework/|HexStrike\-BrowserAgent/|Mozilla/5\.0\ \(Compatible\ Exploit\))</field>
+    <options>no_full_log</options>
+    <description>HexStrike User Agent or XSS Probe in Web Logs [frameworks/hexstrike/sigma/web/web_hexstrike_user_agent_or_xss_probe.yml]</description>
+  </rule>
+  <rule id="110203" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:hexstrikeXSSTest123)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>HexStrike User Agent or XSS Probe in Web Logs [frameworks/hexstrike/sigma/web/web_hexstrike_user_agent_or_xss_probe.yml]</description>
+  </rule>
+  <rule id="110204" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:hexstrikeXSSTest123)</field>
+    <options>no_full_log</options>
+    <description>HexStrike User Agent or XSS Probe in Web Logs [frameworks/hexstrike/sigma/web/web_hexstrike_user_agent_or_xss_probe.yml]</description>
+  </rule>
+  <rule id="110205" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:chatgpt\.com/g/g\-xouSQobsE\-kaligpt)</field>
+    <options>no_full_log</options>
+    <description>KaliGPT Web Launcher Opens the KaliGPT Custom GPT [frameworks/kaligpt/sigma/process_creation/proc_creation_kaligpt_web_launcher.yml]</description>
+  </rule>
+  <rule id="110206" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:HackerX\ WebRequestFramework/1\.0|LocalScraper/1\.0)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>KaliGPT Tool User Agent in Web Server Logs [frameworks/kaligpt/sigma/web/web_kaligpt_user_agent.yml]</description>
+  </rule>
+  <rule id="110207" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:HackerX\ WebRequestFramework/1\.0|LocalScraper/1\.0)$</field>
+    <options>no_full_log</options>
+    <description>KaliGPT Tool User Agent in Web Server Logs [frameworks/kaligpt/sigma/web/web_kaligpt_user_agent.yml]</description>
+  </rule>
+  <rule id="110208" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)curl\ \-sk</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-o\ /tmp/\.dbus</field>
+    <options>no_full_log</options>
+    <description>LazyOwn Beacon Quick-Start Download One-Liner [frameworks/lazyown/sigma/process_creation/proc_creation_lazyown_beacon_quickstart_one_liner.yml]</description>
+  </rule>
+  <rule id="110209" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)chmod\ \+x\ /tmp/\.dbus</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/tmp/\.dbus</field>
+    <options>no_full_log</options>
+    <description>LazyOwn Beacon Quick-Start Download One-Liner [frameworks/lazyown/sigma/process_creation/proc_creation_lazyown_beacon_quickstart_one_liner.yml]</description>
+  </rule>
+  <rule id="110210" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)iwr\ \-Uri</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)win\.exe</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\svchost\.exe</field>
+    <options>no_full_log</options>
+    <description>LazyOwn Beacon Quick-Start Download One-Liner [frameworks/lazyown/sigma/process_creation/proc_creation_lazyown_beacon_quickstart_one_liner.yml]</description>
+  </rule>
+  <rule id="110211" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/\.mergen/bin/mergen|\\\\\.mergen\\\\bin\\\\mergen)</field>
+    <options>no_full_log</options>
+    <description>Mergen Offensive Agent CLI Started [frameworks/mergen/sigma/process_creation/proc_creation_mergen_cli.yml]</description>
+  </rule>
+  <rule id="110212" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/mergen|\\\\mergen\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ campaign\ |\ hackbrowser\ |\ verify)</field>
+    <options>no_full_log</options>
+    <description>Mergen Offensive Agent CLI Started [frameworks/mergen/sigma/process_creation/proc_creation_mergen_cli.yml]</description>
+  </rule>
+  <rule id="110213" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/nmap|/masscan|/rustscan|/naabu|/httpx|/nuclei|/nikto|/sqlmap|/ffuf|/feroxbuster|/gobuster|/dirsearch|/wpscan|/whatweb|/wafw00f|/dalfox|/commix|/hydra|/medusa|/ncrack|/netexec|/nxc|/kerbrute|/certipy|/evil\-winrm|/msfconsole|/searchsploit|/vulnx|/subfinder|/amass|/katana|/testssl)$</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/bin/mitsu|\ \-m\ mitsu)$</field>
+    <options>no_full_log</options>
+    <description>Offensive Tool Started Directly by Mitsu [frameworks/mitsu/sigma/process_creation/proc_creation_mitsu_armory_tool.yml]</description>
+  </rule>
+  <rule id="110214" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/nmap|/masscan|/rustscan|/naabu|/httpx|/nuclei|/nikto|/sqlmap|/ffuf|/feroxbuster|/gobuster|/dirsearch|/wpscan|/whatweb|/wafw00f|/dalfox|/commix|/hydra|/medusa|/ncrack|/netexec|/nxc|/kerbrute|/certipy|/evil\-winrm|/msfconsole|/searchsploit|/vulnx|/subfinder|/amass|/katana|/testssl)$</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/uv/tools/mitsu/)</field>
+    <options>no_full_log</options>
+    <description>Offensive Tool Started Directly by Mitsu [frameworks/mitsu/sigma/process_creation/proc_creation_mitsu_armory_tool.yml]</description>
+  </rule>
+  <rule id="110215" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:mcp_servers\.mitsu\.url=)</field>
+    <options>no_full_log</options>
+    <description>Codex or Claude Code CLI Started by Mitsu [frameworks/mitsu/sigma/process_creation/proc_creation_mitsu_model_cli.yml]</description>
+  </rule>
+  <rule id="110216" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\\?\x22mcpServers\\?\x22:\{\\?\x22mitsu\\?\x22:\{\\?\x22type\\?\x22:\\?\x22http\\?\x22|mcp__mitsu__intel_upsert_asset)</field>
+    <options>no_full_log</options>
+    <description>Codex or Claude Code CLI Started by Mitsu [frameworks/mitsu/sigma/process_creation/proc_creation_mitsu_model_cli.yml]</description>
+  </rule>
+  <rule id="110217" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:You\ are\ Mitsu:\ the\ operator|You\ are\ Mitsu,\ a\ security\ assessment\ assistant\.|Reply\ exactly\ MITSU_OK)</field>
+    <options>no_full_log</options>
+    <description>Codex or Claude Code CLI Started by Mitsu [frameworks/mitsu/sigma/process_creation/proc_creation_mitsu_model_cli.yml]</description>
+  </rule>
+  <rule id="110218" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:mitsu\-searxng\-config|\-\-name\ mitsu\-searxng\-|start\ mitsu\-searxng\-)</field>
+    <options>no_full_log</options>
+    <description>Mitsu Local SearXNG Container [frameworks/mitsu/sigma/process_creation/proc_creation_mitsu_searxng_container.yml]</description>
+  </rule>
+  <rule id="110219" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/bash\ \-o\ pipefail\ \-c\ )</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/bin/mitsu|\ \-m\ mitsu)$</field>
+    <options>no_full_log</options>
+    <description>Mitsu Shell Tool Command [frameworks/mitsu/sigma/process_creation/proc_creation_mitsu_shell_tool.yml]</description>
+  </rule>
+  <rule id="110220" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/bash\ \-o\ pipefail\ \-c\ )</field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/uv/tools/mitsu/)</field>
+    <options>no_full_log</options>
+    <description>Mitsu Shell Tool Command [frameworks/mitsu/sigma/process_creation/proc_creation_mitsu_shell_tool.yml]</description>
+  </rule>
+  <rule id="110221" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:Mitsu/0\.1\ \(terminal\ assistant;\ public\ search\))(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Mitsu Page Fetch User Agent in Web Logs [frameworks/mitsu/sigma/web/web_mitsu_page_fetch_user_agent.yml]</description>
+  </rule>
+  <rule id="110222" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:Mitsu/0\.1\ \(terminal\ assistant;\ public\ search\))$</field>
+    <options>no_full_log</options>
+    <description>Mitsu Page Fetch User Agent in Web Logs [frameworks/mitsu/sigma/web/web_mitsu_page_fetch_user_agent.yml]</description>
+  </rule>
+  <rule id="110223" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/api/v1/auth/pairings/redeem)(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Nebula Core Pairing, Tool Results or Terminal Client in Web Logs [frameworks/nebula/sigma/web/web_nebula_core_requests.yml]</description>
+  </rule>
+  <rule id="110224" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)^(?:/api/v1/auth/pairings/redeem)$</field>
+    <options>no_full_log</options>
+    <description>Nebula Core Pairing, Tool Results or Terminal Client in Web Logs [frameworks/nebula/sigma/web/web_nebula_core_requests.yml]</description>
+  </rule>
+  <rule id="110225" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/api/v1/automation\-processes/)[^ ?"]*(?=[ ?"]))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:/results)(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Nebula Core Pairing, Tool Results or Terminal Client in Web Logs [frameworks/nebula/sigma/web/web_nebula_core_requests.yml]</description>
+  </rule>
+  <rule id="110226" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)^(?:/api/v1/automation\-processes/)</field>
+    <field name="url_path" type="pcre2">(?i)(?:/results)$</field>
+    <options>no_full_log</options>
+    <description>Nebula Core Pairing, Tool Results or Terminal Client in Web Logs [frameworks/nebula/sigma/web/web_nebula_core_requests.yml]</description>
+  </rule>
+  <rule id="110227" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:nebula\-chat)(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Nebula Core Pairing, Tool Results or Terminal Client in Web Logs [frameworks/nebula/sigma/web/web_nebula_core_requests.yml]</description>
+  </rule>
+  <rule id="110228" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:nebula\-chat)$</field>
+    <options>no_full_log</options>
+    <description>Nebula Core Pairing, Tool Results or Terminal Client in Web Logs [frameworks/nebula/sigma/web/web_nebula_core_requests.yml]</description>
+  </rule>
+  <rule id="110229" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/neurosploit|\\\\neurosploit\.exe)$</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Harness on a Host [frameworks/neurosploit/sigma/process_creation/proc_creation_neurosploit_harness.yml]</description>
+  </rule>
+  <rule id="110230" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:c2\ daemon\ \-\-port\ 0\ \-\-dir|neurosploit\-kali|neurosploit\-neo4j|ns_browser_prefetch\.js|neurosploit\-mcp)</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Harness on a Host [frameworks/neurosploit/sigma/process_creation/proc_creation_neurosploit_harness.yml]</description>
+  </rule>
+  <rule id="110231" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:/neurosploit|\\\\neurosploit\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-dangerously\-skip\-permissions|\-\-dangerously\-bypass\-approvals\-and\-sandbox)</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Harness on a Host [frameworks/neurosploit/sigma/process_creation/proc_creation_neurosploit_harness.yml]</description>
+  </rule>
+  <rule id="110232" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)schtasks</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/Create</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)NSUpdate</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Beacon Windows Persistence Named NSUpdate [frameworks/neurosploit/sigma/process_creation/proc_creation_win_neurosploit_nsupdate_persistence.yml]</description>
+  </rule>
+  <rule id="110233" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)reg</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ add\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\CurrentVersion\\\\Run</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)NSUpdate</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Beacon Windows Persistence Named NSUpdate [frameworks/neurosploit/sigma/process_creation/proc_creation_win_neurosploit_nsupdate_persistence.yml]</description>
+  </rule>
+  <rule id="110234" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:NeuroSploit/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>NeuroSploit Scan Markers in Web Logs [frameworks/neurosploit/sigma/web/web_neurosploit_scan_markers.yml]</description>
+  </rule>
+  <rule id="110235" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:NeuroSploit/)</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Scan Markers in Web Logs [frameworks/neurosploit/sigma/web/web_neurosploit_scan_markers.yml]</description>
+  </rule>
+  <rule id="110236" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:NeuroSploit\-WebShell/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>NeuroSploit Scan Markers in Web Logs [frameworks/neurosploit/sigma/web/web_neurosploit_scan_markers.yml]</description>
+  </rule>
+  <rule id="110237" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:NeuroSploit\-WebShell/)</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Scan Markers in Web Logs [frameworks/neurosploit/sigma/web/web_neurosploit_scan_markers.yml]</description>
+  </rule>
+  <rule id="110238" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:nrsplt_baseline_404_check_9x7|NEUROSPLOITsub)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>NeuroSploit Scan Markers in Web Logs [frameworks/neurosploit/sigma/web/web_neurosploit_scan_markers.yml]</description>
+  </rule>
+  <rule id="110239" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:nrsplt_baseline_404_check_9x7|NEUROSPLOITsub)</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Scan Markers in Web Logs [frameworks/neurosploit/sigma/web/web_neurosploit_scan_markers.yml]</description>
+  </rule>
+  <rule id="110240" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:NEUROSPLOITns|neurosploit\.example|oob\.invalid)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>NeuroSploit Scan Markers in Web Logs [frameworks/neurosploit/sigma/web/web_neurosploit_scan_markers.yml]</description>
+  </rule>
+  <rule id="110241" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:NEUROSPLOITns|neurosploit\.example|oob\.invalid)</field>
+    <options>no_full_log</options>
+    <description>NeuroSploit Scan Markers in Web Logs [frameworks/neurosploit/sigma/web/web_neurosploit_scan_markers.yml]</description>
+  </rule>
+  <rule id="110242" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/bin/numasec|\\\\bin\\\\numasec\.exe)$</field>
+    <options>no_full_log</options>
+    <description>numasec AI Security Agent on a Host [frameworks/numasec/sigma/process_creation/proc_creation_numasec_cli.yml]</description>
+  </rule>
+  <rule id="110243" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:install\ \-g\ numasec|add\ \-g\ numasec|francescostabile/numasec)</field>
+    <options>no_full_log</options>
+    <description>numasec AI Security Agent on a Host [frameworks/numasec/sigma/process_creation/proc_creation_numasec_cli.yml]</description>
+  </rule>
+  <rule id="110244" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/interactsh\-client|\\\\interactsh\-client\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/numasec/log/int_|\\\\numasec\\\\log\\\\int_)</field>
+    <options>no_full_log</options>
+    <description>numasec AI Security Agent on a Host [frameworks/numasec/sigma/process_creation/proc_creation_numasec_cli.yml]</description>
+  </rule>
+  <rule id="110245" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/numasec|\\\\numasec\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-hostname\ 0\.0\.0\.0|\-\-hostname=0\.0\.0\.0|\-\-mdns)</field>
+    <options>no_full_log</options>
+    <description>numasec API Server Started on All Interfaces [frameworks/numasec/sigma/process_creation/proc_creation_numasec_server_all_interfaces.yml]</description>
+  </rule>
+  <rule id="110246" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:NyxStrike/|Security\-HTTP\-Framework/|Security\-BrowserAgent/|commonhuman\-core/openapi\-discover)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>NyxStrike User Agent or Probe Marker in Web Logs [frameworks/nyxstrike/sigma/web/web_nyxstrike_user_agents_or_probe_markers.yml]</description>
+  </rule>
+  <rule id="110247" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:NyxStrike/|Security\-HTTP\-Framework/|Security\-BrowserAgent/|commonhuman\-core/openapi\-discover)</field>
+    <options>no_full_log</options>
+    <description>NyxStrike User Agent or Probe Marker in Web Logs [frameworks/nyxstrike/sigma/web/web_nyxstrike_user_agents_or_probe_markers.yml]</description>
+  </rule>
+  <rule id="110248" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:xssTest123|StingXSS_|BreachSQL_|stingxss_redir_marker|stingxss_jsonp_probe|stingxss\-crlf\-detected)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>NyxStrike User Agent or Probe Marker in Web Logs [frameworks/nyxstrike/sigma/web/web_nyxstrike_user_agents_or_probe_markers.yml]</description>
+  </rule>
+  <rule id="110249" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:xssTest123|StingXSS_|BreachSQL_|stingxss_redir_marker|stingxss_jsonp_probe|stingxss\-crlf\-detected)</field>
+    <options>no_full_log</options>
+    <description>NyxStrike User Agent or Probe Marker in Web Logs [frameworks/nyxstrike/sigma/web/web_nyxstrike_user_agents_or_probe_markers.yml]</description>
+  </rule>
+  <rule id="110250" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ dashboard\ \-\-port\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ \-\-home\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ \-\-no\-open</field>
+    <options>no_full_log</options>
+    <description>OpenHack Scanner or Pentest Agent Command Line [frameworks/openhack/sigma/process_creation/proc_creation_openhack_cli.yml]</description>
+  </rule>
+  <rule id="110251" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/openhack|\\\\openhack\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ scan|\ hack\ |\ plan\ |\ resume\ |\ dashboard|\-\-claude\-code|\-\-codex|\-\-anthropic|\-\-openai)</field>
+    <options>no_full_log</options>
+    <description>OpenHack Scanner or Pentest Agent Command Line [frameworks/openhack/sigma/process_creation/proc_creation_openhack_cli.yml]</description>
+  </rule>
+  <rule id="110252" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/openhack\ |\\\\Scripts\\\\openhack\.exe\ |\ \-m\ openhack\ |src/cli/index\.ts\ )</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ scan|\ hack\ |\ plan\ |\ resume\ |\ dashboard|\-\-claude\-code|\-\-codex|\-\-anthropic|\-\-openai)</field>
+    <options>no_full_log</options>
+    <description>OpenHack Scanner or Pentest Agent Command Line [frameworks/openhack/sigma/process_creation/proc_creation_openhack_cli.yml]</description>
+  </rule>
+  <rule id="110253" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/bin/openhack|\ \-m\ openhack|openhack/__main__\.py)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:nmap\ \-sV\ \-Pn\ \-T4\ )</field>
+    <options>no_full_log</options>
+    <description>Network Scanners Started by the OpenHack v0.x Agent [frameworks/openhack/sigma/process_creation/proc_creation_openhack_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110254" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/bin/openhack|\ \-m\ openhack|openhack/__main__\.py)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)sqlmap\ \-u\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ \-\-batch\ \-\-disable\-coloring</field>
+    <options>no_full_log</options>
+    <description>Network Scanners Started by the OpenHack v0.x Agent [frameworks/openhack/sigma/process_creation/proc_creation_openhack_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110255" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/bin/openhack|\ \-m\ openhack|openhack/__main__\.py)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:nuclei\ \-silent\ \-jsonl\ \-target\ )</field>
+    <options>no_full_log</options>
+    <description>Network Scanners Started by the OpenHack v0.x Agent [frameworks/openhack/sigma/process_creation/proc_creation_openhack_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110256" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/bin/openhack|\ \-m\ openhack|openhack/__main__\.py)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:httpx\ \-silent\ \-json\ \-status\-code\ \-title\ \-tech\-detect\ \-web\-server\ \-no\-color)</field>
+    <options>no_full_log</options>
+    <description>Network Scanners Started by the OpenHack v0.x Agent [frameworks/openhack/sigma/process_creation/proc_creation_openhack_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110257" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)(?:/bin/openhack|\ \-m\ openhack|openhack/__main__\.py)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:subfinder\ \-silent\ \-d\ )</field>
+    <options>no_full_log</options>
+    <description>Network Scanners Started by the OpenHack v0.x Agent [frameworks/openhack/sigma/process_creation/proc_creation_openhack_scanner_arguments.yml]</description>
+  </rule>
+  <rule id="110258" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-safe\-mode</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)disableAllHooks</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)forceLoginMethod</field>
+    <options>no_full_log</options>
+    <description>Claude Code or Codex CLI Started by OpenHack [frameworks/openhack/sigma/process_creation/proc_creation_openhack_subscription_cli_children.yml]</description>
+  </rule>
+  <rule id="110259" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:openhack\-subscription\-)</field>
+    <options>no_full_log</options>
+    <description>Claude Code or Codex CLI Started by OpenHack [frameworks/openhack/sigma/process_creation/proc_creation_openhack_subscription_cli_children.yml]</description>
+  </rule>
+  <rule id="110260" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:source\-review\ worker\ inside\ OpenHack)</field>
+    <options>no_full_log</options>
+    <description>Claude Code or Codex CLI Started by OpenHack [frameworks/openhack/sigma/process_creation/proc_creation_openhack_subscription_cli_children.yml]</description>
+  </rule>
+  <rule id="110261" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:__openhack_test_|oob\.openhack\.com)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>OpenHack Collector or Canary Marker in Web Requests [frameworks/openhack/sigma/web/web_openhack_oob_and_canary_markers.yml]</description>
+  </rule>
+  <rule id="110262" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:__openhack_test_|oob\.openhack\.com)</field>
+    <options>no_full_log</options>
+    <description>OpenHack Collector or Canary Marker in Web Requests [frameworks/openhack/sigma/web/web_openhack_oob_and_canary_markers.yml]</description>
+  </rule>
+  <rule id="110263" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:__openhack_test_)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>OpenHack Collector or Canary Marker in Web Requests [frameworks/openhack/sigma/web/web_openhack_oob_and_canary_markers.yml]</description>
+  </rule>
+  <rule id="110264" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:__openhack_test_)</field>
+    <options>no_full_log</options>
+    <description>OpenHack Collector or Canary Marker in Web Requests [frameworks/openhack/sigma/web/web_openhack_oob_and_canary_markers.yml]</description>
+  </rule>
+  <rule id="110265" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/tools/scope_hook\.py|/tools/chain_pressure_hook\.py|/tools/validity_guard\.py|/tools/cvss_version_guard\.py|/tools/file_path_guard\.py|/tools/pentest\-statusline\.sh|/tools/autopilot_gate\.py|/tools/coverage_record\.py)</field>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Hooks, MCP Servers or Stealth Browser Started [frameworks/pentest-agent-suite/sigma/process_creation/proc_creation_pentest_agent_suite_tools_and_hooks.yml]</description>
+  </rule>
+  <rule id="110266" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:mcp\-bounty\-server/server\.py|mcp\-writeup\-server/server\.py)</field>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Hooks, MCP Servers or Stealth Browser Started [frameworks/pentest-agent-suite/sigma/process_creation/proc_creation_pentest_agent_suite_tools_and_hooks.yml]</description>
+  </rule>
+  <rule id="110267" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:tools/camofox_ctl\.sh)</field>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Hooks, MCP Servers or Stealth Browser Started [frameworks/pentest-agent-suite/sigma/process_creation/proc_creation_pentest_agent_suite_tools_and_hooks.yml]</description>
+  </rule>
+  <rule id="110268" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:tools/scaffold\.py\ hackerone|tools/scaffold\.py\ bugcrowd|tools/scaffold\.py\ intigriti|tools/scaffold\.py\ yeswehack|\-m\ tools\.installer\ install|pentest\-agents\ install)</field>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Hooks, MCP Servers or Stealth Browser Started [frameworks/pentest-agent-suite/sigma/process_creation/proc_creation_pentest_agent_suite_tools_and_hooks.yml]</description>
+  </rule>
+  <rule id="110269" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?://c\.oast\.fun|%2F%2Fc\.oast\.fun|//x\.oast\.fun|%2F%2Fx\.oast\.fun|\.x\.oast\.fun)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Probe Markers in Web Logs [frameworks/pentest-agent-suite/sigma/web/web_pentest_agent_suite_probe_markers.yml]</description>
+  </rule>
+  <rule id="110270" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?://c\.oast\.fun|%2F%2Fc\.oast\.fun|//x\.oast\.fun|%2F%2Fx\.oast\.fun|\.x\.oast\.fun)</field>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Probe Markers in Web Logs [frameworks/pentest-agent-suite/sigma/web/web_pentest_agent_suite_probe_markers.yml]</description>
+  </rule>
+  <rule id="110271" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:XSS\-AAB123|xss\-verified|Set\-Cookie:%20pwn=1|testparam=xss)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Probe Markers in Web Logs [frameworks/pentest-agent-suite/sigma/web/web_pentest_agent_suite_probe_markers.yml]</description>
+  </rule>
+  <rule id="110272" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:XSS\-AAB123|xss\-verified|Set\-Cookie:%20pwn=1|testparam=xss)</field>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Probe Markers in Web Logs [frameworks/pentest-agent-suite/sigma/web/web_pentest_agent_suite_probe_markers.yml]</description>
+  </rule>
+  <rule id="110273" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:=//evil\.tld|=%2F%2Fevil\.tld|=/%2F/evil\.tld|@evil\.tld|Location:%20//evil\.tld)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Probe Markers in Web Logs [frameworks/pentest-agent-suite/sigma/web/web_pentest_agent_suite_probe_markers.yml]</description>
+  </rule>
+  <rule id="110274" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:=//evil\.tld|=%2F%2Fevil\.tld|=/%2F/evil\.tld|@evil\.tld|Location:%20//evil\.tld)</field>
+    <options>no_full_log</options>
+    <description>Pentest Agent Suite Probe Markers in Web Logs [frameworks/pentest-agent-suite/sigma/web/web_pentest_agent_suite_probe_markers.yml]</description>
+  </rule>
+  <rule id="110275" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\ptai\.exe|\\\\pentest\-ai\.exe)$</field>
+    <options>no_full_log</options>
+    <description>pentest-ai CLI, MCP Server or Container on a Host [frameworks/pentest-ai/sigma/process_creation/proc_creation_pentest_ai_cli.yml]</description>
+  </rule>
+  <rule id="110276" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/ptai\ start\ |/bin/ptai\ mcp|/bin/ptai\ serve|/bin/pentest\-ai\ start\ |/bin/pentest\-ai\ mcp|/bin/pentest\-ai\ serve|\ pentest\-ai\ \-\-\ ptai\ mcp|ghcr\.io/0xsteph/pentest\-ai|pipx\ install\ ptai|pip\ install\ ptai)</field>
+    <options>no_full_log</options>
+    <description>pentest-ai CLI, MCP Server or Container on a Host [frameworks/pentest-ai/sigma/process_creation/proc_creation_pentest_ai_cli.yml]</description>
+  </rule>
+  <rule id="110277" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:pentest\-ai/|ptai\-api\-discovery/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>pentest-ai Scan Markers in Web Logs [frameworks/pentest-ai/sigma/web/web_pentest_ai_scan_markers.yml]</description>
+  </rule>
+  <rule id="110278" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:pentest\-ai/|ptai\-api\-discovery/)</field>
+    <options>no_full_log</options>
+    <description>pentest-ai Scan Markers in Web Logs [frameworks/pentest-ai/sigma/web/web_pentest_ai_scan_markers.yml]</description>
+  </rule>
+  <rule id="110279" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:this\-path\-definitely\-does\-not\-exist\-ptai\-canary|ptai\-ssrf\-control\-404)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>pentest-ai Scan Markers in Web Logs [frameworks/pentest-ai/sigma/web/web_pentest_ai_scan_markers.yml]</description>
+  </rule>
+  <rule id="110280" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:this\-path\-definitely\-does\-not\-exist\-ptai\-canary|ptai\-ssrf\-control\-404)</field>
+    <options>no_full_log</options>
+    <description>pentest-ai Scan Markers in Web Logs [frameworks/pentest-ai/sigma/web/web_pentest_ai_scan_markers.yml]</description>
+  </rule>
+  <rule id="110281" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:r\.pentestai\.xyz|ptaiRX9173|ptaiSX9173|ptaictlZ9173|ptaicanary|ptai_xss_probe|ptai\-canary\.example|ptai\-pkce\-canary\.example)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>pentest-ai Scan Markers in Web Logs [frameworks/pentest-ai/sigma/web/web_pentest_ai_scan_markers.yml]</description>
+  </rule>
+  <rule id="110282" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:r\.pentestai\.xyz|ptaiRX9173|ptaiSX9173|ptaictlZ9173|ptaicanary|ptai_xss_probe|ptai\-canary\.example|ptai\-pkce\-canary\.example)</field>
+    <options>no_full_log</options>
+    <description>pentest-ai Scan Markers in Web Logs [frameworks/pentest-ai/sigma/web/web_pentest_ai_scan_markers.yml]</description>
+  </rule>
+  <rule id="110283" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:PentestCopilot/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Pentest Copilot User Agent or Console API in Web Logs [frameworks/pentest-copilot/sigma/web/web_pentest_copilot_user_agent_or_console.yml]</description>
+  </rule>
+  <rule id="110284" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:PentestCopilot/)</field>
+    <options>no_full_log</options>
+    <description>Pentest Copilot User Agent or Console API in Web Logs [frameworks/pentest-copilot/sigma/web/web_pentest_copilot_user_agent_or_console.yml]</description>
+  </rule>
+  <rule id="110285" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/api/auth/registration\-status)(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Pentest Copilot User Agent or Console API in Web Logs [frameworks/pentest-copilot/sigma/web/web_pentest_copilot_user_agent_or_console.yml]</description>
+  </rule>
+  <rule id="110286" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)^(?:/api/auth/registration\-status)$</field>
+    <options>no_full_log</options>
+    <description>Pentest Copilot User Agent or Console API in Web Logs [frameworks/pentest-copilot/sigma/web/web_pentest_copilot_user_agent_or_console.yml]</description>
+  </rule>
+  <rule id="110287" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)tsx/esm</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)apps/cli/src/bin\.ts</field>
+    <options>no_full_log</options>
+    <description>Pentest Harness Launch or Sandboxed Agent Shell [frameworks/pentest-harness/sigma/process_creation/proc_creation_pentest_harness_launch_or_sandboxed_shell.yml]</description>
+  </rule>
+  <rule id="110288" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:@pentest\-harness/)</field>
+    <options>no_full_log</options>
+    <description>Pentest Harness Launch or Sandboxed Agent Shell [frameworks/pentest-harness/sigma/process_creation/proc_creation_pentest_harness_launch_or_sandboxed_shell.yml]</description>
+  </rule>
+  <rule id="110289" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-ro\-bind\ /\ /\ \-\-dev\ /dev\ \-\-unshare\-pid\ \-\-proc\ /proc\ \-\-die\-with\-parent</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ \-c\ </field>
+    <options>no_full_log</options>
+    <description>Pentest Harness Launch or Sandboxed Agent Shell [frameworks/pentest-harness/sigma/process_creation/proc_creation_pentest_harness_launch_or_sandboxed_shell.yml]</description>
+  </rule>
+  <rule id="110290" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/landlock\-run)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-ro\ /\ \-\-rw\ /dev/null)</field>
+    <options>no_full_log</options>
+    <description>Pentest Harness Launch or Sandboxed Agent Shell [frameworks/pentest-harness/sigma/process_creation/proc_creation_pentest_harness_launch_or_sandboxed_shell.yml]</description>
+  </rule>
+  <rule id="110291" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\(version\ 1\)\ \(allow\ default\)\ \(deny\ file\-write.*\))</field>
+    <options>no_full_log</options>
+    <description>Pentest Harness Launch or Sandboxed Agent Shell [frameworks/pentest-harness/sigma/process_creation/proc_creation_pentest_harness_launch_or_sandboxed_shell.yml]</description>
+  </rule>
+  <rule id="110292" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:pentest\-harness/)[^"]*(?="\s*$))(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:\(\+https://github\.com/S1N6H/pentest\-harness\))[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Pentest Harness User Agent in Web Server Logs [frameworks/pentest-harness/sigma/web/web_pentest_harness_user_agent.yml]</description>
+  </rule>
+  <rule id="110293" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:pentest\-harness/)</field>
+    <field name="http_user_agent" type="pcre2">(?i)(?:\(\+https://github\.com/S1N6H/pentest\-harness\))</field>
+    <options>no_full_log</options>
+    <description>Pentest Harness User Agent in Web Server Logs [frameworks/pentest-harness/sigma/web/web_pentest_harness_user_agent.yml]</description>
+  </rule>
+  <rule id="110294" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:touch\ /tmp/success|touch%20/tmp/success|touch\+/tmp/success|touch%20%2Ftmp%2Fsuccess|touch\+%2Ftmp%2Fsuccess|touch\$\{IFS\}/tmp/success)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>PentestAgent (Paper Code) Default Proof Command in Web Logs [frameworks/pentestagent/sigma/web/web_pentestagent_paper_success_marker.yml]</description>
+  </rule>
+  <rule id="110295" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:touch\ /tmp/success|touch%20/tmp/success|touch\+/tmp/success|touch%20%2Ftmp%2Fsuccess|touch\+%2Ftmp%2Fsuccess|touch\$\{IFS\}/tmp/success)</field>
+    <options>no_full_log</options>
+    <description>PentestAgent (Paper Code) Default Proof Command in Web Logs [frameworks/pentestagent/sigma/web/web_pentestagent_paper_success_marker.yml]</description>
+  </rule>
+  <rule id="110296" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/pentestcode|\\\\pentestcode\.exe)$</field>
+    <options>no_full_log</options>
+    <description>PentestCode AI Pentest Agent Running or Installed [frameworks/pentestcode/sigma/process_creation/proc_creation_pentestcode_agent.yml]</description>
+  </rule>
+  <rule id="110297" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:/pentestcode|\\\\pentestcode\.exe)$</field>
+    <options>no_full_log</options>
+    <description>PentestCode AI Pentest Agent Running or Installed [frameworks/pentestcode/sigma/process_creation/proc_creation_pentestcode_agent.yml]</description>
+  </rule>
+  <rule id="110298" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:ls\ /usr/share/seclists\ 2\x3E/dev/null\ \|\|\ ls\ /opt/seclists\ 2\x3E/dev/null\ \|\|\ ls\ \~/seclists)</field>
+    <options>no_full_log</options>
+    <description>PentestCode AI Pentest Agent Running or Installed [frameworks/pentestcode/sigma/process_creation/proc_creation_pentestcode_agent.yml]</description>
+  </rule>
+  <rule id="110299" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-f\ /tmp/pc\.conf)</field>
+    <options>no_full_log</options>
+    <description>PentestCode AI Pentest Agent Running or Installed [frameworks/pentestcode/sigma/process_creation/proc_creation_pentestcode_agent.yml]</description>
+  </rule>
+  <rule id="110300" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-headless</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-no\-sandbox</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-screenshot=/tmp/screenshot\-</field>
+    <options>no_full_log</options>
+    <description>PentestCode AI Pentest Agent Running or Installed [frameworks/pentestcode/sigma/process_creation/proc_creation_pentestcode_agent.yml]</description>
+  </rule>
+  <rule id="110301" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:pentestcode\-ai|pentestcode\-bin|s0ld13rr/pentestcode|s0ld13rr/tap)</field>
+    <options>no_full_log</options>
+    <description>PentestCode AI Pentest Agent Running or Installed [frameworks/pentestcode/sigma/process_creation/proc_creation_pentestcode_agent.yml]</description>
+  </rule>
+  <rule id="110302" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/create</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/tn\ \\?\x22UpdateCheck\\?\x22</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/sc\ onlogon</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/ru\ SYSTEM</field>
+    <options>no_full_log</options>
+    <description>PentestCode os_hook Persistence and Discovery Command Templates on Windows [frameworks/pentestcode/sigma/process_creation/proc_creation_win_pentestcode_os_hook_commands.yml]</description>
+  </rule>
+  <rule id="110303" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\\\\CurrentVersion\\\\Run</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/v\ Update\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/t\ REG_SZ</field>
+    <options>no_full_log</options>
+    <description>PentestCode os_hook Persistence and Discovery Command Templates on Windows [frameworks/pentestcode/sigma/process_creation/proc_creation_win_pentestcode_os_hook_commands.yml]</description>
+  </rule>
+  <rule id="110304" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)advfirewall\ firewall\ add\ rule</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)name=\\?\x22Allow\\?\x22</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)dir=in\ action=allow</field>
+    <options>no_full_log</options>
+    <description>PentestCode os_hook Persistence and Discovery Command Templates on Windows [frameworks/pentestcode/sigma/process_creation/proc_creation_win_pentestcode_os_hook_commands.yml]</description>
+  </rule>
+  <rule id="110305" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:_ldap\._tcp\.dc\._msdcs\.%USERDNSDOMAIN%)</field>
+    <options>no_full_log</options>
+    <description>PentestCode os_hook Persistence and Discovery Command Templates on Windows [frameworks/pentestcode/sigma/process_creation/proc_creation_win_pentestcode_os_hook_commands.yml]</description>
+  </rule>
+  <rule id="110306" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:pctsttag|pctstcmd|7919\*6841)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>PentestCode inject_probe Markers in Web Logs [frameworks/pentestcode/sigma/web/web_pentestcode_inject_probe_markers.yml]</description>
+  </rule>
+  <rule id="110307" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:pctsttag|pctstcmd|7919\*6841)</field>
+    <options>no_full_log</options>
+    <description>PentestCode inject_probe Markers in Web Logs [frameworks/pentestcode/sigma/web/web_pentestcode_inject_probe_markers.yml]</description>
+  </rule>
+  <rule id="110308" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:pentestcode)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>PentestCode inject_probe Markers in Web Logs [frameworks/pentestcode/sigma/web/web_pentestcode_inject_probe_markers.yml]</description>
+  </rule>
+  <rule id="110309" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:pentestcode)</field>
+    <options>no_full_log</options>
+    <description>PentestCode inject_probe Markers in Web Logs [frameworks/pentestcode/sigma/web/web_pentestcode_inject_probe_markers.yml]</description>
+  </rule>
+  <rule id="110310" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/pentesterflow|\\\\pentesterflow\.exe|/pentesterflow\-browser\-mcp)$</field>
+    <options>no_full_log</options>
+    <description>PentesterFlow AI Pentest Agent Running or Installed [frameworks/pentesterflow/sigma/process_creation/proc_creation_pentesterflow_agent.yml]</description>
+  </rule>
+  <rule id="110311" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentImage" type="pcre2">(?i)(?:/pentesterflow|\\\\pentesterflow\.exe)$</field>
+    <options>no_full_log</options>
+    <description>PentesterFlow AI Pentest Agent Running or Installed [frameworks/pentesterflow/sigma/process_creation/proc_creation_pentesterflow_agent.yml]</description>
+  </rule>
+  <rule id="110312" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/pentesterflow|@pentesterflow)</field>
+    <options>no_full_log</options>
+    <description>PentesterFlow AI Pentest Agent Running or Installed [frameworks/pentesterflow/sigma/process_creation/proc_creation_pentesterflow_agent.yml]</description>
+  </rule>
+  <rule id="110313" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:PentesterFlow/agent|/pentesterflow\-update\-)</field>
+    <options>no_full_log</options>
+    <description>PentesterFlow AI Pentest Agent Running or Installed [frameworks/pentesterflow/sigma/process_creation/proc_creation_pentesterflow_agent.yml]</description>
+  </rule>
+  <rule id="110314" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:pentesterflow/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>PentesterFlow User Agents in Web Logs [frameworks/pentesterflow/sigma/web/web_pentesterflow_user_agents.yml]</description>
+  </rule>
+  <rule id="110315" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:pentesterflow/)</field>
+    <options>no_full_log</options>
+    <description>PentesterFlow User Agents in Web Logs [frameworks/pentesterflow/sigma/web/web_pentesterflow_user_agents.yml]</description>
+  </rule>
+  <rule id="110316" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:You\ are\ the\ Supervisor\ for\ an\ authorized\ penetration\ test\.|You\ are\ the\ Executor\ for\ an\ authorized\ penetration\ test\.|You\ are\ PentestGPT,\ an\ AI\-powered\ CTF\ challenge\ solver)</field>
+    <options>no_full_log</options>
+    <description>Claude Code Started With a PentestGPT System Prompt [frameworks/pentestgpt/sigma/process_creation/proc_creation_pentestgpt_model_cli_prompt.yml]</description>
+  </rule>
+  <rule id="110317" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/pentestswarm|\\\\pentestswarm\.exe)$</field>
+    <options>no_full_log</options>
+    <description>Pentest Swarm AI Started on a Host [frameworks/pentestswarm/sigma/process_creation/proc_creation_pentestswarm_cli.yml]</description>
+  </rule>
+  <rule id="110318" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:armur\-ai/pentestswarm|PENTESTSWARM_AUTHORIZED|pentestswarm\ scan\ |pentestswarm\ serve|pentestswarm\-lab\-)</field>
+    <options>no_full_log</options>
+    <description>Pentest Swarm AI Started on a Host [frameworks/pentestswarm/sigma/process_creation/proc_creation_pentestswarm_cli.yml]</description>
+  </rule>
+  <rule id="110319" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)plugins/coverage</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-n\ RAPTOR</field>
+    <options>no_full_log</options>
+    <description>RAPTOR Launcher, Pipelines or Helper Scripts [frameworks/raptor/sigma/process_creation/proc_creation_raptor_launcher_and_helpers.yml]</description>
+  </rule>
+  <rule id="110320" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/core/security/scratch_supervisor\.py|/core/startup/install_guard\.py|/core/security/launch_scratch\.py|\-\-_scratch\-session\-stage)</field>
+    <options>no_full_log</options>
+    <description>RAPTOR Launcher, Pipelines or Helper Scripts [frameworks/raptor/sigma/process_creation/proc_creation_raptor_launcher_and_helpers.yml]</description>
+  </rule>
+  <rule id="110321" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:libexec/raptor\-)</field>
+    <options>no_full_log</options>
+    <description>RAPTOR Launcher, Pipelines or Helper Scripts [frameworks/raptor/sigma/process_creation/proc_creation_raptor_launcher_and_helpers.yml]</description>
+  </rule>
+  <rule id="110322" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:raptor\.py\ agentic|raptor\.py\ web\ \-\-url|raptor\.py\ scan\ \-\-repo|raptor\.py\ codeql\ \-\-repo|raptor\.py\ fuzz\ \-\-binary|raptor_agentic\.py|raptor_fuzzing\.py|raptor_codeql\.py|packages/web/scanner\.py|packages/llm_analysis/agent\.py)</field>
+    <options>no_full_log</options>
+    <description>RAPTOR Launcher, Pipelines or Helper Scripts [frameworks/raptor/sigma/process_creation/proc_creation_raptor_launcher_and_helpers.yml]</description>
+  </rule>
+  <rule id="110323" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:RAPTOR\ Security\ Scanner)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>RAPTOR Web Scanner User Agent or Probe Markers in Web Logs [frameworks/raptor/sigma/web/web_raptor_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110324" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:RAPTOR\ Security\ Scanner)</field>
+    <options>no_full_log</options>
+    <description>RAPTOR Web Scanner User Agent or Probe Markers in Web Logs [frameworks/raptor/sigma/web/web_raptor_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110325" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:does\-not\-exist\-raptor|/raptor\-clzero\-probe)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>RAPTOR Web Scanner User Agent or Probe Markers in Web Logs [frameworks/raptor/sigma/web/web_raptor_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110326" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:does\-not\-exist\-raptor|/raptor\-clzero\-probe)</field>
+    <options>no_full_log</options>
+    <description>RAPTOR Web Scanner User Agent or Probe Markers in Web Logs [frameworks/raptor/sigma/web/web_raptor_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110327" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ (?:/raptor\-)[^ ?"]*(?=[ ?"]))(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:\-does\-not\-exist|/nonexistent\.css)(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>RAPTOR Web Scanner User Agent or Probe Markers in Web Logs [frameworks/raptor/sigma/web/web_raptor_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110328" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)^(?:/raptor\-)</field>
+    <field name="url_path" type="pcre2">(?i)(?:\-does\-not\-exist|/nonexistent\.css)$</field>
+    <options>no_full_log</options>
+    <description>RAPTOR Web Scanner User Agent or Probe Markers in Web Logs [frameworks/raptor/sigma/web/web_raptor_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110329" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:raptornosuchparam=|raptorcb=|__raptor_hits|raptor_pp_probe_value_8472|evil\-raptor\-probe\.example\.com|state=raptor_probe|=raptor\-baseline|raptor%40example\.invalid|raptor@example\.invalid)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>RAPTOR Web Scanner User Agent or Probe Markers in Web Logs [frameworks/raptor/sigma/web/web_raptor_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110330" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:raptornosuchparam=|raptorcb=|__raptor_hits|raptor_pp_probe_value_8472|evil\-raptor\-probe\.example\.com|state=raptor_probe|=raptor\-baseline|raptor%40example\.invalid|raptor@example\.invalid)</field>
+    <options>no_full_log</options>
+    <description>RAPTOR Web Scanner User Agent or Probe Markers in Web Logs [frameworks/raptor/sigma/web/web_raptor_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110331" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/bun|\\\\bun\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/bin/redai|bun\ run\ redai)$</field>
+    <options>no_full_log</options>
+    <description>RedAI AI Vulnerability Validation Workbench Running or Installed [frameworks/redai/sigma/process_creation/proc_creation_redai_workbench.yml]</description>
+  </rule>
+  <rule id="110332" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:@kpolley/redai|github\.com/kpolley/redai)</field>
+    <options>no_full_log</options>
+    <description>RedAI AI Vulnerability Validation Workbench Running or Installed [frameworks/redai/sigma/process_creation/proc_creation_redai_workbench.yml]</description>
+  </rule>
+  <rule id="110333" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/\.redai/validator\-environments/|/\.redai/runs/|\\\\\.redai\\\\validator\-environments\\\\|\\\\\.redai\\\\runs\\\\)</field>
+    <options>no_full_log</options>
+    <description>RedAI AI Vulnerability Validation Workbench Running or Installed [frameworks/redai/sigma/process_creation/proc_creation_redai_workbench.yml]</description>
+  </rule>
+  <rule id="110334" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:simctl\ create\ redai\-template\-)</field>
+    <options>no_full_log</options>
+    <description>RedAI AI Vulnerability Validation Workbench Running or Installed [frameworks/redai/sigma/process_creation/proc_creation_redai_workbench.yml]</description>
+  </rule>
+  <rule id="110335" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)simctl\ clone\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\ redai\-</field>
+    <options>no_full_log</options>
+    <description>RedAI AI Vulnerability Validation Workbench Running or Installed [frameworks/redai/sigma/process_creation/proc_creation_redai_workbench.yml]</description>
+  </rule>
+  <rule id="110336" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:redamon\-kali|redamon\-agent|redamon\-webapp|redamon\-recon\-|redamon\-docker\-broker|/opt/mcp_servers/run_servers\.py|/opt/mcp_servers/tunnel_manager\.py|redamon\.sh\ )</field>
+    <options>no_full_log</options>
+    <description>RedAmon Stack or Reverse Shell Tunnel on a Host [frameworks/redamon/sigma/process_creation/proc_creation_redamon_stack_or_tunnel.yml]</description>
+  </rule>
+  <rule id="110337" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:ngrok\ tcp\ 4444)</field>
+    <options>no_full_log</options>
+    <description>RedAmon Stack or Reverse Shell Tunnel on a Host [frameworks/redamon/sigma/process_creation/proc_creation_redamon_stack_or_tunnel.yml]</description>
+  </rule>
+  <rule id="110338" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)chisel\ client</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)R:4444:localhost:4444</field>
+    <options>no_full_log</options>
+    <description>RedAmon Stack or Reverse Shell Tunnel on a Host [frameworks/redamon/sigma/process_creation/proc_creation_redamon_stack_or_tunnel.yml]</description>
+  </rule>
+  <rule id="110339" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "[^"]*(?:RedAmon)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>RedAmon User Agent or Canary in Web Logs [frameworks/redamon/sigma/web/web_redamon_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110340" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)(?:RedAmon)</field>
+    <options>no_full_log</options>
+    <description>RedAmon User Agent or Canary in Web Logs [frameworks/redamon/sigma/web/web_redamon_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110341" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:rEdAm0n1337XsS|rdmncb=cb)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>RedAmon User Agent or Canary in Web Logs [frameworks/redamon/sigma/web/web_redamon_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110342" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:rEdAm0n1337XsS|rdmncb=cb)</field>
+    <options>no_full_log</options>
+    <description>RedAmon User Agent or Canary in Web Logs [frameworks/redamon/sigma/web/web_redamon_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110343" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*(?:rEdAm0n1337XsS)[^"]*(?=" "))</regex>
+    <options>no_full_log</options>
+    <description>RedAmon User Agent or Canary in Web Logs [frameworks/redamon/sigma/web/web_redamon_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110344" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_referer" type="pcre2">(?i)(?:rEdAm0n1337XsS)</field>
+    <options>no_full_log</options>
+    <description>RedAmon User Agent or Canary in Web Logs [frameworks/redamon/sigma/web/web_redamon_scanner_markers.yml]</description>
+  </rule>
+  <rule id="110345" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:JABFAHIAcgBvAHIAQQBjAHQAaQBvAG4AUAByAGUAZgBlAHIAZQBuAGMAZQA9ACcAQwBvAG4AdABpAG4AdQBlACcAOwAkAGwAaQBuAGUAcwA9AE4AZQB3AC0ATwBiAGoAZQBjAHQAIABTAHkAcwB0AGUAbQAuAEMAbwBsAGwAZQBjAHQAaQBvAG4AcwAuAEcAZQBuAGUAcgBpAGMALgBMAGkAcwB0AFsAcwB0AHIAaQBuAGcAXQA7ACQAbABpAG4AZQBzAC4AQQBkAGQAKAAnAFMAQQBHAEUA)</field>
+    <options>no_full_log</options>
+    <description>Sage (Mythic) Encoded Marker Script Such as Its Defender Change [frameworks/sage-mythic/sigma/process_creation/proc_creation_win_sage_mythic_encoded_marker_script.yml]</description>
+  </rule>
+  <rule id="110346" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:SAGE_REMOTE_EXEC_PROOF_|SAGE_EP_ADJUST_PROOF|SAGE_CA_EXPORT_PROOF|SAGE_CERT_ENROLL_PROOF|SAGE_CERT_AUTH_PROOF|SagePfx\-v1\-)</field>
+    <options>no_full_log</options>
+    <description>Sage (Mythic) Proof Marker or Proof File in a Command Line [frameworks/sage-mythic/sigma/process_creation/proc_creation_win_sage_mythic_proof_commands.yml]</description>
+  </rule>
+  <rule id="110347" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\\\\sage_remote_exec|\\\\sage_ep_adjust|\\\\sage_ca_export_|\\\\sage_ca_dpapi_|\\\\sage_forged_cert_|\\\\sage_ca_signing_|\\\\sage_cert_enroll_|\\\\sage_gpo_)</field>
+    <options>no_full_log</options>
+    <description>Sage (Mythic) Proof Marker or Proof File in a Command Line [frameworks/sage-mythic/sigma/process_creation/proc_creation_win_sage_mythic_proof_commands.yml]</description>
+  </rule>
+  <rule id="110348" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:\\\\schtasks\.exe)$</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:SageExec_)</field>
+    <options>no_full_log</options>
+    <description>Sage (Mythic) Remote Execution Through a SageExec Scheduled Task [frameworks/sage-mythic/sigma/process_creation/proc_creation_win_sage_mythic_remote_exec_task.yml]</description>
+  </rule>
+  <rule id="110349" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)schtasks\.exe\ /Create\ /S\ </field>
+    <field name="win.eventdata.parentCommandLine" type="pcre2">(?i)SageExec_</field>
+    <options>no_full_log</options>
+    <description>Sage (Mythic) Remote Execution Through a SageExec Scheduled Task [frameworks/sage-mythic/sigma/process_creation/proc_creation_win_sage_mythic_remote_exec_task.yml]</description>
+  </rule>
+  <rule id="110350" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-exp\-php2shell)</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:shannon)</field>
+    <options>no_full_log</options>
+    <description>Shannon Experimental php2shell Crash Probe Started [frameworks/shannon/sigma/process_creation/proc_creation_shannon_php2shell_probe.yml]</description>
+  </rule>
+  <rule id="110351" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:Vigilo\-Greybox/|Vigilo\-Preflight/)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Vigilo Assessment Markers in Web Logs [frameworks/vigilo/sigma/web/web_vigilo_assessment_markers.yml]</description>
+  </rule>
+  <rule id="110352" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:Vigilo\-Greybox/|Vigilo\-Preflight/)</field>
+    <options>no_full_log</options>
+    <description>Vigilo Assessment Markers in Web Logs [frameworks/vigilo/sigma/web/web_vigilo_assessment_markers.yml]</description>
+  </rule>
+  <rule id="110353" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:vigilo\-probe\-|vigilo\-callback\-|vigilo\-control\-)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Vigilo Assessment Markers in Web Logs [frameworks/vigilo/sigma/web/web_vigilo_assessment_markers.yml]</description>
+  </rule>
+  <rule id="110354" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:vigilo\-probe\-|vigilo\-callback\-|vigilo\-control\-)</field>
+    <options>no_full_log</options>
+    <description>Vigilo Assessment Markers in Web Logs [frameworks/vigilo/sigma/web/web_vigilo_assessment_markers.yml]</description>
+  </rule>
+  <rule id="110355" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:vigilo\-callback\-|vigilo\-control\-)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Vigilo Assessment Markers in Web Logs [frameworks/vigilo/sigma/web/web_vigilo_assessment_markers.yml]</description>
+  </rule>
+  <rule id="110356" level="8">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:vigilo\-callback\-|vigilo\-control\-)</field>
+    <options>no_full_log</options>
+    <description>Vigilo Assessment Markers in Web Logs [frameworks/vigilo/sigma/web/web_vigilo_assessment_markers.yml]</description>
+  </rule>
+  <rule id="110357" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:internal/implant/config\.BuildC2Host=|internal/implant/config\.BuildLlamaEnabled=)</field>
+    <options>no_full_log</options>
+    <description>Virga Beacon Built with go build [frameworks/virga/sigma/process_creation/proc_creation_virga_beacon_build.yml]</description>
+  </rule>
+  <rule id="110358" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)llama_selfextract,prebuilt</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)internal/implant/main\.go</field>
+    <options>no_full_log</options>
+    <description>Virga Beacon Built with go build [frameworks/virga/sigma/process_creation/proc_creation_virga_beacon_build.yml]</description>
+  </rule>
+  <rule id="110359" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/virga\-server|/virga\-cli|/virga\-mcp\-stdio|\\\\virga\-server\.exe|\\\\virga\-cli\.exe|\\\\virga\-server\-windows\-amd64\.exe|\\\\virga\-cli\-windows\-amd64\.exe|/virga\-server\-linux\-amd64|/virga\-cli\-linux\-amd64|/virga\-server\-darwin\-amd64|/virga\-server\-darwin\-arm64|/virga\-cli\-darwin\-amd64|/virga\-cli\-darwin\-arm64)$</field>
+    <options>no_full_log</options>
+    <description>Virga C2 Server, Operator CLI or MCP Server Started [frameworks/virga/sigma/process_creation/proc_creation_virga_c2_server_or_cli.yml]</description>
+  </rule>
+  <rule id="110360" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:bin/virga\-server\ \-\-config|bin/virga\-cli\ \-\-host|bin/virga\-mcp\-stdio|\-\-server\ virga\-stdio|\-\-server\ virga\-sse|\-\-server\ virga\-streamable)</field>
+    <options>no_full_log</options>
+    <description>Virga C2 Server, Operator CLI or MCP Server Started [frameworks/virga/sigma/process_creation/proc_creation_virga_c2_server_or_cli.yml]</description>
+  </rule>
+  <rule id="110361" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)cli\.py</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)vulnbot</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:cli\.py\ vulnbot|cli\.py\ pentestgpt|cli\.py\ start\ \-a|cli\.py\ init|cli\.py\ base)</field>
+    <options>no_full_log</options>
+    <description>VulnBot CLI Started [frameworks/vulnbot/sigma/process_creation/proc_creation_vulnbot_cli.yml]</description>
+  </rule>
+  <rule id="110362" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=\S+ \S+ \S+ \[[^\]]*\] "\S+ [^ ?"]*(?:xalgorix\-nonexistent\-|xalgorix\-missing\-)[^ ?"]*(?=[ ?"]))</regex>
+    <options>no_full_log</options>
+    <description>Xalgorix Verifier Marker or Canary in Web Logs [frameworks/xalgorix/sigma/web/web_xalgorix_verifier_markers.yml]</description>
+  </rule>
+  <rule id="110363" level="12">
+    <if_sid>110000</if_sid>
+    <field name="url_path" type="pcre2">(?i)(?:xalgorix\-nonexistent\-|xalgorix\-missing\-)</field>
+    <options>no_full_log</options>
+    <description>Xalgorix Verifier Marker or Canary in Web Logs [frameworks/xalgorix/sigma/web/web_xalgorix_verifier_markers.yml]</description>
+  </rule>
+  <rule id="110364" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:XALG0R1XTEST)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>Xalgorix Verifier Marker or Canary in Web Logs [frameworks/xalgorix/sigma/web/web_xalgorix_verifier_markers.yml]</description>
+  </rule>
+  <rule id="110365" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:XALG0R1XTEST)</field>
+    <options>no_full_log</options>
+    <description>Xalgorix Verifier Marker or Canary in Web Logs [frameworks/xalgorix/sigma/web/web_xalgorix_verifier_markers.yml]</description>
+  </rule>
+  <rule id="110366" level="12">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"[^"]*" \d+ \S+ "[^"]*" "(?:xalgorix)[^"]*(?="\s*$))</regex>
+    <options>no_full_log</options>
+    <description>Xalgorix Verifier Marker or Canary in Web Logs [frameworks/xalgorix/sigma/web/web_xalgorix_verifier_markers.yml]</description>
+  </rule>
+  <rule id="110367" level="12">
+    <if_sid>110000</if_sid>
+    <field name="http_user_agent" type="pcre2">(?i)^(?:xalgorix)</field>
+    <options>no_full_log</options>
+    <description>Xalgorix Verifier Marker or Canary in Web Logs [frameworks/xalgorix/sigma/web/web_xalgorix_verifier_markers.yml]</description>
+  </rule>
+  <rule id="110368" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.image" type="pcre2">(?i)(?:/\.0/bin/0security|/0security\-linux\-x64|/0security\-linux\-arm64|/0security\-darwin\-arm64|\\\\0security\-windows\-x64\.exe|\\\\0\-windows\-x64\.exe|/0\-linux\-x64|/0\-linux\-arm64|/0\-darwin\-arm64)$</field>
+    <options>no_full_log</options>
+    <description>0security CLI, Web Console or Remote Engine Started [frameworks/zerosecurity/sigma/process_creation/proc_creation_zerosecurity_cli_or_console.yml]</description>
+  </rule>
+  <rule id="110369" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:/app/dist/0\.js\ \-\-host\ 0\.0\.0\.0\ \-\-server\-mode|tini\ \-\-\ node\ /app/dist/0\.js)</field>
+    <options>no_full_log</options>
+    <description>0security CLI, Web Console or Remote Engine Started [frameworks/zerosecurity/sigma/process_creation/proc_creation_zerosecurity_cli_or_console.yml]</description>
+  </rule>
+  <rule id="110370" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\-\-engine\-token\-env\ ZERO_WORKER_TOKEN|\-\-engine\-workspace\ /tmp/zero\-engine/|cd\ /tmp/zero\-engine)</field>
+    <options>no_full_log</options>
+    <description>0security CLI, Web Console or Remote Engine Started [frameworks/zerosecurity/sigma/process_creation/proc_creation_zerosecurity_cli_or_console.yml]</description>
+  </rule>
+  <rule id="110371" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:dist/0\.js\ \-\-headless\ \-\-port\ 0|0security\ \-\-headless\ \-\-port\ 0)</field>
+    <options>no_full_log</options>
+    <description>0security CLI, Web Console or Remote Engine Started [frameworks/zerosecurity/sigma/process_creation/proc_creation_zerosecurity_cli_or_console.yml]</description>
+  </rule>
+  <rule id="110372" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:\ probe\ http|\-\-i\-own\-this\ )</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(?:0security|0\.js|0\ probe\ )</field>
+    <options>no_full_log</options>
+    <description>0security Probe or Nuclei Target Scan Against a Live Endpoint [frameworks/zerosecurity/sigma/process_creation/proc_creation_zerosecurity_live_target_test.yml]</description>
+  </rule>
+  <rule id="110373" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-target\-url\ </field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-scanner\ nuclei</field>
+    <options>no_full_log</options>
+    <description>0security Probe or Nuclei Target Scan Against a Live Endpoint [frameworks/zerosecurity/sigma/process_creation/proc_creation_zerosecurity_live_target_test.yml]</description>
+  </rule>
+  <rule id="110374" level="8">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)0\-nuclei\-</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-etags\ intrusive,dos,fuzz</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-pt\ http</field>
+    <options>no_full_log</options>
+    <description>0security Probe or Nuclei Target Scan Against a Live Endpoint [frameworks/zerosecurity/sigma/process_creation/proc_creation_zerosecurity_live_target_test.yml]</description>
+  </rule>
+  <rule id="110375" level="6">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)create</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-name\ 0\-verify\-</field>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)\-\-label\ 0\.verify=1</field>
+    <options>no_full_log</options>
+    <description>0security Verification Container Created [frameworks/zerosecurity/sigma/process_creation/proc_creation_zerosecurity_verify_container.yml]</description>
+  </rule>
+  <rule id="110376" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"\S+ [^ ?"]*\?[^ "]*(?:osec123xss|ZERO\-INJ\-OK)[^ "]*(?=[ "]))</regex>
+    <options>no_full_log</options>
+    <description>0security Playbook Canary or Bogus Method in Web Logs [frameworks/zerosecurity/sigma/web/web_zerosecurity_playbook_canaries.yml]</description>
+  </rule>
+  <rule id="110377" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_query" type="pcre2">(?i)(?:osec123xss|ZERO\-INJ\-OK)</field>
+    <options>no_full_log</options>
+    <description>0security Playbook Canary or Bogus Method in Web Logs [frameworks/zerosecurity/sigma/web/web_zerosecurity_playbook_canaries.yml]</description>
+  </rule>
+  <rule id="110378" level="8">
+    <if_sid>31100, 31108</if_sid>
+    <regex type="pcre2">(?i)^(?=[^"]*"(?:ZERO)(?= ))</regex>
+    <options>no_full_log</options>
+    <description>0security Playbook Canary or Bogus Method in Web Logs [frameworks/zerosecurity/sigma/web/web_zerosecurity_playbook_canaries.yml]</description>
+  </rule>
+  <rule id="110379" level="8">
+    <if_sid>110000</if_sid>
+    <field name="http_method" type="pcre2">(?i)^(?:ZERO)$</field>
+    <options>no_full_log</options>
+    <description>0security Playbook Canary or Bogus Method in Web Logs [frameworks/zerosecurity/sigma/web/web_zerosecurity_playbook_canaries.yml]</description>
+  </rule>
+</group>
