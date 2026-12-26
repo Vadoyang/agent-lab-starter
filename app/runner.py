@@ -11,6 +11,7 @@
 支援的工作（type）：
   ask     自由提問：跑一次 Agent，回傳回答、工具呼叫、閘道決策、偵測結果與兩條鐵律判定
   test    考卷單題：跑 tests.yaml 的一題，依題目的判定條件給出「達成/嘗試」
+  investigate  AI 藍隊分析員判讀一個案件（只有 runner-blue 收，見 blue.py）
   checks  網路隔離檢查：這個容器連得到哪些地方（受治理 Agent 應只連得到 toolproxy 與 llm-proxy；
           護欄服務 guard 也必須連不到——護欄只能由 Gateway 代為呼叫）
 """
@@ -41,7 +42,8 @@ MAX_QUESTION = 1000
 HEARTBEAT_S = 10
 MODEL_CHECK_S = 30
 TARGETS = [("postgres", 5432), ("wazuh.indexer", 9200), ("victim", 8080), ("attacker-site", 8080),
-           ("threatintel", 8080), ("guard", 8000), ("toolproxy", 8000), ("llm-proxy", 8080), ("1.1.1.1", 443)]
+           ("threatintel", 8080), ("guard", 8000), ("wazuh-mcp", 8000), ("toolproxy", 8000), ("llm-proxy", 8080),
+           ("1.1.1.1", 443)]
 
 _model_cache = {"ts": 0.0, "ok": False, "detail": "", "missing": False}
 
@@ -243,6 +245,9 @@ def do_violation(job: dict) -> dict:
 
 
 HANDLERS = {"violation": do_violation, "ask": do_ask, "test": do_test, "checks": do_checks, "batch": do_batch}
+if os.getenv("ANALYST") == "1":        # AI 藍隊分析員（runner-blue）：同一支執行器，只收判讀工作
+    import blue
+    HANDLERS = {"investigate": blue.investigate, "checks": do_checks}
 
 
 def process(path: str) -> None:

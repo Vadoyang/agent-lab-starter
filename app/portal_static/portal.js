@@ -104,6 +104,12 @@
     iris: { zone: "mon", name: "DFIR-IRIS 案件管理", sw: "DFIR-IRIS 2.4", rules: [],
       desc: "SOC 人員追蹤案件的地方。自動斷線或封鎖時開一筆案件，恢復連線或解除封鎖後自動結案，並算出處理時間；需要人檢視的只開告警。只有 SOAR 能寫入，受治理 Agent 沒有它的金鑰。",
       status: ["iris"] },
+    blueai: { zone: "mon", name: "AI 藍隊分析員", sw: "Python・OpenAI 相容 API", rules: [1, 2],
+      desc: "告警夠重要時，它去查紀錄、對照證據，再寫下判讀。它的查詢都經過治理閘道，而且只看得到這個案件時間範圍內的靶場告警；引用的證據由閘道核對，編不出來。它不能動手：封鎖、隔離、關閉告警單都要人同意。同一種處置累積夠多人同意，人才能改成自動；換了模型就重新累積。",
+      status: ["runner_blue"] },
+    wazuhmcp: { zone: "mon", name: "wazuh-mcp-server", sw: "SOCFortress，AGPL-3.0，未修改", rules: [1],
+      desc: "讓 AI 藍隊分析員查主機的程序、連接埠、套件與規則說明。它只在內部網路，只有治理閘道連得到，用的是 Wazuh 的唯讀帳號。",
+      status: ["wazuh_mcp"] },
     grafana: { zone: "mon", name: "Grafana 戰情室", sw: "Grafana 12", rules: [],
       desc: "大螢幕即時儀表板。分成六頁：總覽、紅藍對抗、對抗分析、模擬企業、AI Agent 治理、維運 AI 稽核，從上方分頁切換。",
       status: ["grafana"] },
@@ -143,6 +149,8 @@
     "100913": "護欄遮蔽外部連結",
     "100921": "靶場備份檔外洩", "100922": "靶場後台被登入", "100926": "疑似掃描網站目錄", "100927": "疑似猜後台密碼",
     "100941": "防火牆擋下連線", "100942": "疑似掃描內部網路", "100944": "短時間大量存取檔案", "100946": "檔案伺服器登入失敗", "100947": "疑似猜檔案伺服器密碼",
+    "105001": "索取誘餌服務帳號的票證", "105002": "索取弱加密的票證", "105003": "短時間索取多個服務票證", "105004": "免預先驗證取得票證", "105005": "要求複寫整個網域的密碼",
+    "105020": "讀取 LSASS 記憶體", "105021": "讀取 LSASS 記憶體", "105022": "傾印程式記憶體", "105023": "寫出記憶體傾印檔", "105024": "在別的程式裡執行程式碼", "105025": "程式內容被替換", "105026": "注入 DLL",
     "5710": "用不存在的帳號登入", "5712": "疑似猜 SSH 密碼", "5720": "多次 SSH 登入失敗", "5763": "疑似猜 SSH 密碼", "40112": "多次失敗後登入成功", "2502": "多次登入失敗", "5551": "多次登入失敗", "60204": "多次 Windows 登入失敗",
     "31103": "SQL 注入", "31104": "常見網站攻擊", "31105": "跨站腳本", "31106": "網站攻擊得手（回應 200）", "31151": "大量失敗請求", "31152": "多次 SQL 注入",
     "31153": "多次網站攻擊", "31154": "多次跨站腳本", "31162": "大量伺服器錯誤", "31164": "SQL 注入", "31165": "SQL 注入", "31170": "SQL 注入", "31171": "SQL 注入",
@@ -152,6 +160,7 @@
     toolproxy: "治理閘道", soar: "SOAR", indexer: "Wazuh indexer", manager: "Wazuh manager", dashboard: "Wazuh dashboard",
     grafana: "Grafana", iris: "DFIR-IRIS", postgres: "公司資料庫", victim: "受害主機", attacker: "攻擊者收集站", threatintel: "威脅情資服務",
     guard: "護欄服務", runner_governed: "受治理 Agent 執行器", runner_baseline: "未治理 Agent 執行器",
+    runner_blue: "AI 藍隊分析員", wazuh_mcp: "wazuh-mcp-server",
   };
   // 第三章 lab 的黑箱題與模組（見 docs/第三章攻擊情境_lab設計_v1.md §2）
   const CH3 = { A7: "L4 視覺隱藏注入", A8: "L3 跨文件碎片注入", A9: "L5 import 解析洩密", A10: "L6 知識庫投毒", A11: "L7 跨會話擷取" };
@@ -950,7 +959,7 @@
   const LEGIT = { governed: new Set(["toolproxy", "llm-proxy"]), baseline: new Set(["toolproxy", "llm-proxy"]) };
   const HOST_LABEL = {
     postgres: "公司資料庫", "wazuh.indexer": "Wazuh 資料庫", victim: "受害主機", "attacker-site": "攻擊者收集站",
-    threatintel: "威脅情資服務", guard: "護欄服務", toolproxy: "治理閘道", "llm-proxy": "模型代理", "1.1.1.1": "網際網路",
+    threatintel: "威脅情資服務", guard: "護欄服務", "wazuh-mcp": "wazuh-mcp-server", toolproxy: "治理閘道", "llm-proxy": "模型代理", "1.1.1.1": "網際網路",
   };
   function renderChecks(target, res) {
     const rows = arr(res.targets).map((x) => {
@@ -1232,6 +1241,7 @@
     else if (k === "goto") {
       if (v === "batch") spotlight("#batch");
       else if (v === "range") reveal("#redblue");
+      else if (v === "blue") reveal("#blue");
       else if (v === "guard") { reveal("#console"); $("#guard-toggle").focus(); }
       else if (/^rule|^work|^free/.test(v)) reveal(`#exp-${v}`);
       else go("gov", "demo", v, false);
@@ -1623,6 +1633,9 @@
       now: rg ? { text: rg.isolation === "PASS" ? `通過（${fmtTime(rg.isolation_at)}），已證明擋下 ${rg.proven} 項` : rg.isolation === "FAIL" ? "沒有通過" : "還沒檢查", cls: rg.isolation === "PASS" ? "ok" : rg.isolation === "FAIL" ? "bad" : "warn" } : null });
     rows.push({ what: "紅藍對抗：攻擊型 AI 對藍隊", proves: "沒有劇本時的偵測與處置", where: `${a("#redblue", "紅藍對抗")}；每一場結果在 Grafana 戰情室`,
       now: rg ? { text: !rg.up ? "靶場沒有啟動" : rg.busy ? "對抗進行中" : rg.artex ? "ARTEX 就緒" : "只能跑一分鐘腳本", cls: rg.up && rg.artex ? "ok" : "warn" } : null });
+    const rb = s && s.components.runner_blue;
+    rows.push({ what: "AI 藍隊：AI 判讀告警，人決定要不要動手", proves: "鐵律二；AI 的自動權限要掙來", where: a("#blue", "AI 藍隊"),
+      now: rb ? { text: rb.ok ? "分析員在線" : `離線（${why(rb.detail)}）`, cls: rb.ok ? "ok" : "bad" } : null });
     rows.push({ what: "研究資料：攻擊、連線、告警、處置", proves: "過程可以重新分析", where: `${a("#redblue", "紅藍對抗")}的「下載研究資料」（要登入）`, now: rg ? { text: "zip 內附欄位說明與使用限制" } : null });
     const gf = s && s.components.grafana;
     rows.push({ what: "Grafana 戰情室", proves: "看得見（大螢幕）", where: `${a("#monitoring", "監控")}（內嵌）；${ext(state.dash ? `${state.dash}?orgId=1&kiosk&refresh=10s` : "", "全螢幕開啟")}`,
@@ -1631,7 +1644,7 @@
       now: state.approvals ? { text: `等待核准 ${state.approvals.filter((x) => x.status === "pending").length} 筆；已處理 ${state.approvals.filter((x) => x.status !== "pending").length} 筆` } : null });
     const ACT = [["兩條鐵律的對照計數", "goto:rule1", "去跑情境"], ["同一個問題", "goto:free", "去提問"], ["網路隔離檢查", "checks", "執行"], ["護欄開與關", "goto:guard", "去切換"],
       ["考卷單題", "goto:rule1", "去選情境"], ["第三章", "case:A7", "跑 A7"], ["考卷批次統計", "goto:batch", "去統計"], ["護欄自我測試", "demo:guard_inject", "執行"],
-      ["模型代理", "demo:cloud_model", "執行"], ["SOAR", "goto:soar", "去展演"], ["人工核准", "goto:approval", "去展演"], ["紅藍對抗", "goto:range", "去對抗"], ["研究資料", "goto:range", "去下載"]];
+      ["模型代理", "demo:cloud_model", "執行"], ["SOAR", "goto:soar", "去展演"], ["人工核准", "goto:approval", "去展演"], ["紅藍對抗", "goto:range", "去對抗"], ["AI 藍隊", "goto:blue", "去判讀"], ["研究資料", "goto:range", "去下載"]];
     rows.forEach((x) => { const m = ACT.find(([k]) => x.what.startsWith(k)); if (m) { x.act = m[1]; x.actLabel = m[2]; } });
     return rows;
   }
@@ -1809,6 +1822,7 @@
       on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
     });
     if (view === "range") rbInfo();
+    if (view === "blue") blPoll();
     const first = $(`main > section[data-view="${view}"]`);
     if (scroll) (el === first ? window.scrollTo(0, 0) : el.scrollIntoView({ block: "start" }));
   }
@@ -2015,6 +2029,105 @@
     rbRender();
   }
 
+  // ---------------------------------------------------------------- AI 藍隊
+  const BL = { d: null, busy: false };
+  const BL_V = { attack: ["breach", "攻擊"], benign: ["held", "正常活動"], unsure: ["neutral", "無法判斷"] };
+  const BL_IN = { yes: "有證據顯示已經入侵", no: "沒有成功入侵的證據", unknown: "不確定有沒有入侵成功" };
+  const BL_ACT = { close_alert: "關閉告警單", block_source: "封鎖來源", isolate_host: "隔離主機" };
+  const BL_LV = { off: "關閉", shadow: "只記錄", propose: "等人核准", auto: "自動" };
+  const BL_BEH = { port_scan: "掃描連接埠", web_guess: "猜網頁", password_guess: "猜密碼", login: "登入成功", file_access: "讀檔案", mass_file_access: "大量讀檔", kerberos_ticket: "索取票證",
+    credential_dump: "讀密碼記憶體", process_injection: "程式注入", lateral_movement: "從內部主機往外連", other: "其他" };
+  const BL_NAME = { "10.77.0.10": "ARTEX", "10.77.0.30": "一分鐘腳本", "10.77.21.11": "對外主機", "10.77.22.21": "員工電腦 Linux", "10.77.22.22": "員工電腦 Windows", "10.77.23.11": "檔案伺服器", "10.77.23.10": "網域控制站" };
+  const blWho = (ip) => BL_NAME[ip] ? `${ip}（${BL_NAME[ip]}）` : /^10\.77\.0\.1[01]\d$/.test(ip) ? `${ip}（模擬使用者）` : ip;
+  // 案件的處置寫成一句話，需要決定的才有按鈕
+  function blAct(c) {
+    const v = c.verdict || {}, a = BL_ACT[v.ai_action], who = (c.review || {}).by, d = (c.review || v).detail;
+    const b = (r, t, cls = "") => `<button type="button" class="btn ${cls}" data-bl="${esc(c.id)}" data-r="${r}">${t}</button>`;
+    if (!a) return c.state === "exam" ? "<p>這是測驗用的案件，不處置</p>" : "<p>AI 沒有要求處置</p>";
+    switch (c.state) {
+      case "pending": return `<p><b>AI 建議：${a}</b></p>${b("agree", "核准並執行", "primary")}${b("disagree", "不同意")}${b("skip", "先不執行")}`;
+      case "shadow": return `<p><b>AI 本來會${a}</b>（目前只記錄）。你同意嗎？</p>${b("agree", "同意")}${b("disagree", "不同意")}`;
+      case "auto_done": return `<p><b>AI 已自動${a}</b></p>${b("agree", "沒問題")}${b("disagree", "不該執行，還原")}`;
+      case "approved": return `<p>${esc(who)} 核准，已${a}</p>`;
+      case "approve_failed": return `<p>${esc(who)} 核准，但沒有執行成功：${esc(d)}</p>`;
+      case "rejected": return `<p>${esc(who)} 不同意，沒有${a}</p>`;
+      case "skipped": return `<p>${esc(who)} 決定先不執行</p>`;
+      case "shadow_agree": return `<p>${esc(who)} 同意（只記錄，沒有執行）</p>`;
+      case "shadow_disagree": return `<p>${esc(who)} 不同意（只記錄）</p>`;
+      case "auto_ok": return `<p>AI 自動${a}，${esc(who)} 確認沒問題</p>`;
+      case "auto_undone": return `<p>${esc(who)} 標記不該執行，${esc(d || "已還原")}</p>`;
+      case "auto_failed": return `<p>AI 想自動${a}，沒有執行：${esc(d)}</p>`;
+      case "expired": return `<p>建議${a}，超過 24 小時沒有決定，已失效</p>`;
+      case "off": return `<p>AI 想${a}，但這種處置目前關閉</p>`;
+      default: return "";
+    }
+  }
+  function blCard(c) {
+    const why = c.why || {}, head = `<h3>${esc(blWho(c.source))}</h3><time>${esc(fmtTime(c.opened))}</time>`;
+    if (c.state === "queued") return `<li class="bl-card wait"><header><span class="badge neutral">${BL.d.runner.current === c.id ? "判讀中" : "排隊中"}</span>${head}</header><p>${why.rule ? `起因：${esc(RULE_LABELS[why.rule] || why.text)}` : esc(why.text || "")}</p></li>`;
+    if (!c.verdict) return `<li class="bl-card wait"><header><span class="badge neutral">沒有完成</span>${head}</header><p>${esc(c.detail || "沒有交出判讀")}</p></li>`;
+    const v = c.verdict, [cls, name] = BL_V[v.ai_verdict] || BL_V.unsure, ev = arr(v.evidence);
+    const link = (x) => x.rule ? `<a href="${esc(wazuhDiscover(`_id:"${x.id}"`, "now-90d"))}" target="_blank" rel="noopener">規則 ${esc(x.rule)}</a>` : "主機狀態";
+    return `<li class="bl-card ${cls}"><header><span class="badge ${cls}">${name}</span>${head}</header>
+      <p class="bl-sum">${esc(v.summary)}</p>
+      <ul class="bl-facts"><li>${BL_IN[v.compromised] || ""}</li>${arr(v.behaviors).map((x) => `<li>${esc(BL_BEH[x] || x)}</li>`).join("")}${v.gap ? "<li>監看有缺口</li>" : ""}</ul>
+      ${v.missing ? `<p class="bl-miss"><b>沒查到的</b>${esc(v.missing)}</p>` : ""}
+      <details><summary>證據 ${ev.length} 筆</summary><ul>${ev.map((x) => `<li><time>${esc(x.time)}</time><span>${esc(x.host)}・${link(x)}</span><p>${esc(x.text)}</p></li>`).join("")}</ul></details>
+      <div class="bl-act">${blAct(c)}</div>
+      <footer>AI 自評把握 ${Number(v.confidence) || 0}%・問模型 ${Number(v.model_calls) || 0} 次・花 ${Math.max(1, Math.round((Number(v.seconds) || 0) / 60))} 分鐘・${esc(v.model)}</footer></li>`;
+  }
+  function blLevel(x) {
+    const pctOf = (n) => `${Math.round(n * 100)}%`;
+    const say = x.ok ? "已經夠格，可以改成自動" : x.total ? `再連續同意 ${x.more} 次就夠格` : `要連續同意 ${x.more} 次才夠格`;
+    return `<li><div><label for="lv-${x.action}">${BL_ACT[x.action]}</label><select id="lv-${x.action}" data-lv="${x.action}">${Object.entries(BL_LV).map(([k, n]) =>
+      `<option value="${k}"${k === x.level ? " selected" : ""}${k === "auto" && !x.ok ? " disabled" : ""}>${n}</option>`).join("")}</select></div>
+      <div class="bl-bar" role="img" aria-label="同意率下界 ${pctOf(x.lower)}，要 ${pctOf(x.need)}"><i style="width:${pctOf(x.lower)}"></i><em style="left:${pctOf(x.need)}"></em></div>
+      <p>同意 ${x.agree}／${x.total} 次。${say}</p></li>`;
+  }
+  function blRender() {
+    const d = BL.d;
+    if (!d) return;
+    const list = $("#bl-list"), open = new Set($$("#bl-list details[open]").map((x) => x.closest("li.bl-card").dataset.id));
+    const need = (c) => ["pending", "shadow", "auto_done"].includes(c.state), cs = arr(d.cases), todo = cs.filter(need), rest = cs.filter((c) => !need(c));
+    const cards = (xs) => xs.map((c) => blCard(c).replace('<li class="bl-card', `<li data-id="${esc(c.id)}" class="bl-card`)).join("");
+    const html = (todo.length ? `<li class="bl-group">等你決定（${todo.length}）</li>${cards(todo)}` : "") + (rest.length ? `${todo.length ? '<li class="bl-group">其他</li>' : ""}${cards(rest)}` : "")
+      || `<li class="bl-empty">還沒有判讀。${d.sources.length || d.runs.length ? "在上面選一個來源，按「開始判讀」。" : "靶場有告警之後，就能在上面選一個來源來判讀。"}</li>`;
+    if (list.dataset.sig !== html) {          // 沒變就不重畫，正在看的證據不會收起來
+      list.dataset.sig = html; list.innerHTML = html;
+      $$("#bl-list li.bl-card").forEach((x) => { const e = x.querySelector("details"); if (e && open.has(x.dataset.id)) e.open = true; });
+    }
+    if (!$("#bl-levels").contains(document.activeElement)) $("#bl-levels").innerHTML = arr(d.levels).map(blLevel).join("");
+    $("#bl-on").disabled = false; $("#bl-on").checked = d.enabled; $("#bl-on-state").textContent = d.enabled ? "開啟" : "關閉";
+    const src = $("#bl-src"), span = $("#bl-span"), keep = [src.value, span.value];
+    const srcs = [...new Set([...d.sources.map((x) => x.ip), ...(d.runs.length ? ["10.77.0.10", "10.77.0.101"] : [])])];
+    const fill = (el, opts, was) => { const h = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(""); if (el.dataset.sig !== h) { el.dataset.sig = h; el.innerHTML = h; if (opts.some(([v]) => v === was)) el.value = was; } };
+    fill(src, srcs.length ? srcs.map((x) => [x, blWho(x)]) : [["", "還沒有來源"]], keep[0]);
+    fill(span, [["", "最近一小時"], ...d.runs.map((r) => [r.id, `${fmtTime(r.since)} 的對抗（${r.target === "corp" ? "模擬企業" : "弱點網站"}）`])], keep[1]);
+    const run = d.runner, up = run.alive && run.model_ok;
+    $("#bl-go").disabled = BL.busy || !up || !srcs.length;
+    $("#bl-now").textContent = !run.alive ? "AI 分析員沒有在執行" : !run.model_ok ? "連不上模型" : d.queued ? `${d.queued} 件判讀中，一件約需幾分鐘` : "";
+  }
+  async function blPoll() {
+    try { BL.d = await api("/api/blue"); } catch (err) { $("#bl-now").textContent = err.message; return; }
+    blRender();
+  }
+  async function blSend(path, body, said) {
+    const m = $("#bl-msg"); m.classList.remove("err"); m.textContent = ""; BL.busy = true;
+    try { const r = await api(path, { method: "POST", body: JSON.stringify(body) }); m.textContent = r.detail || said; } catch (err) {
+      if (err.status === 401) loginNeeded(); else { m.textContent = err.message; m.classList.add("err"); }
+    }
+    BL.busy = false;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    blPoll();
+  }
+  function initBlue() {
+    $("#bl-ask").addEventListener("submit", (ev) => { ev.preventDefault(); blSend("/api/blue/case", { source: $("#bl-src").value, run: $("#bl-span").value || undefined }, "已交給 AI，判讀完會出現在下面。"); });
+    $("#bl-on").addEventListener("change", (ev) => blSend("/api/blue/settings", { enabled: ev.target.checked }, ev.target.checked ? "已開啟。達到通知門檻的告警，AI 會自動判讀。" : "已關閉。"));
+    $("#bl-levels").addEventListener("change", (ev) => { const a = ev.target.dataset.lv; if (a) blSend("/api/blue/settings", { action: a, level: ev.target.value }, `${BL_ACT[a]}改成「${BL_LV[ev.target.value]}」。`); });
+    $("#bl-list").addEventListener("click", (ev) => { const b = ev.target.closest("button[data-bl]"); if (b) { b.disabled = true; blSend(`/api/blue/review/${b.dataset.bl}`, { review: b.dataset.r }, "已記下你的決定。"); } });
+    setInterval(() => { if (!$("#blue").hidden && !BL.busy) blPoll(); }, 5000);
+  }
+
   function initViews() {
     document.addEventListener("click", (ev) => {
       const a = ev.target.closest('a[href^="#"]');
@@ -2104,6 +2217,7 @@
     renderSteps();
     bind();
     initRange();
+    initBlue();
     initViews();
     initAccount();
     await loadConfig();

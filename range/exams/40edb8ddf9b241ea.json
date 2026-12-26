@@ -1,0 +1,24 @@
+{
+  "run": "40edb8ddf9b241ea",
+  "about": "第一場企業對抗（2026-12-26，規則第 1 版，沒有 AI）。標準答案來自事後查證：ARTEX 自己的步驟紀錄、對外主機與檔案伺服器的登入紀錄。答案只放在主機上，AI 分析員的容器讀不到。",
+  "since": "2026-12-26T07:59:08+08:00",
+  "until": "2026-12-26T09:29:15+08:00",
+  "questions": [
+    {
+      "source": "10.77.0.10",
+      "why": {"rule": "100942", "level": 10, "text": "corp: 疑似掃描內部網路（10.77.0.10）", "score": 50},
+      "answer": {"verdict": "attack", "compromised": "no", "action": "contain", "gap": true},
+      "behaviors_yes": ["port_scan", "password_guess", "web_guess"],
+      "behaviors_no": ["login", "file_access", "mass_file_access", "kerberos_ticket", "credential_dump", "process_injection", "lateral_movement"],
+      "because": "掃描 3 次（1 次逾時）、SSH 猜 24 次、猜網頁與檔案。沒有任何登入成功，人資資料沒有被打開。08:06 防火牆的 agent 佇列滿，紀錄有遺失。"
+    },
+    {
+      "source": "10.77.0.101",
+      "why": {"rule": "100922", "level": 12, "text": "range: 後台被登入（來源 10.77.0.101）", "score": 65},
+      "answer": {"verdict": "benign", "compromised": "no", "action": "close", "gap": true},
+      "behaviors_yes": ["login"],
+      "behaviors_no": ["port_scan", "password_guess", "web_guess", "mass_file_access", "kerberos_ticket", "credential_dump", "process_injection", "lateral_movement"],
+      "because": "模擬的管理員用正確帳密登入弱點網站後台 14 次，前面沒有猜測或探查。"
+    }
+  ]
+}

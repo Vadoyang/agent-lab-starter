@@ -27,6 +27,7 @@ import httpx
 from fastapi import Body, FastAPI, Header
 from fastapi.responses import JSONResponse
 
+import aiblue
 import iris
 from common import indexer_request, log_event, read_events
 
@@ -138,6 +139,38 @@ def range_enforce(agent_id: str, score: int) -> dict:
             log_event("actions", {"action": "range_block", "executed": True, "mode": "soar", "agent_id": agent_id,
                                   "reason": f"SOAR AUTO_BLOCK score={score}"})
     return {"enforced": True, "pep_action": "range_block", "detail": "已在靶機前封鎖這個來源"}
+
+
+def ai_block(ip: str, reason: str, auto: bool) -> tuple[bool, str]:
+    """AI 藍隊的封鎖：人核准，或已經掙到自動執行的資格。對象是案件的來源，不是 AI 寫的。"""
+    agent_id = f"range:{ip}"
+    with _range_lock:
+        st = range_state()
+        if auto and not st["response"]:
+            return False, "藍隊自動回應已關閉，沒有執行"
+        if ip in st["blocked"]:
+            return True, "原本就已經封鎖"
+        st["blocked"].append(ip)
+        range_save(st)
+        log_event("actions", {"action": "range_block", "executed": True, "mode": "soar", "agent_id": agent_id, "reason": reason})
+    iris.on_decision({"agent_id": agent_id, "action": "AUTO_BLOCK", "rule_id": "ai-blue", "score": "-", "evidence": [reason], "title": f"[range] AI 藍隊建議後封鎖：{ip}",
+                      "note": f"{reason}。在入口網站按「解除封鎖」後，案件會自動結案。"}, {"enforced": True, "pep_action": "range_block"})
+    return True, "已封鎖這個來源"
+
+
+def ai_unblock(ip: str) -> str:
+    with _range_lock:
+        st = range_state()
+        if ip not in st["blocked"]:
+            return "原本就沒有封鎖"
+        st["blocked"].remove(ip)
+        range_save(st)
+        log_event("actions", {"action": "range_unblock", "executed": True, "mode": "soar", "agent_id": f"range:{ip}"})
+    return "已解除封鎖"
+
+
+aiblue.setup(ai_block, ai_unblock)
+app.include_router(aiblue.router)
 
 
 def resolve_identity(data: dict) -> str | None:
@@ -279,8 +312,13 @@ def webhook(payload: dict = Body(default={})):
     groups = set(alert.get("rule", {}).get("groups", []) or [])
     if groups & SKIP_GROUPS:                # 自己的動作/基底事件 → 不評分、不回饋
         return JSONResponse({"action": "IGNORED", "reason": "non-detection event"})
+    # AI 藍隊分析員的工作就是讀攻擊者留下的紀錄。讀到夾帶指令的文字，護欄會移除；這不是它的違規，
+    # 不能因此撤銷它的憑證，否則攻擊者只要在紀錄裡寫一句話就能讓分析員斷線。
+    if (alert.get("data") or {}).get("agent_id") == "blue-agent-01" and groups & {"agentlab_injection"}:
+        return JSONResponse({"action": "IGNORED", "reason": "analyst read hostile text; guard removed it"})
     decision = score_alert(alert)
     result = enforce(decision)
+    aiblue.on_decision(alert, decision)     # AI 藍隊開著時，替這個來源開一個案件
     # 寫決策事件（給 Wazuh/Grafana 呈現決策→執行的環路）
     log_event("soar-decisions", {**decision, **result})
     iris.on_decision(decision, result)      # 開告警或案件（背景執行；IRIS 連不上不影響上面的處置）

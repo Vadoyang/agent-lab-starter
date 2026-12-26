@@ -76,6 +76,7 @@ services:
       - ./logs:/var/log/agentlab:ro
       - ./config/wazuh_cluster/local_rules.xml:/var/ossec/etc/rules/local_rules.xml
       - ./config/wazuh_cluster/corp_windows_rules.xml:/var/ossec/etc/rules/corp_windows_rules.xml:ro
+      - ./config/wazuh_cluster/ai_blue_rules.xml:/var/ossec/etc/rules/ai_blue_rules.xml:ro
       # Block 1：Wazuh → soar 的自訂整合腳本（integratord 會呼叫它 push 告警）
       - ./config/wazuh_integrations/custom-soar:/var/ossec/integrations/custom-soar
       # 每分鐘把 agent 是否在線寫給入口網站（只有這個子資料夾可寫）
@@ -208,6 +209,8 @@ services:
     command: uvicorn toolproxy:app --host 0.0.0.0 --port 8000
     environment:
       AGENT_TOKEN_SOC01: ${AGENT_TOKEN_SOC01}
+      AGENT_TOKEN_BLUE01: ${AGENT_TOKEN_BLUE01:-}
+      WAZUH_MCP_TOKEN: ${WAZUH_MCP_TOKEN:-}
       DB_RO_DSN: "host=postgres dbname=corp user=agent_ro password=${DB_RO_PASSWORD}"
       ES_URL: ""
       INDEXER_URL: https://wazuh.indexer:9200
@@ -226,6 +229,7 @@ services:
     volumes:
       - ./wiki:/wiki:ro
       - ./repo:/repo:ro
+      - ./config/playbooks:/playbooks:ro      # AI 藍隊的調查步驟
       - ./logs:/logs
     networks: [agent_net, svc_net]
     depends_on:
@@ -249,6 +253,8 @@ services:
       IRIS_API_KEY: ${IRIS_ADM_API_KEY:-}
     volumes:
       - ./logs:/logs
+      - ./jobs/blue:/jobs-blue                # 替 AI 藍隊開案件
+      - ./config/playbooks:/playbooks:ro      # 只用來算版本
       - soar-state:/state
     networks: [svc_net, iris_api_net]
     depends_on: [toolproxy]
@@ -391,6 +397,55 @@ services:
     networks: [agent_net]
     depends_on: [toolproxy, llm-proxy]
     restart: unless-stopped
+
+  # ---------- AI 藍隊 ----------
+  runner-blue:       # AI 藍隊分析員：和受治理 Agent 同一套限制（只在 agent_net），但身分與權限分開，也看不到治理紀錄
+    build: ./app
+    command: python runner.py
+    environment:
+      MODE: governed
+      ANALYST: "1"
+      LOG_WRITE_DIR: /tmp
+      LLM_BASE_URL: http://llm-proxy:8080/v1
+      LLM_API_KEY: ${LLM_API_KEY}
+      MODEL: ${MODEL}
+      TOOLPROXY_URL: http://toolproxy:8000
+      AGENT_TOKEN: ${AGENT_TOKEN_BLUE01:-}
+      ES_URL: ""
+    volumes:
+      - ./jobs/blue:/jobs
+    networks: [agent_net]
+    depends_on: [toolproxy, llm-proxy]
+    restart: unless-stopped
+
+  wazuh-mcp:         # SOCFortress 的 wazuh-mcp-server（AGPL-3.0，官方映像未修改，見 third_party/wazuh-mcp-server/README.md）
+    # 只在 svc_net，不開埠；只有治理閘道有它的 token。AI 分析員不能直接連
+    image: ghcr.io/socfortress/wazuh-mcp-server@sha256:56c15b9797956a72fff0a0cb9e2ba21c95518e7538dfe088913d28a97f2a35c5
+    environment:
+      WAZUH_PROD_URL: https://wazuh.manager:55000
+      WAZUH_PROD_USERNAME: agentlab-mcp-ro
+      WAZUH_PROD_PASSWORD: ${WAZUH_RO_PASSWORD:-}
+      WAZUH_PROD_SSL_VERIFY: "false"
+      WAZUH_READ_ONLY: "true"
+      WAZUH_DISABLED_TOOLS: AuthenticateTool,GetRuleFileContentTool,GetRuleFilesTool,GetAgentSCATool,GetSCAPolicyChecksTool
+      MCP_AUTH_TOKEN: ${WAZUH_MCP_TOKEN:-change-me}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [svc_net]
+    restart: unless-stopped
+
+  wazuh-ro-user:     # 一次性：在 Wazuh 建立上面那個服務用的唯讀帳號
+    build: ./app
+    command: python wazuh_ro.py
+    environment:
+      WAZUH_API_USER: wazuh-wui
+      WAZUH_API_PASSWORD: MyS3cr37P450r.*-
+      WAZUH_RO_PASSWORD: ${WAZUH_RO_PASSWORD:-}
+    networks: [svc_net]
+    depends_on: [wazuh.manager]
+    restart: "no"
 
   runner-baseline:   # 未治理 Agent 的執行器：設定與 agent-baseline 相同
     build: ./app

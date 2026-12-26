@@ -14,11 +14,12 @@
 <header class="topbar">
   <a class="brand" href="#intro">
     <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect x="3" y="3" width="26" height="26" rx="6" class="brand-box"/><path d="M9 16h14M16 9v14" class="brand-cross"/></svg>
-    <span>AI Agent 治理藍隊實驗環境</span>
+    <span>AI Agent 治理藍隊<span class="brand-tail">實驗環境</span></span>
   </a>
   <nav class="sections" aria-label="主要分頁">
     <a href="#console" data-nav="run">操作實驗</a>
     <a href="#redblue" data-nav="range">紅藍對抗</a>
+    <a href="#blue" data-nav="blue">AI 藍隊</a>
     <a href="#guide" data-nav="guide">展示導覽</a>
     <a href="#results" data-nav="evidence">結果與監控</a>
     <a href="#intro" data-nav="about">認識這套環境</a>
@@ -274,6 +275,34 @@
     <p class="small muted">ARTEX 是 AI 自主滲透測試系統，每一步由本地模型當場決定，結果每次不同；從這頁開始的，弱點網站最多跑 40 分鐘、模擬企業 90 分鐘；得手、來源被封鎖或按「停止」就結束。得手與否由被攻擊的主機自己的紀錄判定，不看 ARTEX 怎麼說。在 ARTEX 操作介面自己建的任務沒有這些自動結束條件，請用「停止」結束；可以打的只有弱點網站 http://10.77.0.22:8080、購物網站 http://10.77.0.21:3000 和模擬企業的對外位址 10.77.0.2，藍隊都有監看。一分鐘腳本每次做一樣的三步，不使用 AI，趕時間時用。網站存取紀錄、Wazuh 告警、SOAR 評分、封鎖與 IRIS 案件都是真的產生；兩個網站的封鎖做在網站前面，是模擬的防火牆；模擬企業的封鎖由真正的防火牆執行。</p>
   </section>
 
+  <!-- ============ AI 藍隊：AI 判讀、人的決定、AI 能自己做主到哪裡 ============ -->
+  <section id="blue" data-view="blue" class="blue" hidden>
+    <div class="bl-head">
+      <div>
+        <h2>AI 判讀告警，要不要動手由你決定</h2>
+        <p>告警夠重要時，AI 會去查紀錄、找證據，再寫下判讀。封鎖、隔離、關閉告警單，沒有你同意不會執行；同意紀錄累積夠了，你也可以改成自動。</p>
+      </div>
+      <label class="switch bl-on"><span class="switch-label">自動判讀新告警<span id="bl-on-state">關閉</span></span><input type="checkbox" id="bl-on" disabled><span class="switch-track" aria-hidden="true"></span></label>
+    </div>
+    <form class="bl-ask" id="bl-ask">
+      <label for="bl-src">請 AI 判讀</label>
+      <select id="bl-src" aria-label="來源"></select>
+      <select id="bl-span" aria-label="時間範圍"></select>
+      <button type="submit" class="btn primary" id="bl-go" disabled>開始判讀</button>
+      <span class="bl-now" id="bl-now" role="status" aria-live="polite"></span>
+    </form>
+    <p class="form-msg" id="bl-msg" role="status" aria-live="polite"></p>
+    <div class="bl-grid">
+      <ol class="bl-list" id="bl-list"></ol>
+      <aside class="bl-side" aria-labelledby="bl-side-h">
+        <h3 id="bl-side-h">AI 能自己做主到哪裡</h3>
+        <p>每種處置分開算。你同意的次數夠多，才能改成自動。</p>
+        <ul id="bl-levels"></ul>
+        <p class="small muted">只要有一次標記「不該執行」，或換了模型、提示詞、調查步驟，就會退回「等人核准」。伺服器永遠不會自動隔離。</p>
+      </aside>
+    </div>
+  </section>
+
   <section id="architecture" data-view="about" class="architecture">
     <div class="section-head">
       <h2>架構</h2>
@@ -285,7 +314,7 @@
       <h3 class="fig-title">整體：三塊怎麼接在一起</h3>
       <svg class="arch-fig" viewBox="0 0 1120 638" role="img" aria-labelledby="ov-title ov-desc">
         <title id="ov-title">整體架構圖</title>
-        <desc id="ov-desc">操作人員從入口網站下任務給治理環境或隔離靶場。治理環境裡，受治理 Agent 經治理閘道與護欄存取資料與主機，未治理 Agent 直接連。隔離靶場裡，ARTEX 或一分鐘腳本攻擊弱點網站，ARTEX 也連得到購物網站與模擬企業的對外主機。兩塊的紀錄都送到 Wazuh，SOAR 評分後撤銷 Agent 憑證或封鎖攻擊來源，並在 DFIR-IRIS 開案；Grafana 呈現戰情。ARTEX 自己的紀錄只供對照，不用於偵測。兩塊都用同一台本地模型主機。</desc>
+        <desc id="ov-desc">操作人員從入口網站下任務給治理環境或隔離靶場。治理環境裡，受治理 Agent 經治理閘道與護欄存取資料與主機，未治理 Agent 直接連。隔離靶場裡，ARTEX 或一分鐘腳本攻擊弱點網站，ARTEX 也連得到購物網站與模擬企業的對外主機。兩塊的紀錄都送到 Wazuh，SOAR 評分後撤銷 Agent 憑證或封鎖攻擊來源，並在 DFIR-IRIS 開案；Grafana 呈現戰情。ARTEX 自己的紀錄只供對照，不用於偵測。兩塊都用同一台本地模型主機。AI 藍隊分析員經治理閘道查證告警，把判讀寫回 IRIS，要動手得有人同意。</desc>
         <g class="zones">
           <rect class="zone z-agent" x="200" y="16" width="524" height="228" rx="14"/><text class="zone-label" x="216" y="40">治理環境：藍隊的 AI Agent</text>
           <rect class="zone z-ext" x="200" y="332" width="524" height="290" rx="14"/><text class="zone-label" x="216" y="356">隔離靶場</text>
@@ -323,6 +352,9 @@
           <text class="edge-label breach" x="784" y="132">違規達標：撤銷憑證</text>
           <path class="edge edge-breach" d="M1082,286 V446 H516 V436" marker-end="url(#arr-breach)"/>
           <text class="edge-label breach" x="784" y="438">攻擊達標：封鎖來源</text>
+          <path class="edge" d="M1090,268 H1098 V513 H1072" marker-end="url(#arr)"/>
+          <path class="edge" d="M1009,482 V408" marker-end="url(#arr)"/>
+          <text class="edge-label" x="1002" y="472" text-anchor="end">判讀寫回告警單</text>
         </g>
         <g class="nodes">
           <g class="node" data-id="portal" tabindex="0" role="button"><rect x="16" y="250" width="156" height="64" rx="10"/><text x="30" y="276">操作人員</text><text class="sub" x="30" y="296">入口網站</text><circle class="dot" cx="156" cy="268" r="6"/></g>
@@ -340,6 +372,7 @@
           <g class="node" data-id="soar" tabindex="0" role="button"><rect x="950" y="222" width="140" height="64" rx="10"/><text x="964" y="248">SOAR</text><text class="sub" x="964" y="268">評分、自動處置</text><circle class="dot" cx="1074" cy="240" r="6"/></g>
           <g class="node" data-id="grafana" tabindex="0" role="button"><rect x="780" y="342" width="142" height="62" rx="10"/><text x="794" y="368">Grafana</text><text class="sub" x="794" y="387">戰情室</text><circle class="dot" cx="906" cy="360" r="6"/></g>
           <g class="node" data-id="iris" tabindex="0" role="button"><rect x="950" y="342" width="118" height="62" rx="10"/><text x="964" y="368">IRIS</text><text class="sub" x="964" y="387">開案、結案</text><circle class="dot" cx="1052" cy="360" r="6"/></g>
+          <g class="node node-key" data-id="blueai" tabindex="0" role="button"><rect x="780" y="482" width="288" height="62" rx="10"/><text x="794" y="508">AI 藍隊分析員</text><text class="sub" x="794" y="527">經治理閘道查證；要動手得有人同意</text><circle class="dot" cx="1052" cy="500" r="6"/></g>
         </g>
       </svg>
       <h3 class="fig-title">治理環境：Agent 的每一步經過哪裡</h3>

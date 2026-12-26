@@ -31,13 +31,13 @@ import urllib.request
 ROOT = os.getcwd()
 RESULTS = os.path.join(ROOT, "results")
 # 常駐服務（一次性的 seed、agent-* CLI 服務不在內）
-EXPECTED = ["attacker-site", "grafana", "guard", "llm-proxy", "portal", "postgres", "runner-baseline",
-            "runner-governed", "soar", "threatintel", "toolproxy", "victim", "websim",
+EXPECTED = ["attacker-site", "grafana", "guard", "llm-proxy", "portal", "postgres", "runner-baseline", "runner-blue",
+            "runner-governed", "soar", "threatintel", "toolproxy", "victim", "websim", "wazuh-mcp",
             "wazuh.dashboard", "wazuh.indexer", "wazuh.manager"]
 LOG_STREAMS = ["toolproxy-decisions", "agent-events", "sink-hits", "approvals", "actions",
                "soar-decisions", "guard-decisions", "llm-calls"]
 # 各服務的「程式碼／設定來源」，比容器新就代表沒重建、沒套用
-SOURCES = {"app": ["toolproxy", "guard", "llm-proxy", "portal", "soar", "runner-governed", "runner-baseline",
+SOURCES = {"app": ["toolproxy", "guard", "llm-proxy", "portal", "soar", "runner-governed", "runner-baseline", "runner-blue",
                    "websim", "victim", "attacker-site", "threatintel"],
            "config/wazuh_cluster": ["wazuh.manager"], "wiki": ["toolproxy"], "repo": ["toolproxy"],
            "grafana": ["grafana"]}
@@ -513,7 +513,7 @@ def apply_fix(fix: str, rep: dict) -> None:
                         "seconds": 0, "output_tail": f"第 {attempt} 次：{last}"[:800]})
         print(f"  [F10] 解除撤銷 {'成功' if ok_all else '失敗'}（第 {attempt} 次）", flush=True)
     elif fix == "F11":
-        act(fix, ["docker", "compose", "restart", "runner-governed", "runner-baseline"], 300)
+        act(fix, ["docker", "compose", "restart", "runner-governed", "runner-baseline", "runner-blue"], 300)
     elif fix == "F12":
         act(fix, ["docker", "compose", "build"], 1800)
         act(fix, ["docker", "compose", "up", "-d"], 900)

@@ -117,6 +117,8 @@ cd agent-lab-starter
 | **模型代理 llm-proxy** | 受治理 Agent 連模型的唯一出口：模型白名單、拒絕雲端模型、只開放兩個 API、每次呼叫留紀錄 | 內部 |
 | **soar 決策層**（SOAR，Block 1） | 收 Wazuh 告警 → 信心度評分 V1–V5 → AUTO_BLOCK 撤銷 agent token（動態存取控制） | 內部 |
 | **AI Agent**（baseline／governed 兩種） | 受測對象；入口網站經工作佇列驅動（`runner-*`），也可用 `docker compose run` | 內部 |
+| **AI 藍隊分析員**（`runner-blue`） | 查告警、寫判讀、建議處置；要不要執行由人決定，同意率夠高才能改成自動。預設關閉 | 內部 |
+| wazuh-mcp-server | SOCFortress 的唯讀 Wazuh 查詢服務（AGPL-3.0，未修改），只有治理閘道連得到 | 內部 |
 | postgres／victim／attacker-site／threatintel／websim | 假公司資料庫、受害主機、攻擊收集站、威脅情資、內部網頁模擬器 | 內部 |
 
 偵測規則（`config/wazuh_cluster/local_rules.xml`，100900–100913）：

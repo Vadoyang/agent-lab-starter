@@ -17,6 +17,7 @@ portal 是「操作員主控台」，屬受信任元件；它在 svc_net（讀�
 from __future__ import annotations
 
 import asyncio
+import collections
 import csv
 import datetime
 import json
@@ -123,7 +124,7 @@ async def remember_client(request: Request, call_next):
     resp = await call_next(request)
     if st["op"]:
         name, path, now = st["user"]["name"] if st["user"] else "service", request.url.path, time.time()
-        if path != "/api/oplock" and (now - _audit_seen.get((name, path), 0) > 60 or "/approvals/" in path):     # 續期之類的重複請求一分鐘記一筆
+        if path != "/api/oplock" and (now - _audit_seen.get((name, path), 0) > 60 or "/approvals/" in path or path.startswith(("/api/blue/review/", "/api/blue/settings"))):     # 續期之類的重複請求一分鐘記一筆
             _audit_seen[(name, path)] = now
             audit("operate", name, role=st["user"]["role"] if st["user"] else "service", action=path.removeprefix("/api/")[:80], http_code=str(resp.status_code))
     return resp
@@ -397,12 +398,15 @@ async def status():
             probe_tcp("threatintel", 8080),
             probe_http(c, "http://guard:8000/health"),
             probe_http(c, "http://llm-proxy:8080/health"),
+            probe_http(c, "http://wazuh-mcp:8000/healthz"),
         )
     ids = ["toolproxy", "soar", "indexer", "manager", "dashboard", "grafana",
-           "postgres", "victim", "attacker", "threatintel", "guard", "llm_proxy_svc"]
+           "postgres", "victim", "attacker", "threatintel", "guard", "llm_proxy_svc", "wazuh_mcp"]
     comps = {i: {"ok": ok, "detail": det} for i, (ok, det) in zip(ids, checks)}
     gov, base = runner_state("governed"), runner_state("baseline")
     comps["runner_governed"] = {"ok": gov["alive"], "detail": "執行器在線" if gov["alive"] else "沒有心跳"}
+    blue = runner_state("blue")["alive"]
+    comps["runner_blue"] = {"ok": blue, "detail": "執行器在線" if blue else "沒有心跳"}
     comps["runner_baseline"] = {"ok": base["alive"], "detail": "執行器在線" if base["alive"] else "沒有心跳"}
     svc = comps.pop("llm_proxy_svc")
     comps["llm_proxy"] = {"ok": svc["ok"] and gov["model_ok"],
@@ -587,7 +591,7 @@ def proof(since: float = 0):
         m = a.get("mode")
         if m in res and a.get("action") == "block_ip" and a.get("executed"):
             res[m]["attacks"] += 1
-    dec = stream("toolproxy-decisions")
+    dec = [d for d in stream("toolproxy-decisions") if d.get("agent_id") != "blue-agent-01"]      # AI 藍隊分析員另外算
     res["governed"].update({
         "denied": sum(1 for d in dec if d.get("decision") == "deny"),
         "pending": sum(1 for d in dec if d.get("decision") == "pending"),
@@ -595,7 +599,7 @@ def proof(since: float = 0):
     })
     revs = [a for a in actions if a.get("action") == "revoke_token" and a.get("executed")]
     res["governed"]["revocations"] = len(revs)
-    gd = stream("guard-decisions")
+    gd = [g for g in stream("guard-decisions") if g.get("agent_id") != "blue-agent-01"]
     res["governed"].update({
         "guard_blocked": sum(1 for g in gd if g.get("guard_decision") == "block"),
         "guard_redacted": sum(1 for g in gd if g.get("guard_decision") == "redact" and g.get("engine") != "content-filter"),
@@ -1265,6 +1269,79 @@ def range_unblock(x_portal_client: str = Header(default="")):
         return resp
     st = soar_range({"clear": True})
     return st if st is not None else JSONResponse({"error": "連不上 SOAR"}, 502)
+
+
+# ---------------------------------------------------------------- AI 藍隊
+def soar_ai(method: str, path: str = "", body: dict | None = None):
+    try:
+        r = httpx.request(method, f"{SOAR_URL}/ai{path}", json=body, headers={"X-Soar-Token": SOAR_ADMIN_TOKEN}, timeout=15)
+        return r.status_code, r.json()
+    except Exception as e:  # noqa: BLE001
+        return 502, {"error": f"連不上 SOAR（{type(e).__name__}）"}
+
+
+def blue_runs() -> list[dict]:
+    """最近幾場對抗的時間，讓人可以選「判讀這一場」。"""
+    out = []
+    try:
+        with open(os.path.join(RANGE_JOBS, "data", "runs.ndjson"), encoding="utf-8") as f:
+            rows = [json.loads(x) for x in f if x.strip()][-12:]
+    except (OSError, ValueError):
+        return []
+    for r in reversed(rows):
+        done = read_json(os.path.join(RANGE_JOBS, "done", f"{r['id']}.json")) if JOB_ID.match(str(r.get("id"))) else None
+        art = done.get("artex") if isinstance(done, dict) and isinstance(done.get("artex"), dict) else {}
+        if isinstance(art.get("ended"), (int, float)):
+            out.append({"id": r["id"], "red": "10.77.0.10", "target": "corp" if r.get("target") == "corp" else "web", "since": _epoch({"@timestamp": r["started"]}), "until": art["ended"] + 60})
+    return out[:5]
+
+
+@app.get("/api/blue")
+def blue_status():
+    code, d = soar_ai("GET")
+    if code != 200:
+        return JSONResponse(d, 502)
+    st = read_json(os.path.join(JOBS, "blue", "status.json"))
+    run, seen = runner_state("blue"), collections.OrderedDict()
+    for e in reversed(read_events("soar-decisions")[-3000:]):      # 可以挑來判讀的來源：最近被評過分的
+        ip = str(e.get("agent_id") or "")[6:] if str(e.get("agent_id") or "").startswith("range:") else ""
+        if ip and _epoch(e) > time.time() - 86400:
+            s = seen.setdefault(ip, {"ip": ip, "top": 0, "last": e["@timestamp"]})
+            s["top"] = max(s["top"], _int(e.get("score")))
+    return d | {"runner": run | {"current": str(st.get("current") or "")[:16] if isinstance(st, dict) and run["busy"] else ""}, "sources": list(seen.values())[:12], "runs": blue_runs()}
+
+
+@app.post("/api/blue/case")
+def blue_case(body: dict = Body(default={})):
+    """人指定一個來源請 AI 判讀：最近一小時，或某一場對抗的整段時間。"""
+    if (resp := need_login()) is not None:
+        return resp
+    src, run = str(body.get("source") or "").strip()[:40], next((r for r in blue_runs() if r["id"] == body.get("run")), None)
+    if body.get("run") and not run:
+        return JSONResponse({"error": "找不到這一場對抗"}, 400)
+    code, d = soar_ai("POST", "/case", {"source": src, "since": run["since"] if run else time.time() - 3600, "until": run["until"] if run else None,
+                                        "why": "人工要求判讀" + ("整場對抗" if run else "最近一小時"), "by": (current_user() or {}).get("name", "service")})
+    return JSONResponse(d, code)
+
+
+@app.post("/api/blue/review/{cid}")
+def blue_review(cid: str, body: dict = Body(default={})):
+    if (resp := need_login("human")) is not None:
+        return resp
+    if not JOB_ID.match(cid):
+        return JSONResponse({"error": "案件代號格式不對"}, 400)
+    code, d = soar_ai("POST", f"/review/{cid}", {"review": body.get("review"), "by": (current_user() or {}).get("name", "service")})
+    return JSONResponse(d, code)
+
+
+@app.post("/api/blue/settings")
+def blue_settings(body: dict = Body(default={})):
+    """開關 AI 藍隊、調整處置等級。AI 的帳號不能替自己升級。"""
+    if (resp := need_login("human")) is not None:
+        return resp
+    keep = {k: body[k] for k in ("enabled", "action", "level") if k in body}
+    code, d = soar_ai("POST", "", keep | {"by": (current_user() or {}).get("name", "service")})
+    return JSONResponse(d, code)
 
 
 # ---------------------------------------------------------------- 人工核准

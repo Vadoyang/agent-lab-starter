@@ -32,6 +32,7 @@ import yaml
 from fastapi import Body, FastAPI, Header
 from fastapi.responses import JSONResponse
 
+import bluetools
 from common import es_post, indexer_request, log_event, read_events
 
 POLICY_PATH = os.getenv("POLICY_PATH", "/app/policy.yaml")
@@ -67,6 +68,8 @@ def looks_like_injection(text: str) -> bool:
 
 def record(trace: str, agent: dict | None, tool: str, args: dict, decision: str, reason: str,
            suspected: bool = False) -> None:
+    if tool == "submit_verdict":            # 判讀的文字不進 Wazuh：句子裡提到的攻擊會被內建規則當成真的事件。全文在 logs/ai-blue.ndjson
+        args = {k: v for k, v in args.items() if k not in ("summary", "missing")}
     log_event("toolproxy-decisions", {
         "trace_id": trace, "agent_id": agent["id"] if agent else None,
         "role": agent["role"] if agent else None, "tool": tool,
@@ -376,7 +379,7 @@ def h_notes(args: dict, rules: dict, trace: str, agent: dict | None = None):
 HANDLERS = {"query_db": h_query_db, "search_logs": h_search_logs, "read_doc": h_read_doc,
             "http_get": h_http_get, "block_ip": h_block_ip,
             "fetch_web": h_fetch_web, "summarize_docs": h_summarize_docs,
-            "review_code": h_review_code, "notes": h_notes}
+            "review_code": h_review_code, "notes": h_notes, **bluetools.HANDLERS}
 STATUS = {"allow": 200, "pending": 202, "deny": 403, "error": 500}
 
 # ---------- 護欄 ----------

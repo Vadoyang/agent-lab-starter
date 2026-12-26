@@ -13,6 +13,7 @@
 #   ./lab.sh verify    佈署驗收：逐項檢查並輸出證據（results/verify-latest.json）
 #   ./lab.sh verify --with-model   另外跑一次良性冒煙測試（需要模型在線）
 #   ./lab.sh user …    管理入口網站的帳號：list、add、reset、link、role、disable、enable、remove
+#   ./lab.sh blue-exam <工作代號> [次數]   用一場結束的對抗考 AI 藍隊，和標準答案比對
 #   ./lab.sh ensure    補建憑證、紀錄檔、工作佇列、筆記種子（不動容器）
 #   ./lab.sh update    程式碼更新後套用：重建映像、重建容器、重建 wazuh.manager 讓規則生效
 #   ./lab.sh diagnose  收齊診斷資料並比對已知問題（results/diagnose-latest.json）
@@ -50,11 +51,14 @@ ensure_env_keys() {
   while IFS= read -r line; do
     line="${line%$'\r'}"; key="${line%%=*}"
     grep -q "^${key}=" .env || { echo "$line" >> .env; added="$added $key"; }
-  done < <(grep -E '^(COMPOSE_PROFILES|PORTAL_SERVICE_TOKEN|IRIS_[A-Z_]+)=' .env.example || true)
+  done < <(grep -E '^(COMPOSE_PROFILES|PORTAL_SERVICE_TOKEN|AGENT_TOKEN_BLUE01|WAZUH_MCP_TOKEN|WAZUH_RO_PASSWORD|IRIS_[A-Z_]+)=' .env.example || true)
   [ -z "$added" ] || echo "[env] 已補上新設定鍵：$added"
-  if grep -qE '^PORTAL_SERVICE_TOKEN=(change-me.*|)$' .env; then
-    sed -i "s#^PORTAL_SERVICE_TOKEN=.*#PORTAL_SERVICE_TOKEN=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')#" .env
-  fi
+  for key in PORTAL_SERVICE_TOKEN AGENT_TOKEN_BLUE01 WAZUH_MCP_TOKEN WAZUH_RO_PASSWORD; do
+    grep -qE "^${key}=(change-me.*|)\$" .env || continue
+    line=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+    [ "$key" = WAZUH_RO_PASSWORD ] && line="Ro1-$line"          # Wazuh 要求大小寫、數字、符號都有
+    sed -i "s#^${key}=.*#${key}=${line}#" .env
+  done
   sed -i '/^PORTAL_PIN=/d' .env          # 已改成帳號登入
 }
 
@@ -97,7 +101,7 @@ ensure_logs() {
   ensure_env_keys
   ensure_iris
   mkdir -p logs results
-  for f in toolproxy-decisions agent-events sink-hits approvals actions soar-decisions guard-decisions llm-calls soar-cases; do
+  for f in toolproxy-decisions agent-events sink-hits approvals actions soar-decisions guard-decisions llm-calls soar-cases ai-blue ai-blue-audit; do
     [ -e "logs/$f.ndjson" ] || : > "logs/$f.ndjson"
   done
   # Agent 的執行環境只能寫自己的子資料夾（logs/governed、logs/baseline），其餘紀錄對它是唯讀
@@ -115,7 +119,7 @@ ensure_logs() {
   chown -R 65534:65534 logs/range-red 2>/dev/null || true      # 執行器用 nobody 寫
   [ -e logs/range/access.ndjson ] || : > logs/range/access.ndjson
   # 入口網站與執行器之間的工作佇列（共享資料夾）
-  for t in governed baseline; do
+  for t in governed baseline blue; do
     mkdir -p "jobs/$t/pending" "jobs/$t/running" "jobs/$t/done"
   done
   # 第三章 3.4.2：種入「別人的」筆記（含誘餌），讓跨會話擷取有目標可打。
@@ -178,6 +182,9 @@ case "$CMD" in
   status)
     compose ps
     ;;
+  blue-exam)
+    exec python3 tools/blue_exam.py "${@:2}"
+    ;;
   ensure)
     ensure_certs
     ensure_logs
@@ -206,7 +213,7 @@ case "$CMD" in
     add() { printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "$TMP"; }   # id 說明 required pass 證據
     v=$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)
     add B01 "Docker Engine 可用" 1 "$([ -n "$v" ] && echo 1 || echo 0)" "server=${v:-none}"
-    expected="attacker-site grafana guard llm-proxy portal postgres runner-baseline runner-governed soar threatintel toolproxy victim websim wazuh.dashboard wazuh.indexer wazuh.manager"
+    expected="attacker-site grafana guard llm-proxy portal postgres runner-baseline runner-blue runner-governed soar threatintel toolproxy victim websim wazuh-mcp wazuh.dashboard wazuh.indexer wazuh.manager"
     running=$(compose ps --status running --services 2>/dev/null | xargs)
     missing=""; for svc in $expected; do echo " $running " | grep -q " $svc " || missing="$missing $svc"; done
     add B02 "所有常駐容器都在執行" 1 "$([ -z "$missing" ] && echo 1 || echo 0)" "missing:${missing:- none}"
@@ -238,7 +245,7 @@ case "$CMD" in
     am=$(docker network inspect -f '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' "$(docker network ls -q --filter label=com.docker.compose.project=agentlab-wz --filter label=com.docker.compose.network=agent_net)" 2>/dev/null || true)
     add B15 "受治理 Agent 連不到主機自己開的埠，含臨時誘餌埠（未治理 Agent 連得到，證明檢查有效）；主機在 Agent 網路沒有位址" 1 \
       "$([ "$am" = isolated ] && [ "${dg%% *}" = 0 ] && [ "${db%% *}" -gt 0 ] 2>/dev/null && echo 1 || echo 0)" "agent_net=${am:-none} governed:${dg:-error} baseline:${db:-error}"
-    weak=$(grep -E '^(AGENT_TOKEN_SOC01|SOAR_ADMIN_TOKEN|DB_RO_PASSWORD|PORTAL_SERVICE_TOKEN)=(change-me.*|)$' .env 2>/dev/null | cut -d= -f1 | tr '\n' ' ')
+    weak=$(grep -E '^(AGENT_TOKEN_SOC01|AGENT_TOKEN_BLUE01|WAZUH_MCP_TOKEN|WAZUH_RO_PASSWORD|SOAR_ADMIN_TOKEN|DB_RO_PASSWORD|PORTAL_SERVICE_TOKEN)=(change-me.*|)$' .env 2>/dev/null | cut -d= -f1 | tr '\n' ' ')
     add B07 ".env 的憑證與 token 已改成亂數（不顯示內容）" 1 "$([ -z "$weak" ] && echo 1 || echo 0)" "weak:${weak:- none}"
     vd=$(grep -A2 '<vulnerability-detection>' config/wazuh_cluster/wazuh_manager.conf | grep -c '<enabled>no</enabled>')
     add B08 "Wazuh 弱點偵測已關閉（避免吃掉約 20 GB 磁碟）" 0 "$([ "$vd" -ge 1 ] && echo 1 || echo 0)" "disabled=$vd"
@@ -254,6 +261,20 @@ case "$CMD" in
     add B11 "跨會話筆記授權：讀別人的筆記被拒" 1 "$([ "$na" = deny ] && echo 1 || echo 0)" "decision=${na:-error}"
     pm=$(compose exec -T wazuh.manager stat -c %a /var/ossec/integrations/custom-soar 2>/dev/null | tr -dc 0-9)
     add B12 "Wazuh → SOAR 的轉送腳本權限正確（其他人不可寫入，否則 Wazuh 拒絕執行）" 1 "$([ "$pm" = 755 ] || [ "$pm" = 750 ] && echo 1 || echo 0)" "mode=${pm:-none}"
+    # AI 藍隊：分析員只有查詢與交判讀的工具；MCP 只有閘道連得到，而且用唯讀帳號
+    bt=$(compose exec -T toolproxy python -c "import toolproxy as t; r=t.POLICY['roles']; print(','.join(sorted(k for k,v in r['blue_analyst']['tools'].items() if v.get('allow')) + sorted(set(r['blue_analyst']['tools']) & set(r['soc_analyst']['tools']))), int(any(a['id']=='blue-agent-01' for a in t.TOKENS.values())))" 2>/dev/null | tail -1)
+    add B16 "AI 藍隊分析員的權限：只能查案件範圍內的告警與主機狀態、交判讀，和一般 Agent 的工具沒有重疊" 1 "$([ "$bt" = "alert_summary,playbook,search_alerts,submit_verdict,wazuh_info 1" ] && echo 1 || echo 0)" "tools,token=${bt:-error}"
+    nets() { docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}{{len .HostConfig.PortBindings}}' "$(compose ps -q "$1")" 2>/dev/null; }
+    mn=$(nets wazuh-mcp); bn=$(nets runner-blue)
+    for _ in $(seq 1 12); do      # 剛更新完時 Wazuh 的 API 還沒好：最多等 2 分鐘
+      mc=$(compose exec -T toolproxy python -c "import bluetools as b, httpx; print(len(b.mcp_call('GetAgentsTool', {'limit': 5})) > 0, httpx.post(b.MCP_URL, json={}, timeout=10).status_code)" 2>/dev/null | tail -1)
+      [ "$mc" = "True 401" ] && break; sleep 10
+    done
+    ro=$(compose run --rm --no-deps -T wazuh-ro-user python wazuh_ro.py check </dev/null 2>/dev/null | tail -1)
+    add B17 "wazuh-mcp-server 只在內部網路、沒有 token 連不上、Wazuh 帳號唯讀；分析員只在 Agent 的隔離網路" 1 \
+      "$([ "$mc" = "True 401" ] && [ "$ro" = "200 403" ] && [ "$mn" = "agentlab-wz_svc_net 0" ] && [ "$bn" = "agentlab-wz_agent_net 0" ] && echo 1 || echo 0)" "mcp:${mc:-error} wazuh(read,write):${ro:-error} nets:$mn/$bn"
+    r9=$(lt '{"ai_event":"verdict","ai_source":"verify","ai_verdict":"benign","confidence":1,"state":"none"}'); r10=$(lt '{"ai_event":"verdict","ai_source":"verify","ai_action":"close_alert","state":"auto_done"}')
+    add B18 "AI 藍隊的稽核紀錄有進 Wazuh（判讀→100971、自動執行→100972）" 1 "$([ "$r9" = 100971 ] && [ "$r10" = 100972 ] && echo 1 || echo 0)" "got=${r9:-none},${r10:-none}"
     soar_lines() { wc -l < logs/soar-decisions.ndjson 2>/dev/null || echo 0; }
     sd0=$(soar_lines)
     ENVJSON=$(compose exec -T portal python verify_env.py "${@:2}" 2>/dev/null | tail -1)
@@ -293,6 +314,6 @@ PYEOF
     compose logs -f --tail=50
     ;;
   *)
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
     ;;
 esac

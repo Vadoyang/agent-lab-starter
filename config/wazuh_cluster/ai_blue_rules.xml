@@ -1,0 +1,30 @@
+<!-- AI 藍隊的稽核紀錄：AI 判讀了什麼、誰核准或否決、處置等級怎麼變。
+     只供查詢與戰情室。不加 agentlab 群組，不會送回 SOAR，也不影響評分。
+     讀的是 ai-blue-audit.ndjson，裡面沒有任何文字說明；判讀的全文在 ai-blue.ndjson，Wazuh 不讀。 -->
+<group name="ai_blue,">
+  <rule id="100970" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="ai_event">^case$|^switch$</field>
+    <description>ai-blue: $(by) $(ai_event) $(ai_source)</description>
+  </rule>
+  <rule id="100971" level="3">
+    <decoded_as>json</decoded_as>
+    <field name="ai_event">^verdict$</field>
+    <description>ai-blue: AI 判讀 $(ai_source) 為 $(ai_verdict)（把握 $(confidence)%）</description>
+  </rule>
+  <rule id="100972" level="8">
+    <if_sid>100971</if_sid>
+    <field name="state">^auto_</field>
+    <description>ai-blue: AI 自動執行 $(ai_action)，對象 $(ai_source)（$(state)）</description>
+  </rule>
+  <rule id="100973" level="5">
+    <decoded_as>json</decoded_as>
+    <field name="ai_event">^review$</field>
+    <description>ai-blue: $(by) 對 AI 建議的 $(ai_action) 表示 $(review)</description>
+  </rule>
+  <rule id="100974" level="7">
+    <decoded_as>json</decoded_as>
+    <field name="ai_event">^level$</field>
+    <description>ai-blue: $(ai_action) 的處置等級改成 $(level)（$(by)）</description>
+  </rule>
+</group>

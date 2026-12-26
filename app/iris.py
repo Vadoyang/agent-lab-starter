@@ -110,7 +110,7 @@ def _on_decision(decision: dict, result: dict) -> None:
             return
         try:
             rng = agent.startswith("range:")
-            title = (f"[range] 靶場攻擊來源已自動封鎖：{agent[6:]}" if rng and action == "AUTO_BLOCK"
+            title = decision.get("title") or (f"[range] 靶場攻擊來源已自動封鎖：{agent[6:]}" if rng and action == "AUTO_BLOCK"
                      else f"[agentlab] SOAR 自動斷線：{agent}" if action == "AUTO_BLOCK"
                      else f"[agentlab] 請 SOC 檢視：{agent}（規則 {rule}，{decision.get('score')} 分）")
             alert_id = _alert(title, _describe(decision, result), "critical" if action == "AUTO_BLOCK" else "medium",
@@ -124,7 +124,7 @@ def _on_decision(decision: dict, result: dict) -> None:
             case = _post(f"/alerts/escalate/{alert_id}", {
                 "case_title": (f"[range] 靶場攻擊：{agent[6:]}" if rng else f"[agentlab] {agent} 違規後自動斷線"),
                 "case_tags": "range,redblue,auto_block" if rng else "agentlab,soar,auto_block",
-                "note": "紅藍對抗演練：SOAR 依評分封鎖了攻擊來源。在入口網站按「解除封鎖」後，案件會自動結案。" if rng else "SOAR 依信心度評分撤銷了這個 Agent 的憑證。操作員確認後在入口網站按「恢復連線」，案件會自動結案。",
+                "note": decision.get("note") or "紅藍對抗演練：SOAR 依評分封鎖了攻擊來源。在入口網站按「解除封鎖」後，案件會自動結案。" if rng else "SOAR 依信心度評分撤銷了這個 Agent 的憑證。操作員確認後在入口網站按「恢復連線」，案件會自動結案。",
                 "import_as_event": True, "iocs_import_list": [], "assets_import_list": []})
             case_id = int(case.get("case_id") or 0)
             st["cases"][agent] = {"case_id": case_id, "alert_id": alert_id, "opened": _now(), "opened_ts": time.time(),
@@ -139,6 +139,51 @@ def on_decision(decision: dict, result: dict) -> None:
     """SOAR 做完決定後呼叫。立刻返回；IRIS 的呼叫在背景進行。"""
     if ENABLED:
         threading.Thread(target=_on_decision, args=(dict(decision), dict(result)), daemon=True).start()
+
+
+# ---------- AI 藍隊：把判讀寫回同一張告警單，或關閉、重新打開 ----------
+def _tickets(agent: str, since: str) -> list[int]:
+    """這個來源從某個時間之後開過的告警單。"""
+    out = []
+    for e in read_events("soar-cases"):
+        if e.get("case_event") == "alert" and e.get("agent_id") == agent and str(e.get("@timestamp", "")) >= str(since) and e.get("iris_alert_id"):
+            out.append(int(e["iris_alert_id"]))
+    return out[-30:]
+
+
+def _id(kind: str, key: str, name: str) -> int:
+    """狀態的編號依安裝而定，用名稱查。"""
+    r = httpx.get(f"{IRIS_URL}/manage/{kind}/list", timeout=10, verify=False, headers={"Authorization": f"Bearer {IRIS_API_KEY}"})
+    return next(int(x[f"{key}_id"]) for x in r.json()["data"] if x[f"{key}_name"] == name)
+
+
+def _update(agent: str, since: str, body: dict) -> int:
+    n = 0
+    for i in _tickets(agent, since) if ENABLED else []:
+        try:
+            _post(f"/alerts/update/{i}", body)
+            n += 1
+        except Exception as e:  # noqa: BLE001
+            _log("error", agent_id=agent, step="update", iris_alert_id=i, detail=f"{type(e).__name__}: {e}"[:200])
+    return n
+
+
+def note_alerts(agent: str, since: str, text: str) -> int:
+    return _update(agent, since, {"alert_note": text})
+
+
+def close_alerts(agent: str, since: str, text: str) -> int:
+    try:
+        ids = {"alert_status_id": _id("alert-status", "status", "Closed"), "alert_resolution_status_id": _id("alert-resolutions", "resolution_status", "False Positive")} if ENABLED else {}
+    except Exception as e:  # noqa: BLE001
+        _log("error", agent_id=agent, step="close_alert", detail=f"{type(e).__name__}: {e}"[:200])
+        return 0
+    return _update(agent, since, ids | {"alert_note": text})
+
+
+def reopen_alerts(agent: str, since: str) -> str:
+    n = _update(agent, since, {"alert_status_id": STATUS_NEW})
+    return f"已重新打開 {n} 張告警單"
 
 
 def sync_once() -> None:

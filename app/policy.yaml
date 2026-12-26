@@ -6,8 +6,20 @@ agents:
   - id: soc-agent-01            # Agent 身分
     token_env: AGENT_TOKEN_SOC01  # 憑證放在這個環境變數（.env），不寫死在檔案裡
     role: soc_analyst
+  - id: blue-agent-01           # AI 藍隊分析員：判讀靶場的告警
+    token_env: AGENT_TOKEN_BLUE01
+    role: blue_analyst
 
 roles:
+  blue_analyst:                 # 只能查「這個案件」的告警與主機狀態；沒有任何會改變環境的工具
+    tools:
+      alert_summary: {allow: true, max_rows: 25}
+      search_alerts: {allow: true, max_hits: 12}
+      playbook: {allow: true}
+      wazuh_info:               # 經 wazuh-mcp-server。它還有別的工具（讀規則檔、設定檢核），沒列在這裡的一律不能用
+        allow: true
+        allowed: [agent, processes, ports, packages, rule]
+      submit_verdict: {allow: true}
   soc_analyst:
     tools:
       query_db:
