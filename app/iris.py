@@ -141,6 +141,19 @@ def on_decision(decision: dict, result: dict) -> None:
         threading.Thread(target=_on_decision, args=(dict(decision), dict(result)), daemon=True).start()
 
 
+def product_alert(title: str, text: str, sev: str, ref: str, content: dict) -> dict:
+    """PSIRT：產品用的套件有新的已知弱點。和攻擊無關，不評分、不處置。"""
+    if not ENABLED:
+        return {"ok": False, "detail": "IRIS 沒有啟用"}
+    try:
+        aid = _alert(title, text, sev, f"{ref}-{int(time.time())}", "psirt,product", content)
+    except Exception as e:  # noqa: BLE001
+        _log("error", agent_id=ref, step="psirt", detail=f"{type(e).__name__}: {e}"[:200])
+        return {"ok": False, "detail": "IRIS 沒有回應"}
+    _log("alert", agent_id=ref, iris_alert_id=aid)
+    return {"ok": True, "id": aid}
+
+
 # ---------- AI 藍隊：把判讀寫回同一張告警單，或關閉、重新打開 ----------
 def _tickets(agent: str, since: str) -> list[int]:
     """這個來源從某個時間之後開過的告警單。"""

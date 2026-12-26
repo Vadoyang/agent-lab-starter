@@ -352,6 +352,14 @@ def _start_iris():
     iris.start()
 
 
+@app.post("/psirt")
+def psirt(body: dict = Body(default={}), x_soar_token: str = Header(default="")):
+    """產品掃描到新的已知弱點（./range.sh psirt）：在 IRIS 開一張告警單，由人指派與追蹤。"""
+    if not SOAR_ADMIN_TOKEN or not hmac.compare_digest(x_soar_token.encode(), SOAR_ADMIN_TOKEN.encode()):
+        return JSONResponse({"error": "unauthorized"}, 401)
+    return iris.product_alert(str(body.get("title")), str(body.get("text")), str(body.get("severity")), str(body.get("ref"))[:60], body.get("content") or {})
+
+
 @app.get("/health")
 def health():
     return {"ok": True, "auto_block": AUTO_BLOCK, "notify": NOTIFY, "iris": iris.health()}

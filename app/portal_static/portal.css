@@ -527,6 +527,7 @@ body.presenting { padding-bottom: 230px; }
   .where .proves { white-space: normal; }
   .where tbody th, .where td.now { width: auto; }
   .res-table tr.grp { padding: 0; }
+  .res-table td:empty { display: none; }
   .res-table tr.grp th { padding: 6px 14px; }
   .cell b, .cell .r { display: inline; margin-right: 6px; }
   .cell .err { display: block; }

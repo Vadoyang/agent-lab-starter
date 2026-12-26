@@ -644,6 +644,13 @@ def verify_report():
             "failed_required": latest.get("failed_required") or [], "checks": checks, "history": hist}
 
 
+@app.get("/api/psirt")
+def psirt():
+    """最近一次產品弱點掃描（./range.sh psirt 寫的）。"""
+    d = read_json(os.path.join(RESULTS, "psirt", "latest.json"))
+    return {"ok": True, **{k: v for k, v in d.items() if k != "ticketed"}} if isinstance(d, dict) else {"ok": False}
+
+
 def _int(x) -> int:
     try:
         return int(str(x).strip() or 0)

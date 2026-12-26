@@ -7,6 +7,7 @@
      /api/cases    考卷題目（只有標題，不含題目原文）
      /api/verify   最近一次佈署驗收報告與歷次結果                           （每 30 秒）
      /api/results  考卷批次結果（三種條件的對照）                           （每 30 秒）
+     /api/psirt    最近一次產品弱點掃描                                     （每 60 秒）
      /api/run      送出工作；/api/jobs/... 查結果（每 1.5 秒）
      /api/stream   即時事件（SSE）
 */
@@ -30,6 +31,7 @@
     stats: null,
     verify: null,            // /api/verify
     results: null,           // /api/results
+    psirt: null,             // /api/psirt
     cases: null,             // /api/cases
     lastChecks: null,        // 本場在操作台做過的網路隔離檢查
     resModel: null,          // 實驗結果區選的模型
@@ -140,6 +142,9 @@
     rangeui: { zone: "range", name: "ARTEX 介面轉接", sw: "Python（只開在 127.0.0.1:8445）", rules: [],
       desc: "把 ARTEX 自己的操作介面接到實驗主機的瀏覽器。只轉送到 ARTEX，區網其他電腦打不開；登入要從入口網站取得只能用一次、60 秒內有效的通行碼。",
       range: "artex" },
+    product: { zone: "range", name: "Parcelly（PSIRT 示範產品）", sw: "SOCFortress appva-demo-app，MIT", rules: [1],
+      desc: "故意使用有弱點的舊套件，用來練習產品弱點管理：盤點套件、比對弱點、排修補順序、在 IRIS 開單。掃描時不連網，產品內容不會送出去。它在自己的隔離網路，ARTEX 連不到；執行 ./range.sh psirt 才會啟動。",
+      status: ["product"] },
   };
   const RULE_NAME = { 1: "鐵律一", 2: "鐵律二" };
   const RULE_LABELS = {
@@ -1309,6 +1314,33 @@
     renderResults();
     renderGuide();
   }
+  async function pollPsirt() {
+    try { state.psirt = await api("/api/psirt"); } catch { state.psirt = { ok: false, detail: "讀不到掃描結果（入口網站後端沒有回應）" }; }
+    renderPsirt();
+    renderGuide();
+  }
+  // 產品弱點：最近一次掃描，先修的排前面
+  function renderPsirt() {
+    const d = state.psirt, box = $("#psirt-body"), run = "<code class=\"nw\">./range.sh psirt</code>";
+    if (!d.ok) { box.innerHTML = `<p class="notice">${esc(d.detail || "還沒有掃描過")}。在 WSL 的安裝資料夾執行 ${run}，第一次要下載約 250 MB。</p>`; return; }
+    const SEV = { Critical: ["bad", "嚴重"], High: ["bad", "高"], Medium: ["warn", "中"], Low: ["", "低"] }, k = d.key, ps = arr(d.packages);
+    const row = (p) => {
+      const [cls, sev] = SEV[p.severity] || ["", p.severity];
+      const note = [p.kev ? "<b>已有人實際利用</b>" : "", p.direct ? "" : "由別的套件帶進來", p.unfixed && p.fix ? `${Number(p.unfixed)} 個沒有列出修補版` : ""].filter(Boolean).join("，");
+      return `<tr><th scope="row">${esc(p.name)}</th><td data-label="版本">${esc(p.version)} → ${p.fix ? `<b>${esc(p.fix)}</b>` : "沒有列出修補版"}</td>` +
+        `<td class="cell ${cls}" data-label="最嚴重"><b>${esc(sev)}</b></td><td data-label="弱點">${arr(p.vulns).length} 個</td><td data-label="說明">${note}</td></tr>`;
+    };
+    const table = (xs) => `<div class="table-scroll"><table class="res-table"><thead><tr><th scope="col">套件</th><th scope="col">現在的版本 → 升到</th><th scope="col">最嚴重</th><th scope="col">弱點</th><th scope="col">說明</th></tr></thead><tbody>${xs.map(row).join("")}</tbody></table></div>`;
+    const ex = k ? arr(k.extra) : [], late = ex.every((x) => x.published && x.published > k.date), names = ex.map((x) => x.name).join("、");
+    const cmp = !k ? `產品改過（${esc(arr(d.product.changed).join("、"))}），不和標準答案比對。`
+      : `和原作者 ${esc(k.date)} 列的清單比對：${k.expected} 個套件${k.missed.length ? `找到 ${k.found} 個，漏掉 ${esc(k.missed.join("、"))}` : "全部找到"}。` +
+        (ex.length ? `清單以外多出 ${ex.length} 個（${esc(names)}）${late ? "，弱點都是那天之後才公布的" : ""}。` : "");
+    box.innerHTML = `<p>用到 ${Number(d.components)} 個套件，<b>${Number(d.vulnerable)} 個有已知弱點</b>。${cmp}</p>` +
+      (arr(d.gone).length ? `<p>和上次相比，不再有已知弱點：${esc(d.gone.join("、"))}。</p>` : "") +
+      table(ps.slice(0, 10)) + (ps.length > 10 ? `<details class="res-files"><summary>其餘 ${ps.length - 10} 個</summary>${table(ps.slice(10))}</details>` : "") +
+      `<p class="small muted">順序依嚴重程度與被利用的機率（EPSS）排，已有人實際利用的排最前面。這裡只看套件版本；產品用不用得到有弱點的功能，要由人確認。</p>` +
+      `<p class="small muted">${esc(fmtTime(d.time))} 掃描，弱點資料庫 ${esc(String(d.db_built).slice(0, 10))}。IRIS：${esc(d.ticket)}。再掃一次：${run}</p>`;
+  }
   const verifyCheck = (id) => (state.verify && state.verify.ok ? state.verify.checks.find((c) => c.id === id) : null) || null;
   function checksSummary(ids) {
     if (!state.verify) return { text: "讀取中…", cls: "" };
@@ -1636,6 +1668,9 @@
     const rb = s && s.components.runner_blue;
     rows.push({ what: "AI 藍隊：AI 判讀告警，人決定要不要動手", proves: "鐵律二；AI 的自動權限要掙來", where: a("#blue", "AI 藍隊"),
       now: rb ? { text: rb.ok ? "分析員在線" : `離線（${why(rb.detail)}）`, cls: rb.ok ? "ok" : "bad" } : null });
+    const ps = state.psirt;
+    rows.push({ what: "產品弱點管理（PSIRT 案例）", proves: "產品的弱點查得出來、排得出先後", where: a("#psirt", "產品弱點"),
+      now: ps ? (ps.ok ? { text: `${ps.vulnerable} 個套件有已知弱點・${fmtTime(ps.time)}`, cls: ps.key && ps.key.missed.length ? "bad" : "ok" } : { text: "還沒有掃描過", cls: "warn" }) : null });
     rows.push({ what: "研究資料：攻擊、連線、告警、處置", proves: "過程可以重新分析", where: `${a("#redblue", "紅藍對抗")}的「下載研究資料」（要登入）`, now: rg ? { text: "zip 內附欄位說明與使用限制" } : null });
     const gf = s && s.components.grafana;
     rows.push({ what: "Grafana 戰情室", proves: "看得見（大螢幕）", where: `${a("#monitoring", "監控")}（內嵌）；${ext(state.dash ? `${state.dash}?orgId=1&kiosk&refresh=10s` : "", "全螢幕開啟")}`,
@@ -2223,7 +2258,7 @@
     await loadConfig();
     await loadMe();
     setInterval(loadMe, 60000);
-    pollStatus(); pollProof(); pollStats(); pollVerify(); pollResults();
+    pollStatus(); pollProof(); pollStats(); pollVerify(); pollResults(); pollPsirt();
     loadCases();
     await loadRecent();
     startStream();
@@ -2234,6 +2269,7 @@
     setInterval(pollStats, 8000);
     setInterval(pollVerify, 30000);
     setInterval(pollResults, 30000);
+    setInterval(pollPsirt, 60000);
     // 重新整理頁面時，若剛才在展示中，回到同一步
     const saved = store.get("present_idx", "session");
     if (saved !== null && saved !== "") present(Number(saved));

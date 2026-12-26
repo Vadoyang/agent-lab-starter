@@ -39,6 +39,8 @@ CLAUDE.local.md
 /range/secrets.env
 /data/range-vm/
 /data/range-archive/
+# PSIRT 案例：產品原始碼（從原作者取得）與弱點資料庫
+/data/product/
 
 # Claude Code 操作稽核紀錄
 /ai-audit/

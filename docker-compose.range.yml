@@ -226,7 +226,40 @@ services:
     mem_limit: 6g
     networks: {corp_net: {ipv4_address: 10.77.22.122, mac_address: "02:77:00:00:22:22"}}
 
+  # ---------- PSIRT 案例的產品（profile product，由 ./range.sh psirt 啟動）----------
+  # 套件故意停在有弱點的舊版：只在自己的網路，不開埠，攻擊工具與藍隊環境都連不到
+  product-worker:
+    profiles: [product]
+    build: {context: ./data/product/src, dockerfile: ../../../range/product/Dockerfile, target: worker}
+    image: agentlab-product-worker
+    networks: [product_net]
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
+  product-api:
+    profiles: [product]
+    build: {context: ./data/product/src, dockerfile: ../../../range/product/Dockerfile, target: api}
+    image: agentlab-product-api
+    environment: {PARCELLY_WORKER_URL: "http://product-worker:8000"}
+    networks: [product_net]
+    depends_on: [product-worker]
+    mem_limit: 256m
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: "no"
+
 networks:
+  product_net:              # 只有產品自己的兩個容器
+    internal: true
+    enable_ipv6: false
+    driver_opts: {com.docker.network.bridge.gateway_mode_ipv4: isolated}
+
   range_net:
     internal: true
     enable_ipv6: false

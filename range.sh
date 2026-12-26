@@ -8,6 +8,7 @@
 #   ./range.sh win-install --accept-eula <ISO 資料夾>   自動安裝兩台 Windows（只做一次，1～3 小時，期間可上網）
 #   ./range.sh win       啟動 Windows 並檢查；win-reset 還原成剛裝好的樣子；win-remove <主機> 刪掉重裝
 #   ./range.sh archive <工作代號>   存下一場對抗的原始紀錄；compare <工作代號> 用新舊規則重放同一份紀錄比較差別
+#   ./range.sh psirt     PSIRT 案例：啟動一個有已知弱點的示範產品，盤點套件、比對弱點、在 IRIS 開單；加 --update 先更新弱點資料庫
 #   ./range.sh status    看狀態
 #   ./range.sh down      停止，保留內容
 #   ./range.sh destroy   整個刪除（容器、網路、儲存空間）
@@ -153,10 +154,34 @@ case "${1:-help}" in
     ;;
   archive) python3 range/archive.py "${2:-}" ;;
   compare) python3 tools/replay/compare.py "${@:2}" ;;
-  status)  rc --profile corp --profile win ps ;;
-  down)    rc --profile corp --profile win stop ;;
+  psirt)
+    SRC=data/product/src REV=7270281f2a6f0635ec6817ca88523b10502cc152 DB=data/product/grype-db
+    mkdir -p "$DB" results/psirt
+    # 產品的程式碼不放進本 repo，從原作者那裡取固定的 commit。改過的檔案會留著，方便試修補後再掃一次
+    if [ "$(git -C "$SRC" rev-parse HEAD 2>/dev/null)" != "$REV" ]; then
+      echo "[PSIRT] 下載產品原始碼…"; rm -rf data/product/src; git init -q "$SRC"
+      git -C "$SRC" fetch -q --depth 1 https://github.com/socfortress/appva-demo-app.git "$REV"; git -C "$SRC" checkout -q "$REV"
+    fi
+    if [ ! -s "$DB/6/vulnerability.db" ] || [ "${2:-}" = --update ]; then
+      [ "$(df -BG --output=avail . | tail -1 | tr -dc 0-9)" -ge 12 ] || { echo "弱點資料庫解開後約 4 GB，磁碟空間要有 12 GB 以上"; exit 2; }
+      echo "[PSIRT] 下載弱點資料庫…"
+      docker run --rm -e GRYPE_DB_CACHE_DIR=/db -e GRYPE_CHECK_FOR_APP_UPDATE=false -v "$PWD/$DB:/db" "$(sed -n 's/^GRYPE = "\(.*\)"$/\1/p' range/product/psirt.py)" db update
+    fi
+    rc --profile product up -d --build product-worker product-api
+    get() { rc --profile product exec -T product-api wget -T 3 -qO- "$1" 2>/dev/null </dev/null; }
+    for _ in $(seq 30); do up=$(get http://127.0.0.1:3000/healthz && get http://product-worker:8000/version) && break; up=""; sleep 2; done
+    [ -n "$up" ] || { echo "產品沒有起來："; rc --profile product logs --tail 20 product-api product-worker; exit 1; }
+    # 產品有弱點，只能在自己的網路裡：連不到網際網路，也連不到這台主機
+    for u in http://1.1.1.1 http://10.77.0.22:8080 $(ip -4 -o addr show scope global | awk '{split($4,a,"/"); print "http://" a[1] ":8080"}'); do
+      ! get "$u" >/dev/null || { echo "產品連得到 $u，隔離有問題，已停止產品"; rc --profile product stop product-api product-worker; exit 1; }
+    done
+    echo "[PSIRT] 產品執行中，沒有開埠，也連不到外面"
+    python3 range/product/psirt.py "$REV"
+    ;;
+  status)  rc --profile corp --profile win --profile product ps ;;
+  down)    rc --profile corp --profile win --profile product stop ;;
   destroy)
-    rc --profile corp --profile win down -v --remove-orphans      # 裝好的 Windows 留在 data/range-vm，不會刪
+    rc --profile corp --profile win --profile product down -v --remove-orphans      # 裝好的 Windows 留在 data/range-vm，不會刪
     # 註冊金鑰跟著刪掉了，Wazuh 那邊的舊紀錄也要移除，否則重建後同名會被拒絕註冊
     drop_agents 'corp-[a-z0-9]+|range-shop'
     ;;
@@ -238,5 +263,5 @@ PY
     printf '"%s"' "${AG:-none}" > "$T/agent.json"
     python3 range/report.py "$T" "results/range-verify-latest.json"
     ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

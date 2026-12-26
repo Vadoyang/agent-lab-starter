@@ -38,7 +38,7 @@
 
 <main>
   <nav class="subnav" data-view="evidence" aria-label="這一頁的內容" hidden>
-    <a href="#results">批次實驗結果</a><a href="#monitoring">監控與告警</a><a href="#acceptance">環境驗收</a>
+    <a href="#results">批次實驗結果</a><a href="#monitoring">監控與告警</a><a href="#psirt">產品弱點</a><a href="#acceptance">環境驗收</a>
   </nav>
   <nav class="subnav" data-view="about" aria-label="這一頁的內容" hidden>
     <a href="#intro">兩條鐵律</a><a href="#architecture">架構</a><a href="#components">元件介紹</a><a href="#principles">設計理念</a><a href="#limits">目前的限制</a>
@@ -619,6 +619,15 @@ docker compose run --rm agent-governed python run_tests.py --repeat 5</code></pr
       <p class="notice" id="grafana-off" hidden>Grafana 目前沒有連上，戰情室暫時無法顯示。請維護人員在主機執行 <code>./lab.sh status</code>。</p>
       <iframe id="grafana-iframe" title="Grafana 紅藍對抗與 AI Agent 治理戰情室" loading="lazy"></iframe>
     </div>
+  </section>
+
+  <!-- ============ 產品弱點：PSIRT 案例 ============ -->
+  <section id="psirt" data-view="evidence" class="psirt">
+    <div class="section-head">
+      <h2>產品弱點：先修哪些</h2>
+      <p>PSIRT（產品資安事件應變）的練習。Parcelly 是故意使用舊套件的示範產品：查出它用了哪些套件、哪些有已知弱點、先修哪些；有新的弱點，就在 IRIS 開告警單。</p>
+    </div>
+    <div id="psirt-body"><p class="muted">讀取中…</p></div>
   </section>
 
   <!-- ============ 環境驗收 ============ -->
