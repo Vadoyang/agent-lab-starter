@@ -81,7 +81,7 @@ def model_status() -> tuple[bool, str, bool]:
         r = httpx.get(f"{agent.LLM_BASE_URL}/models",
                       headers={"Authorization": f"Bearer {agent.LLM_API_KEY}"}, timeout=5)
         if r.status_code >= 300:
-            ok, detail = False, f"HTTP {r.status_code}"
+            ok, detail = False, f"HTTP {r.status_code}" + ("，模型主機不接受目前的金鑰" if r.status_code in (401, 403) else "")
         else:
             try:
                 ids = [str(m.get("id", "")) for m in (r.json().get("data") or [])]
@@ -272,7 +272,7 @@ def process(path: str) -> None:
     except Exception as e:  # noqa: BLE001
         msg = f"{type(e).__name__}: {e}"[:500]
         if "Connect" in type(e).__name__ or "Timeout" in type(e).__name__:
-            msg = f"連不上模型服務（{type(e).__name__}）。請確認 .env 的 LLM_UPSTREAM 與模型服務是否在線。"
+            msg = f"連不上模型服務（{type(e).__name__}）。在 WSL 執行 ./lab.sh model 可以看原因。"
         res["status"], res["error"] = "error", msg
     res["finished"] = now_iso()
     write_json(os.path.join(DONE, f"{jid}.json"), res)

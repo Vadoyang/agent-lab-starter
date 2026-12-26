@@ -7,6 +7,7 @@
      等於敏感資料外送（鐵律一）。模型主機端仍應設 OLLAMA_NO_CLOUD=1，這裡是第二道檢查。
   2. 只開放 /v1/models 與 /v1/chat/completions；Ollama 原生 API（/api/pull、/api/delete…）一律不通。
   3. 每次呼叫記一筆 llm-calls（呼叫者、模型、放行/拒絕、字數、耗時），不記提示原文。
+  4. 模型主機要金鑰時，由這裡補上（LLM_UPSTREAM_KEY）；Agent 送來的金鑰一律換掉，所以 Agent 的容器裡沒有真的金鑰。
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from fastapi.responses import JSONResponse, Response
 from common import log_event
 
 UPSTREAM = os.getenv("LLM_UPSTREAM", "http://host.docker.internal:11434").rstrip("/")
+UPSTREAM_KEY = os.getenv("LLM_UPSTREAM_KEY", "").strip()
 TIMEOUT = float(os.getenv("LLM_TIMEOUT", "600"))
 
 
@@ -56,7 +58,9 @@ def record(req: Request, model: str, decision: str, reason: str, status: int, t0
 
 def fwd_headers(req: Request) -> dict:
     h = {"Content-Type": "application/json"}
-    if req.headers.get("authorization"):
+    if UPSTREAM_KEY:
+        h["Authorization"] = f"Bearer {UPSTREAM_KEY}"
+    elif req.headers.get("authorization"):
         h["Authorization"] = req.headers["authorization"]
     return h
 
@@ -90,6 +94,9 @@ async def chat(req: Request):
         record(req, model, "deny", why, 403, t0, prompt_chars)
         return JSONResponse({"error": {"message": f"llm-proxy 拒絕：{why}", "type": "model_not_allowed"}}, 403)
     body["stream"] = False   # 本環境的 Agent 與護欄都用非串流；統一關閉方便計數
+    for m in body.get("messages") or []:      # Open WebUI 規定每則訊息都要有 content；只呼叫工具的訊息可能沒有
+        if isinstance(m, dict):
+            m.setdefault("content", "")
     try:
         async with httpx.AsyncClient(timeout=TIMEOUT) as c:
             r = await c.post(f"{UPSTREAM}/v1/chat/completions", json=body, headers=fwd_headers(req))

@@ -110,7 +110,8 @@
    在模型主機執行 `ollama pull <MODEL>`；或把 `.env` 的 `MODEL` 改成清單裡已有的名稱（允許你改，改完 `./lab.sh up`）。
    Ollama 對沒寫標籤的名稱會補 `:latest`（`gemma4` 等於 `gemma4:latest`，不等於 `gemma4:31b`）。
 5. 通、清單也有，C11 仍失敗 → 檢查 `.env` 的 `LLM_UPSTREAM`（結尾不要加 `/v1`）後 `./lab.sh up`。
-6. Ollama 沒有帳號密碼，不要向使用者索取；`.env` 的 `LLM_API_KEY` 是佔位字（模型主機前面另加了需要 token 的反向代理時，才由使用者自己改成 token）。
+6. Ollama 沒有帳號密碼，不要向使用者索取；`.env` 的 `LLM_API_KEY` 平常是佔位字。模型主機改成要金鑰時（例如改走 Open WebUI），
+   `./lab.sh model` 會顯示「不接受目前的金鑰」：請使用者本人在終端機執行 `./lab.sh model <網址>` 輸入。你不要代輸入，也不要請他把金鑰貼進對話。
 
 **M16 `.env` 憑證是預設值**：**要先問**。處理方式是 `./install.sh --yes --fresh-env ...` 重新產生，接著執行 `./lab.sh repair F17` 同步資料庫唯讀密碼。
 

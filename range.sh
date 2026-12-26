@@ -16,7 +16,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 rc() { docker compose --env-file /dev/null -f docker-compose.range.yml "$@"; }   # 不讀 .env：靶場拿不到藍隊環境的密碼
 
-# 靶場需要的設定：從藍隊的 .env 只取模型位址與名稱；ARTEX 的密碼另外存，藍隊環境與 Agent 都用不到
+# 靶場需要的設定：從藍隊的 .env 只取模型位址、名稱與金鑰（金鑰只給 range-llm）；ARTEX 的密碼另外存，藍隊環境與 Agent 都用不到
 SECRETS=range/secrets.env
 cfg() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r' || true; }
 load_secrets() {
@@ -26,7 +26,7 @@ load_secrets() {
   fi
   set -a; . "./$SECRETS"; set +a
 }
-RANGE_LLM_UPSTREAM="$(cfg LLM_UPSTREAM)"; RANGE_MODEL="$(cfg MODEL)"; export RANGE_LLM_UPSTREAM RANGE_MODEL
+RANGE_LLM_UPSTREAM="$(cfg LLM_UPSTREAM)"; RANGE_LLM_KEY="$(cfg LLM_API_KEY)"; RANGE_MODEL="$(cfg MODEL)"; export RANGE_LLM_UPSTREAM RANGE_LLM_KEY RANGE_MODEL
 load_secrets
 inside() { rc exec -T range-host "$@"; }
 # 把主機上的映像搬進靶場；內容沒變就不重搬
@@ -178,6 +178,8 @@ case "${1:-help}" in
     echo "[PSIRT] 產品執行中，沒有開埠，也連不到外面"
     python3 range/product/psirt.py "$REV"
     ;;
+  model)   # 模型位址或金鑰換了（由 ./lab.sh model 呼叫）：只重建模型代理
+    [ -z "$(rc ps -q range-llm)" ] || rc up -d --no-deps range-llm ;;
   status)  rc --profile corp --profile win --profile product ps ;;
   down)    rc --profile corp --profile win --profile product stop ;;
   destroy)

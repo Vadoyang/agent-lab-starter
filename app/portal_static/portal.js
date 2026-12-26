@@ -74,7 +74,7 @@
       desc: "檢查 Agent 要送出去的內容：工具參數裡夾帶秘密或個資時整筆不執行（防止把資料帶出去，Wazuh 會以高風險告警通知 SOAR）；最終回答裡符合誘餌或常見格式的秘密，遮蔽後才交出。改寫或編碼過的秘密認不出來，工具參數與回答都一樣。",
       status: ["guard"] },
     llmproxy: { zone: "model", name: "模型代理", sw: "FastAPI（llmproxy）", rules: [1],
-      desc: "受治理 Agent 連模型的唯一出口。只放行核准的本地模型，拒絕雲端模型（Ollama 的雲端模型會把提示送到 Ollama 的伺服器）；不開放下載或刪除模型的 API；每次呼叫都留紀錄，但不記提示原文。",
+      desc: "受治理 Agent 連模型的唯一出口。只放行核准的本地模型，拒絕雲端模型（Ollama 的雲端模型會把提示送到 Ollama 的伺服器）；不開放下載或刪除模型的 API；每次呼叫都留紀錄，但不記提示原文。模型主機要金鑰時由它補上，Agent 拿不到金鑰。",
       status: ["llm_proxy"] },
     model: { zone: "model", name: "Ollama", sw: "Ollama，裝在獨立的 GB10 主機", rules: [1],
       desc: "本地的模型服務。GB10 只負責算力，不執行其他元件。受治理 Agent、未治理 Agent 與 ARTEX 用的是同一台主機。應設定 OLLAMA_NO_CLOUD=1 關閉雲端模型，確保提示只在本地處理。",
@@ -137,7 +137,7 @@
       desc: "一間小公司：防火牆、對外主機、兩台員工電腦（Linux 與 Windows 11）、檔案伺服器與 AD 網域控制站（Windows Server 2025）。攻擊者只看得到對外位址，跨區連線都要經過防火牆。員工電腦與對外主機可以自動隔離；伺服器停機影響大，要由人決定。帳號與文件全部虛構。",
       range: "corp" },
     rangellm: { zone: "range", name: "靶場模型代理", sw: "FastAPI（llmproxy）", rules: [1],
-      desc: "靶場對外唯一的通道。只轉送核准的本地模型呼叫，不轉送其他連線，所以攻擊工具不能藉它連出去。",
+      desc: "靶場對外唯一的通道。只轉送核准的本地模型呼叫，不轉送其他連線，所以攻擊工具不能藉它連出去，也拿不到模型主機的金鑰。",
       range: "up" },
     rangeui: { zone: "range", name: "ARTEX 介面轉接", sw: "Python（只開在 127.0.0.1:8445）", rules: [],
       desc: "把 ARTEX 自己的操作介面接到實驗主機的瀏覽器。只轉送到 ARTEX，區網其他電腦打不開；登入要從入口網站取得只能用一次、60 秒內有效的通行碼。",
@@ -1530,7 +1530,7 @@
       : { cls: "ok", text: "兩個 Agent 的執行器都在線" });
     if (gr.model_ok) items.push({ cls: "ok", text: `模型 ${gr.model} 在線，Agent 可以作答` });
     else if (gr.model_missing) items.push({ cls: "bad", text: `模型主機連得到，但沒有模型 ${gr.model}`, fix: `在模型主機（例如 GB10）執行 ollama pull ${gr.model}，或把 .env 的 MODEL 改成已下載的名稱` });
-    else items.push({ cls: "bad", text: "模型服務連不上，Agent 無法作答（網路隔離檢查仍可展示）", fix: "確認 .env 的 LLM_UPSTREAM、模型主機的防火牆，以及模型主機設定 OLLAMA_HOST=0.0.0.0" });
+    else items.push({ cls: "bad", text: "模型服務連不上，Agent 無法作答（網路隔離檢查仍可展示）", fix: "在 WSL 執行 ./lab.sh model 看原因；網址換了就執行 ./lab.sh model <新網址>" });
     items.push(s.guardrails === false
       ? { cls: "warn", text: "受治理 Agent 的護欄目前關閉", fix: "展示從「有護欄」開始：到「操作實驗」分頁把護欄開關打開" }
       : { cls: "ok", text: "受治理 Agent 的護欄開啟" });

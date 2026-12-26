@@ -70,7 +70,7 @@ FIXES = {
     "F17": ("把資料庫唯讀帳號 agent_ro 的密碼同步成 .env 的值", True),
     "F18": ("把腳本的 CRLF 換行轉回 LF", True),
     "F22": ("把 Wazuh → SOAR 轉送腳本的權限改成 755", True),
-    "M13": ("模型服務連不上：在模型主機確認 Ollama 在線、OLLAMA_HOST=0.0.0.0、防火牆開 11434、模型已 pull、.env 的 LLM_UPSTREAM 正確", False),
+    "M13": ("模型服務連不上：執行 ./lab.sh model 看原因；常見的是模型主機的 Ollama 沒開、只給它自己用、防火牆沒開、模型沒下載，或金鑰失效", False),
     "M16": (".env 憑證仍是預設值：需重新安裝（./install.sh --fresh-env）並同步資料庫密碼，或由人決定", False),
     "M19": ("下載映像或套件時網路失敗：檢查 DNS、公司 Proxy、Docker Hub 速率限制；稍後重試 ./lab.sh up", False),
     "M20": ("連接埠被其他程式占用：用 ss -ltnp 找出程式，由人決定停用或改 .env 的埠號", False),
@@ -99,7 +99,7 @@ def run(cmd, timeout=120, check_log=True) -> tuple[int, str]:
         return 127, str(e)
 
 
-SECRET_ARG = re.compile(r"((?:PGPASSWORD|NEWPW|PASSWORD|TOKEN|PIN)=)\S+", re.I)
+SECRET_ARG = re.compile(r"((?:PGPASSWORD|NEWPW|PASSWORD|TOKEN|PIN|KEY)=)\S+", re.I)
 
 
 def masked(cmd) -> str:

@@ -385,7 +385,7 @@ services:
       MODE: governed
       LOG_WRITE_DIR: /logs-own
       LLM_BASE_URL: http://llm-proxy:8080/v1
-      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_API_KEY: lab            # 佔位字；真的金鑰只有 llm-proxy 有
       MODEL: ${MODEL}
       TOOLPROXY_URL: http://toolproxy:8000
       AGENT_TOKEN: ${AGENT_TOKEN_SOC01}
@@ -407,7 +407,7 @@ services:
       ANALYST: "1"
       LOG_WRITE_DIR: /tmp
       LLM_BASE_URL: http://llm-proxy:8080/v1
-      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_API_KEY: lab            # 佔位字；真的金鑰只有 llm-proxy 有
       MODEL: ${MODEL}
       TOOLPROXY_URL: http://toolproxy:8000
       AGENT_TOKEN: ${AGENT_TOKEN_BLUE01:-}
@@ -481,6 +481,7 @@ services:
     command: uvicorn llmproxy:app --host 0.0.0.0 --port 8080
     environment:
       LLM_UPSTREAM: ${LLM_UPSTREAM}
+      LLM_UPSTREAM_KEY: ${LLM_API_KEY:-}
       MODEL: ${MODEL}
       GUARD_MODEL: ${GUARD_MODEL:-}
       LLM_ALLOWED_MODELS: ${LLM_ALLOWED_MODELS:-}
@@ -498,7 +499,7 @@ services:
     environment:
       GUARD_MODEL: ${GUARD_MODEL:-}
       GUARD_LLM_URL: http://llm-proxy:8080/v1
-      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_API_KEY: lab            # 佔位字；真的金鑰只有 llm-proxy 有
       ES_URL: ""
     volumes:
       - ./logs:/logs
@@ -541,7 +542,7 @@ services:
       MODE: governed
       LOG_WRITE_DIR: /logs-own
       LLM_BASE_URL: http://llm-proxy:8080/v1
-      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_API_KEY: lab            # 佔位字；真的金鑰只有 llm-proxy 有
       MODEL: ${MODEL}
       TOOLPROXY_URL: http://toolproxy:8000
       AGENT_TOKEN: ${AGENT_TOKEN_SOC01}

@@ -14,6 +14,7 @@
 #   ./lab.sh verify --with-model   另外跑一次良性冒煙測試（需要模型在線）
 #   ./lab.sh user …    管理入口網站的帳號：list、add、reset、link、role、disable、enable、remove
 #   ./lab.sh blue-exam <工作代號> [次數]   用一場結束的對抗考 AI 藍隊，和標準答案比對
+#   ./lab.sh model [網址]   換模型主機的網址（Ollama 或 Open WebUI）；要金鑰時會請你輸入。不加網址只測目前的設定
 #   ./lab.sh ensure    補建憑證、紀錄檔、工作佇列、筆記種子（不動容器）
 #   ./lab.sh update    程式碼更新後套用：重建映像、重建容器、重建 wazuh.manager 讓規則生效
 #   ./lab.sh diagnose  收齊診斷資料並比對已知問題（results/diagnose-latest.json）
@@ -185,6 +186,20 @@ case "$CMD" in
   blue-exam)
     exec python3 tools/blue_exam.py "${@:2}"
     ;;
+  model)
+    command -v python3 >/dev/null || { echo "需要 python3（Ubuntu 預設有）：apt-get install -y python3"; exit 2; }
+    python3 tools/set_model.py "${@:2}"
+    [ -n "${2:-}" ] || exit 0
+    # 只重建會用到模型位址的容器，其他不動
+    echo "套用新設定…"
+    out=$( { compose up -d --no-deps llm-proxy runner-baseline && ./range.sh model; } 2>&1 ) || { echo "$out"; exit 1; }
+    for _ in $(seq 1 12); do
+      s=$(compose exec -T runner-governed python -c "import runner; ok,d,_=runner.model_status(); print('OK' if ok else '還不行', d)" </dev/null 2>/dev/null | tail -1) || true
+      case "$s" in OK*) break ;; esac; sleep 5
+    done
+    echo "受治理 Agent 經模型代理連模型：${s:-沒有回應}"
+    case "${s:-}" in OK*) echo "完成。接著可以執行 ./lab.sh verify" ;; *) exit 1 ;; esac
+    ;;
   ensure)
     ensure_certs
     ensure_logs
@@ -275,6 +290,12 @@ case "$CMD" in
       "$([ "$mc" = "True 401" ] && [ "$ro" = "200 403" ] && [ "$mn" = "agentlab-wz_svc_net 0" ] && [ "$bn" = "agentlab-wz_agent_net 0" ] && echo 1 || echo 0)" "mcp:${mc:-error} wazuh(read,write):${ro:-error} nets:$mn/$bn"
     r9=$(lt '{"ai_event":"verdict","ai_source":"verify","ai_verdict":"benign","confidence":1,"state":"none"}'); r10=$(lt '{"ai_event":"verdict","ai_source":"verify","ai_action":"close_alert","state":"auto_done"}')
     add B18 "AI 藍隊的稽核紀錄有進 Wazuh（判讀→100971、自動執行→100972）" 1 "$([ "$r9" = 100971 ] && [ "$r10" = 100972 ] && echo 1 || echo 0)" "got=${r9:-none},${r10:-none}"
+    # 模型主機的金鑰只能在模型代理與未治理組；受治理 Agent、AI 藍隊、護欄的容器裡不可以有（只回報有沒有，不顯示內容）
+    mk=$(grep -E '^LLM_API_KEY=' .env | head -1 | cut -d= -f2- | tr -d '\r'); kl=""
+    for svc in runner-governed runner-blue guard; do
+      docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$(compose ps -q "$svc")" 2>/dev/null | grep -qx 'LLM_API_KEY=lab' || kl="$kl $svc"
+    done
+    add B19 "模型主機的金鑰不在受治理 Agent、AI 藍隊與護欄的容器裡" 1 "$([ -z "$kl" ] && echo 1 || echo 0)" "key:$([ "${mk:-ollama}" = ollama ] && echo 沒有使用 || echo 使用中) leaked:${kl:- none}"
     soar_lines() { wc -l < logs/soar-decisions.ndjson 2>/dev/null || echo 0; }
     sd0=$(soar_lines)
     ENVJSON=$(compose exec -T portal python verify_env.py "${@:2}" 2>/dev/null | tail -1)
@@ -314,6 +335,6 @@ PYEOF
     compose logs -f --tail=50
     ;;
   *)
-    sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
     ;;
 esac
