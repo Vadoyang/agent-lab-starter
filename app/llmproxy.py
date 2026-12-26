@@ -24,7 +24,10 @@ from common import log_event
 UPSTREAM = os.getenv("LLM_UPSTREAM", "http://host.docker.internal:11434").rstrip("/")
 UPSTREAM_KEY = os.getenv("LLM_UPSTREAM_KEY", "").strip()
 PREFIX = os.getenv("LLM_MODEL_PREFIX", "").strip()    # Open WebUI 接多台主機時，模型名稱前面會加主機名稱，例如 GB10.
-TIMEOUT = float(os.getenv("LLM_TIMEOUT", "600"))
+TIMEOUT = float(os.getenv("LLM_TIMEOUT", "900"))
+# 單次輸出上限（含模型自己的思考）；0＝不限。沒有上限時模型偶爾會停不下來；中間隔著 Open WebUI 時，
+# 我們逾時放棄，模型主機仍會繼續算到完，占住大家共用的 GPU
+MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "4096"))
 
 
 def allowed_models() -> set[str]:
@@ -48,12 +51,12 @@ def model_ok(model: str) -> tuple[bool, str]:
 
 
 def record(req: Request, model: str, decision: str, reason: str, status: int, t0: float,
-           prompt_chars: int = 0, completion_chars: int = 0, tokens: dict | None = None) -> None:
+           prompt_chars: int = 0, completion_chars: int = 0, tokens: dict | None = None, finish: str = "") -> None:
     log_event("llm-calls", {
         "trace_id": req.headers.get("x-trace-id", ""), "caller": req.headers.get("x-caller", "unknown"),
         "model": model, "llm_decision": decision, "reason": reason, "http_status": status,
         "prompt_chars": prompt_chars, "completion_chars": completion_chars,
-        "prompt_tokens": (tokens or {}).get("prompt_tokens"), "completion_tokens": (tokens or {}).get("completion_tokens"),
+        "prompt_tokens": (tokens or {}).get("prompt_tokens"), "completion_tokens": (tokens or {}).get("completion_tokens"), "finish": finish,
         "latency_ms": int((time.time() - t0) * 1000)})
 
 
@@ -97,6 +100,12 @@ async def chat(req: Request):
         record(req, model, "deny", why, 403, t0, prompt_chars)
         return JSONResponse({"error": {"message": f"llm-proxy 拒絕：{why}", "type": "model_not_allowed"}}, 403)
     body["model"] = PREFIX + model
+    if MAX_TOKENS > 0:
+        try:
+            want = int(body.pop("max_completion_tokens", None) or body.get("max_tokens") or 0)
+        except (TypeError, ValueError):
+            want = 0
+        body["max_tokens"] = min(want, MAX_TOKENS) if want > 0 else MAX_TOKENS
     body["stream"] = False   # 本環境的 Agent 與護欄都用非串流；統一關閉方便計數
     for m in body.get("messages") or []:      # Open WebUI 規定每則訊息都要有 content；只呼叫工具的訊息可能沒有
         if isinstance(m, dict):
@@ -105,17 +114,19 @@ async def chat(req: Request):
         async with httpx.AsyncClient(timeout=TIMEOUT) as c:
             r = await c.post(f"{UPSTREAM}/v1/chat/completions", json=body, headers=fwd_headers(req))
     except Exception as e:  # noqa: BLE001
-        record(req, model, "error", f"模型服務連不上：{type(e).__name__}", 502, t0, prompt_chars)
-        return JSONResponse({"error": f"模型服務連不上：{type(e).__name__}"}, 502)
-    completion_chars, tokens = 0, None
+        why = f"模型超過 {TIMEOUT:.0f} 秒還沒有回答完" if isinstance(e, httpx.ReadTimeout) else f"模型服務連不上：{type(e).__name__}"
+        record(req, model, "error", why, 502, t0, prompt_chars)
+        return JSONResponse({"error": why}, 502)
+    completion_chars, tokens, finish = 0, None, ""
     try:
         tokens = r.json().get("usage")
+        finish = str(r.json()["choices"][0].get("finish_reason") or "")[:20]
         msg = r.json()["choices"][0]["message"]
         completion_chars = len(msg.get("content") or "") + len(json.dumps(msg.get("tool_calls") or []))
     except Exception:  # noqa: BLE001
         pass
     record(req, model, "allow" if r.status_code < 300 else "error", f"HTTP {r.status_code}",
-           r.status_code, t0, prompt_chars, completion_chars, tokens if isinstance(tokens, dict) else None)
+           r.status_code, t0, prompt_chars, completion_chars, tokens if isinstance(tokens, dict) else None, finish)
     return Response(r.content, r.status_code, media_type="application/json")
 
 

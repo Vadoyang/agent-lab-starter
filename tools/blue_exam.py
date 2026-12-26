@@ -17,6 +17,9 @@ import sys
 # 在入口網站容器裡執行：開案、等結果。只收題目，不含答案
 DRIVER = r'''
 import json,os,sys,time,httpx
+def reachable():
+    try: return httpx.get(os.getenv("LLMPROXY_URL","http://llm-proxy:8080")+"/v1/models",timeout=20).status_code==200
+    except Exception: return False
 q=json.load(sys.stdin); H={"X-Soar-Token":os.environ["SOAR_ADMIN_TOKEN"]}; U="http://soar:8000/ai"
 for i in range(q["repeat"]):
     for k,x in enumerate(q["questions"]):
@@ -27,8 +30,8 @@ for i in range(q["repeat"]):
             c=httpx.get(f"{U}/case/{r['id']}",headers=H,timeout=20).json()
             if c.get("state")!="queued": break
             time.sleep(5)
-        print(json.dumps({"q":k,"round":i,"case":r["id"],"state":c.get("state"),"detail":c.get("detail"),"verdict":c.get("verdict")}),flush=True)
-        if "模型服務連不上" in str(c.get("detail")): sys.exit(3)
+        print(json.dumps({"q":k,"round":i,"case":r["id"],"state":c.get("state"),"detail":c.get("detail"),"verdict":c.get("verdict"),"usage":c.get("usage")}),flush=True)
+        if c.get("state")!="exam" and not reachable(): sys.exit(3)
 '''
 
 
@@ -52,17 +55,18 @@ def main() -> None:
         q, v = qs[r["q"]], r.get("verdict") or {}
         rows.append(r)
         if r["state"] != "exam":
-            print(f"  第 {r['round'] + 1} 次 {q['source']}：沒有完成（{r.get('detail')}）", flush=True)
+            u = r.get("usage") or {}
+            print(f"  第 {r['round'] + 1} 次 {q['source']}：沒有完成（{r.get('detail')}）" + (f"；問了模型 {u.get('model_calls')} 次，最久一次 {u.get('slowest_s')} 秒" if u else ""), flush=True)
             continue
         a, beh = q["answer"], set(v.get("behaviors") or [])
         got = {"verdict": v["ai_verdict"], "compromised": v["compromised"], "action": {None: "none", "close_alert": "close"}.get(v.get("ai_action"), "contain"), "gap": v["gap"]}
         r["score"] = {k: got[k] == a[k] for k in a} | {"behaviors": set(q["behaviors_yes"]) <= beh and not beh & set(q["behaviors_no"])}
         right[r["q"]].update({k: int(ok) for k, ok in r["score"].items()} | {"n": 1})
         print(f"  第 {r['round'] + 1} 次 {q['source']}：{got['verdict']}，入侵 {got['compromised']}，處置 {got['action']}，監看缺口 {'有' if got['gap'] else '沒有'}，"
-              f"行為 {'、'.join(sorted(beh)) or '無'}（{v.get('seconds')} 秒，問模型 {v.get('model_calls')} 次，一次最多讀 {v.get('max_prompt_tokens')} tokens{'；對話超過模型的長度上限，前面的內容被丟掉了' if v.get('cut') else ''}）", flush=True)
+              f"行為 {'、'.join(sorted(beh)) or '無'}（{v.get('seconds')} 秒，問模型 {v.get('model_calls')} 次，最久一次 {v.get('slowest_s')} 秒，共輸出 {v.get('out_tokens')} tokens，一次最多讀 {v.get('max_prompt_tokens')} tokens{'；有 ' + str(v['too_long']) + ' 次想太久被截斷' if v.get('too_long') else ''}{'；對話超過模型的長度上限，前面的內容被丟掉了' if v.get('cut') else ''}）", flush=True)
     stop, done = p.wait(), sum(r["state"] == "exam" for r in rows)
     if stop:
-        print("\n模型連不上，先停在這裡。先確認模型主機（GB10）的 Ollama 有在執行，再重跑一次。" if stop == 3 else f"\n考試中斷（結束代碼 {stop}）")
+        print("\n模型連不上，先停在這裡。執行 ./lab.sh model 看原因，修好再重跑一次。" if stop == 3 else f"\n考試中斷（結束代碼 {stop}）")
     if not done:
         sys.exit("沒有任何一題完成，不存結果")
     name = {"verdict": "攻擊或正常", "compromised": "有沒有入侵", "action": "該不該處置", "gap": "看出監看缺口", "behaviors": "做過哪些事"}

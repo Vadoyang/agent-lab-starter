@@ -162,7 +162,8 @@ def record(action: str, model: str, cs: dict[str, dict] | None = None) -> dict:
 
 def usage(case: str) -> dict:
     """這個案件實際用的模型、呼叫次數與時間：看模型代理與閘道的紀錄，不採信分析員說的。"""
-    calls = [e for e in read_events("llm-calls", case) if e.get("llm_decision") == "allow"]
+    every = read_events("llm-calls", case)
+    calls = [e for e in every if e.get("llm_decision") == "allow"]
     tools: dict[str, int] = {}
     for e in read_events("toolproxy-decisions", case):
         tools[str(e.get("tool"))] = tools.get(str(e.get("tool")), 0) + 1
@@ -171,6 +172,8 @@ def usage(case: str) -> dict:
     cut = any(b[0] > a[0] + 2000 and 0 < b[1] <= a[1] for i, a in enumerate(seen) for b in seen[i + 1:])
     return {"model": str(calls[-1].get("model"))[:60] if calls else "unknown", "model_calls": len(calls), "tools": tools,
             "max_prompt_tokens": max((t for _, t in seen), default=0), "cut": cut,
+            "out_tokens": sum(int(e.get("completion_tokens") or 0) for e in calls), "slowest_s": round(max((float(e.get("latency_ms") or 0) for e in every), default=0) / 1000),
+            "too_long": sum(e.get("finish") == "length" for e in calls),
             "seconds": round(time.time() - _t(calls[0]) + float(calls[0].get("latency_ms") or 0) / 1000) if calls else 0}
 
 
@@ -394,6 +397,8 @@ def ai_case(cid: str, x_soar_token: str = Header(default="")):
     if (r := _deny(x_soar_token)) is not None:
         return r
     c = cases().get(cid)
+    if c and c["state"] == "failed":        # 沒有交出判讀的案件，附上問了幾次、最久一次多久，才看得出卡在哪裡
+        c["usage"] = usage(cid)
     return c if c else JSONResponse({"error": "沒有這個案件"}, 404)
 
 

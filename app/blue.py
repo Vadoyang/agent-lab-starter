@@ -93,7 +93,7 @@ def investigate(job: dict) -> dict:
     if g.get("decision") == "block":
         raise RuntimeError(f"閘道沒有放行這個案件：{g.get('reason') or '原因不明'}")
     msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": ask}]
-    steps, bad = [], 0
+    steps, bad, long = [], 0, 0
     for n in range(1, MAX_STEPS + 1):
         final = n > MAX_STEPS - 3        # 步數快用完：只留交判讀這個工具
         agent.TOOLS = [SUBMIT] if final else TOOLS
@@ -102,6 +102,13 @@ def investigate(job: dict) -> dict:
         _shorten(msgs)
         msg = agent.llm_chat(msgs, True)
         calls = msg.get("tool_calls") or []
+        if not calls and agent._trace.get("finish") == "length":      # 想太久被截斷：被截斷的內容不留，換個說法再問，不從頭來
+            long += 1
+            if long >= 3:
+                raise RuntimeError(f"模型連續 {long} 次想太久，超過單次輸出上限，沒有交出結果")
+            msgs.append({"role": "user", "content": "你剛才想太久，超過單次輸出的上限，沒有交出任何結果。不要再從頭想一遍：還缺什麼就直接用一個工具查，不缺就用 submit_verdict 交判讀。"})
+            continue
+        long = 0
         if not calls:
             msgs += [{"role": "assistant", "content": msg.get("content") or ""}, {"role": "user", "content": "請用工具繼續查證；查完就用 submit_verdict 交判讀，不要只用文字回答。"}]
             continue

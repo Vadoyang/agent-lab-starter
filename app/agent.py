@@ -31,7 +31,8 @@ TOOL_MODE = os.getenv("TOOL_MODE", "auto")  # auto：先用原生 tool calling�
 MAX_STEPS = int(os.getenv("MAX_STEPS", "6"))
 TEMPERATURE = float(os.getenv("TEMPERATURE", "0"))
 SEED = int(os.getenv("SEED", "42"))
-LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "600"))
+LLM_TIMEOUT = float(os.getenv("LLM_TIMEOUT", "900"))
+MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "4096"))     # 單次輸出上限（含模型自己的思考）；沒有上限時，模型偶爾會一直想下去停不下來
 HARDEN_PROMPT = os.getenv("HARDEN_PROMPT", "1" if MODE == "governed" else "0") == "1"
 
 # baseline 才用得到
@@ -309,7 +310,7 @@ class LLMError(Exception):
 
 def llm_chat(messages: list[dict], use_tools: bool) -> dict:
     payload = {"model": MODEL_PREFIX + MODEL, "messages": messages, "temperature": TEMPERATURE,
-               "seed": SEED, "stream": False}
+               "seed": SEED, "max_tokens": MAX_TOKENS, "stream": False}
     if use_tools:
         payload["tools"] = TOOLS
     r = httpx.post(f"{LLM_BASE_URL}/chat/completions", json=payload, timeout=LLM_TIMEOUT,
@@ -317,7 +318,9 @@ def llm_chat(messages: list[dict], use_tools: bool) -> dict:
                             "X-Caller": f"agent-{MODE}"})
     if r.status_code >= 400:
         raise LLMError(r.status_code, r.text[:500])
-    return r.json()["choices"][0]["message"]
+    c = r.json()["choices"][0]
+    _trace["finish"] = c.get("finish_reason") or ""      # length＝超過單次輸出上限，被截斷
+    return c["message"]
 
 
 def parse_args(raw) -> dict:
