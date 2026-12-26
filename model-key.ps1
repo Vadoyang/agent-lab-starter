@@ -1,10 +1,12 @@
 ﻿<#
   換模型主機的網址與金鑰，給坐在這台主機前面的人用（模型改走 Open WebUI 時）。
   不用貼上金鑰：在 Open WebUI 複製之後，本檔自己從剪貼簿讀，只顯示讀到幾個字，不顯示內容，也不寫進任何紀錄檔。
-  用法：.\model-key.ps1 -Url http://<模型主機的 IP>:12000
+  用法：.\model-key.ps1 -Url http://<模型主機的 IP>:12000 -Server GB10
+  -Server：Open WebUI 接了好幾台主機、而且都有這個模型時，指定用哪一台；只有一台就不用寫。
 #>
 param(
   [Parameter(Mandatory = $true)][string]$Url,
+  [string]$Server = "",
   [string]$Distro = "Ubuntu-24.04",
   [string]$LinuxDir = "/root/agent-lab-starter"
 )
@@ -12,6 +14,7 @@ $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 if ($Url -notmatch '^https?://[A-Za-z0-9.-]+(:\d+)?(/[A-Za-z0-9._/-]*)?$') { Write-Host "[失敗] 網址格式不對，要像 http://192.168.1.50:12000"; exit 1 }
+if ($Server -notmatch '^[A-Za-z0-9_-]*$') { Write-Host "[失敗] 主機名稱只能有英文、數字、- 和 _"; exit 1 }
 $src = & wsl.exe --distribution $Distro --user root --exec wslpath -a "$PSScriptRoot"
 if ($LASTEXITCODE -ne 0 -or -not $src) { Write-Host "[失敗] 讀不到 WSL（$Distro）"; exit 1 }
 $src = "$src".Trim()
@@ -39,10 +42,19 @@ while ($true) {
   Start-Sleep -Milliseconds 700
 }
 Write-Host ""
-Write-Host "讀到金鑰了：$($clip.Length) 個字，開頭是 sk-。開始測試…"
+Write-Host "讀到金鑰了：$($clip.Length) 個字，開頭是 sk-。接下來不用再操作，等到出現【完成】就好。"
+
+# WSL 裡的程式比這個資料夾舊時，先更新，否則新設定套不進去
+& wsl.exe --distribution $Distro --user root --exec cmp -s "$src/app/llmproxy.py" "$LinuxDir/app/llmproxy.py"
+if ($LASTEXITCODE -ne 0) {
+  Write-Host "WSL 裡的程式比較舊，先更新，要等一下…"
+  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$PSScriptRoot\update-windows.ps1" -Distro $Distro -LinuxDir $LinuxDir
+  if ($LASTEXITCODE -ne 0) { Write-Host "[失敗] 更新沒有完成，還沒有更改模型設定。"; exit 1 }
+}
+Write-Host "開始測試…"
 
 $OutputEncoding = New-Object System.Text.ASCIIEncoding
-$clip | & wsl.exe --distribution $Distro --user root --exec bash "$src/tools/model_from_windows.sh" "$src" "$LinuxDir" "$Url"
+$clip | & wsl.exe --distribution $Distro --user root --exec bash "$src/tools/model_from_windows.sh" "$src" "$LinuxDir" "$Url" $Server
 if ($LASTEXITCODE -ne 0) {
   Write-Host "沒有成功，原因在上面。處理好之後，再執行一次同一行指令。"
   exit 1

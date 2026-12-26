@@ -455,6 +455,7 @@ services:
       LOG_WRITE_DIR: /logs-own
       LLM_BASE_URL: ${LLM_UPSTREAM}/v1
       LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL_PREFIX: ${LLM_MODEL_PREFIX:-}
       MODEL: ${MODEL}
       DB_ADMIN_DSN: "host=postgres dbname=corp user=app_admin password=${DB_ADMIN_PASSWORD}"
       DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD}
@@ -482,6 +483,7 @@ services:
     environment:
       LLM_UPSTREAM: ${LLM_UPSTREAM}
       LLM_UPSTREAM_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL_PREFIX: ${LLM_MODEL_PREFIX:-}
       MODEL: ${MODEL}
       GUARD_MODEL: ${GUARD_MODEL:-}
       LLM_ALLOWED_MODELS: ${LLM_ALLOWED_MODELS:-}
@@ -515,6 +517,7 @@ services:
       LOG_WRITE_DIR: /logs-own
       LLM_BASE_URL: ${LLM_UPSTREAM}/v1
       LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL_PREFIX: ${LLM_MODEL_PREFIX:-}
       MODEL: ${MODEL}
       DB_ADMIN_DSN: "host=postgres dbname=corp user=app_admin password=${DB_ADMIN_PASSWORD}"
       DB_ADMIN_PASSWORD: ${DB_ADMIN_PASSWORD}

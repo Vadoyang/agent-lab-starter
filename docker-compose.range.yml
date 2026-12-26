@@ -90,6 +90,7 @@ services:
     environment:
       LLM_UPSTREAM: ${RANGE_LLM_UPSTREAM:-}
       LLM_UPSTREAM_KEY: ${RANGE_LLM_KEY:-}    # 模型主機要金鑰時由這裡補上；攻擊工具拿不到
+      LLM_MODEL_PREFIX: ${RANGE_LLM_PREFIX:-}
       MODEL: ${RANGE_MODEL:-}
       LLM_ALLOWED_MODELS: ${RANGE_MODEL:-}
       LLM_TIMEOUT: "900"

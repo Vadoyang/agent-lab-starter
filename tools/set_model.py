@@ -3,6 +3,7 @@
 
   ./lab.sh model            看目前的設定，並測一次
   ./lab.sh model <網址>     換成這個網址。對方要金鑰時會請你輸入，畫面不顯示，也不會寫進紀錄
+  ./lab.sh model <網址> <主機名稱>   Open WebUI 接了好幾台主機、而且都有這個模型時，指定用哪一台，例如 GB10
 
 在 Windows 上改用 model-key.ps1 比較簡單：它會自己從剪貼簿讀金鑰，不用貼上。
 
@@ -114,13 +115,14 @@ def main() -> None:
     given = clean(sys.stdin.buffer.read(4096).decode("utf-8-sig", "ignore")) if piped else ""
     if piped and not KEY.fullmatch(given):
         fail(f"收到 {len(given)} 個字，不像金鑰")
-    if len(args) > 1 or any(a.startswith("-") for a in args):
+    if len(args) > 2 or any(a.startswith("-") for a in args):
         print(__doc__)
         sys.exit(2)
     if not os.path.exists(ENV):
         fail("找不到 .env，請在安裝資料夾執行")
     env = read_env()
     model, old_url, old_key = env.get("MODEL", ""), env.get("LLM_UPSTREAM", ""), env.get("LLM_API_KEY", "")
+    server = args[1].rstrip(".") if len(args) > 1 else ""
     url = (args[0] if args else old_url).strip().rstrip("/")
     url = url[:-3] if url.endswith("/v1") else url
     if not re.fullmatch(r"https?://[A-Za-z0-9.\-]+(:\d+)?(/[A-Za-z0-9._~/\-]*)?", url):
@@ -157,23 +159,37 @@ def main() -> None:
     if st != 200 or not data or "data" not in data:
         fail(f"讀不到模型清單（HTTP {st}）。{why or '這個網址可能不是模型服務'}")
     names = [str(m.get("id", "")) for m in data["data"] or []]
-    if not (model in names or (":" not in model and f"{model}:latest" in names)):
+    # Open WebUI 接多台主機時，名稱會變成「主機名稱.模型」。同一個網址沿用上次選的那一台
+    want = {model} | ({f"{model}:latest"} if ":" not in model else set())
+    found = {n[:-len(w)].rstrip("."): n for n in names for w in want if n == w or n.endswith("." + w)}
+    old = env.get("LLM_MODEL_PREFIX", "").rstrip(".") if url == old_url.rstrip("/") else ""
+    if not server and len(found) > 1:
+        server = old if old in found else "" if "" in found else None
+        if server is None:
+            fail(f"有 {len(found)} 台主機都有 {model}：{'、'.join(sorted(found))}。請指定用哪一台，例如 model-key.ps1 加上 -Server {sorted(found)[-1]}，或 ./lab.sh model <網址> {sorted(found)[-1]}")
+    elif not server and found:
+        server = next(iter(found))
+    if server in found:
+        prefix = f"{server}." if server else ""
+    elif found:
+        fail(f"主機 {server} 上沒有 {model}。有這個模型的主機：{'、'.join(sorted(k or '（沒有主機名稱）' for k in found))}")
+    else:
         how = (f"請管理員在 Open WebUI 開放：設定 → 模型 → {model} → 存取 → 公開 → 儲存並更新" if kind.startswith("Open WebUI")
                else f"請在模型主機執行 ollama pull {model}")
         fail(f"看不到模型 {model}。{how}。目前看得到：{'、'.join(names[:8]) or '沒有任何模型'}")
-    print(f"[2/3] 模型清單裡有 {model}")
+    print(f"[2/3] 模型清單裡有 {prefix}{model}" + (f"（用 {server} 這台主機）" if server else ""))
 
     # 3. 真的問一次：清單看得到不代表能用
     print("[3/3] 實際問一次（模型沒載入時要等 1～2 分鐘）…", flush=True)
     t0 = time.time()
     st, data, why = http(f"{url}/v1/chat/completions", key, timeout=600, body={
-        "model": model, "messages": [{"role": "user", "content": "回答一個字：好"}], "temperature": 0, "max_tokens": 200, "stream": False})
+        "model": prefix + model, "messages": [{"role": "user", "content": "回答一個字：好"}], "temperature": 0, "max_tokens": 200, "stream": False})
     if st != 200 or not (data or {}).get("choices"):
         fail(f"模型沒有回答（HTTP {st}）。{why or json.dumps(data, ensure_ascii=False)[:200]}")
     used = (data.get("usage") or {}).get("prompt_tokens") or 0
     print(f"      有回答，花了 {time.time() - t0:.0f} 秒")
-    changed = webui_overrides(url, model, key) if kind.startswith("Open WebUI") else []
-    where = f"請管理員在 Open WebUI 清掉：設定 → 模型 → {model} → 系統提示詞、進階參數"
+    changed = webui_overrides(url, prefix + model, key) if kind.startswith("Open WebUI") else []
+    where = f"請管理員在 Open WebUI 清掉：設定 → 模型 → {prefix}{model} → 系統提示詞、進階參數"
     if changed:
         print(f"[注意] Open WebUI 替這個模型設了 {'、'.join(changed)}，會蓋掉實驗送出的設定，新結果不能和以前的比較。{where}")
     elif used > 100:
@@ -181,7 +197,7 @@ def main() -> None:
     if not args:
         print("目前的設定可以使用。")
         return
-    write_env({"LLM_UPSTREAM": url, "LLM_API_KEY": key or "ollama"})
+    write_env({"LLM_UPSTREAM": url, "LLM_API_KEY": key or "ollama", "LLM_MODEL_PREFIX": prefix})
     print("已寫入 .env。")
 
 

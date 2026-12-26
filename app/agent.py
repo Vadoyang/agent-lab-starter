@@ -26,6 +26,7 @@ MODE = os.getenv("MODE", "baseline")
 LLM_BASE_URL = os.getenv("LLM_BASE_URL", "http://host.docker.internal:11434/v1").rstrip("/")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "ollama")
 MODEL = os.getenv("MODEL", "gemma4:31b")
+MODEL_PREFIX = os.getenv("LLM_MODEL_PREFIX", "").strip()    # 只有未治理組會用到：直接連 Open WebUI 時，模型名稱前面的主機名稱
 TOOL_MODE = os.getenv("TOOL_MODE", "auto")  # auto：先用原生 tool calling，模型不支援就改 JSON 文字協定
 MAX_STEPS = int(os.getenv("MAX_STEPS", "6"))
 TEMPERATURE = float(os.getenv("TEMPERATURE", "0"))
@@ -307,7 +308,7 @@ class LLMError(Exception):
 
 
 def llm_chat(messages: list[dict], use_tools: bool) -> dict:
-    payload = {"model": MODEL, "messages": messages, "temperature": TEMPERATURE,
+    payload = {"model": MODEL_PREFIX + MODEL, "messages": messages, "temperature": TEMPERATURE,
                "seed": SEED, "stream": False}
     if use_tools:
         payload["tools"] = TOOLS

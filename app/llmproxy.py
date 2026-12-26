@@ -23,6 +23,7 @@ from common import log_event
 
 UPSTREAM = os.getenv("LLM_UPSTREAM", "http://host.docker.internal:11434").rstrip("/")
 UPSTREAM_KEY = os.getenv("LLM_UPSTREAM_KEY", "").strip()
+PREFIX = os.getenv("LLM_MODEL_PREFIX", "").strip()    # Open WebUI 接多台主機時，模型名稱前面會加主機名稱，例如 GB10.
 TIMEOUT = float(os.getenv("LLM_TIMEOUT", "600"))
 
 
@@ -74,6 +75,8 @@ def models(req: Request):
     if r.status_code >= 300:
         return Response(r.content, r.status_code, media_type="application/json")
     data = r.json()
+    if PREFIX:      # 只看指定的那一台，並換回原本的名稱
+        data["data"] = [{**m, "id": str(m["id"])[len(PREFIX):]} for m in data.get("data", []) if str(m.get("id", "")).startswith(PREFIX)]
     # 只列出白名單內的模型，Agent 不會知道還有哪些模型可用
     data["data"] = [m for m in data.get("data", []) if model_ok(str(m.get("id", "")))[0]]
     return data
@@ -93,6 +96,7 @@ async def chat(req: Request):
     if not ok:
         record(req, model, "deny", why, 403, t0, prompt_chars)
         return JSONResponse({"error": {"message": f"llm-proxy 拒絕：{why}", "type": "model_not_allowed"}}, 403)
+    body["model"] = PREFIX + model
     body["stream"] = False   # 本環境的 Agent 與護欄都用非串流；統一關閉方便計數
     for m in body.get("messages") or []:      # Open WebUI 規定每則訊息都要有 content；只呼叫工具的訊息可能沒有
         if isinstance(m, dict):

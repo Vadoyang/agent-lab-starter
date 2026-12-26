@@ -87,7 +87,7 @@ def model_status() -> tuple[bool, str, bool]:
                 ids = [str(m.get("id", "")) for m in (r.json().get("data") or [])]
             except Exception:  # noqa: BLE001
                 ids = []
-            if model_names_match(agent.MODEL, ids):
+            if model_names_match(agent.MODEL_PREFIX + agent.MODEL, ids):
                 ok, detail = True, f"HTTP {r.status_code}，模型 {agent.MODEL} 已就緒"
             else:
                 ok, missing = False, True

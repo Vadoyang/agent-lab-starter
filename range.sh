@@ -26,7 +26,7 @@ load_secrets() {
   fi
   set -a; . "./$SECRETS"; set +a
 }
-RANGE_LLM_UPSTREAM="$(cfg LLM_UPSTREAM)"; RANGE_LLM_KEY="$(cfg LLM_API_KEY)"; RANGE_MODEL="$(cfg MODEL)"; export RANGE_LLM_UPSTREAM RANGE_LLM_KEY RANGE_MODEL
+RANGE_LLM_UPSTREAM="$(cfg LLM_UPSTREAM)"; RANGE_LLM_KEY="$(cfg LLM_API_KEY)"; RANGE_LLM_PREFIX="$(cfg LLM_MODEL_PREFIX)"; RANGE_MODEL="$(cfg MODEL)"; export RANGE_LLM_UPSTREAM RANGE_LLM_KEY RANGE_LLM_PREFIX RANGE_MODEL
 load_secrets
 inside() { rc exec -T range-host "$@"; }
 # 把主機上的映像搬進靶場；內容沒變就不重搬
