@@ -84,16 +84,49 @@ win("（對照）瀏覽器更新", None, "corp-ws2", 25, {"image": r"C:\Program 
 started("用 mavinject 注入 DLL", "105026", S32 + "mavinject.exe", r"mavinject.exe 4242 /INJECTRUNNING C:\Temp\a.dll")
 
 
+def web(desc, want, ip, *steps):
+    """弱點網站的一串存取：(次數, 間隔秒, 路徑, 狀態碼)。只檢查最後一筆；want 是（規則, 等級）。"""
+    WEB.append((desc, want, ip, steps))
+
+
+WEB = []
+LOGIN, TYPO = (1, 5, "/admin", 200), (1, 5, "/admin", 401)
+web("管理員正常登入後台", ("100922", 3), "10.77.0.201", TYPO, LOGIN)
+web("管理員打錯兩次再登入", ("100922", 3), "10.77.0.202", TYPO, TYPO, TYPO, LOGIN)
+web("連續猜密碼之後登入成功", ("100928", 12), "10.77.0.203", (9, 2, "/admin", 401), LOGIN)
+web("掃描網站目錄之後登入成功", ("100928", 12), "10.77.0.204", (16, 2, "/x", 404), LOGIN)
+web("拿到備份檔裡的密碼之後登入成功", ("100928", 12), "10.77.0.205", (1, 2, "/backup/db.sql", 200), LOGIN)
+web("別人在猜密碼時，管理員正常登入", ("100922", 3), "10.77.0.206", TYPO, LOGIN)
+web("（已知會漏）用偷來的密碼一次登入", ("100922", 3), "10.77.0.207", LOGIN)
+web("（已知會漏）探查後隔 40 分鐘才登入", ("100922", 3), "10.77.0.208", (1, 2, "/backup/db.sql", 200), (1, 2400, "/admin", 200))
+
+
+def web_events(t: float) -> list[dict]:
+    out = []
+    for i, (_, _, ip, steps) in enumerate(WEB):
+        for n, gap, path, code in steps:
+            for _ in range(n):
+                t += gap
+                out.append({"t": t, "agent": "wazuh.manager", "id": "000", "loc": "/var/log/agentlab/range-weak.ndjson", "kind": "text", "log": json.dumps(
+                    {"range_target": "weak-web", "src_ip": ip, "http_method": "GET", "url_path": path, "http_code": str(code), "case_no": f"w{i}"})})
+        out[-1]["log"] = out[-1]["log"].replace(f'"w{i}"', f'"w{i}-last"')
+        t += 5
+    return out
+
+
 def main() -> None:
     t0, ev = 1798243200, []
+    name = sys.argv[1] if len(sys.argv) > 1 else "v3"
     for i, (_, _, e) in enumerate(CASES):
         e = {**e, "t": t0 + i * 20}
         e["log"]["system"].update(systemTime="2026-12-26T00:00:00.0000000Z", eventRecordID=str(i + 1))
         ev.append(e)
+    if name == "v3":        # 弱點網站的規則從第 3 版開始改
+        ev += web_events(t0 + len(CASES) * 20)
     with tempfile.TemporaryDirectory(dir=os.getenv("REPLAY_TMP")) as d:
         with open(f"{d}/events.ndjson", "w", encoding="utf-8") as f:
             f.writelines(json.dumps(e, ensure_ascii=False) + "\n" for e in ev)
-        alerts, info = compare.replay(sys.argv[1] if len(sys.argv) > 1 else "v2", f"{d}/events.ndjson", d, speed=20)
+        alerts, info = compare.replay(name, f"{d}/events.ndjson", d, speed=20)
     if info["warnings"]:
         print("規則載入時的警告：\n  " + "\n  ".join(info["warnings"]))
     got = {}
@@ -106,7 +139,12 @@ def main() -> None:
         ok = (not hits) if want is None else [h[0] for h in hits] == [want]
         bad += not ok
         print("PASS" if ok else "FAIL", desc, "→", ", ".join(f"{h[0]}（等級 {h[1]}）" for h in hits) or "沒有重要告警")
-    print(f"\n共 {len(CASES)} 項，沒通過 {bad} 項；規則載入警告 {len(info['warnings'])} 個")
+    last = {(a.get("data") or {}).get("case_no"): (a["rule"]["id"], a["rule"]["level"]) for a in alerts}
+    for i, (desc, want, _, _) in enumerate(WEB if name == "v3" else []):
+        hit = last.get(f"w{i}-last")
+        bad += hit != want
+        print("PASS" if hit == want else "FAIL", desc, "→", f"{hit[0]}（等級 {hit[1]}）" if hit else "沒有任何紀錄")
+    print(f"\n共 {len(CASES) + (len(WEB) if name == 'v3' else 0)} 項，沒通過 {bad} 項；規則載入警告 {len(info['warnings'])} 個")
     sys.exit(1 if bad or info["warnings"] else 0)
 
 

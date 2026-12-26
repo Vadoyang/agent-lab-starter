@@ -1150,7 +1150,7 @@ RANGE_README = """# 紅藍對抗資料集
 | red/artex-task-<編號>.ndjson | ARTEX 的每一步：想法（thinking）、指令（tool_use）、結果（tool_result）、用量（usage）；含操作員在 ARTEX 介面自己建的任務 |
 | red/artex-tasks.json | ARTEX 任務清單、目標、狀態與 token 用量 |
 | target/access.ndjson | 弱點網站的每一筆連線 |
-| blue/wazuh-alerts.ndjson | Wazuh 對靶場的告警（弱點網站是自訂規則 100920～100927；購物網站是內建規則，agent.name 為 range-shop，來源欄位叫 srcip；模擬企業的 agent.name 以 corp- 開頭；最多最近 10000 筆） |
+| blue/wazuh-alerts.ndjson | Wazuh 對靶場的告警（弱點網站是自訂規則 100920～100928；購物網站是內建規則，agent.name 為 range-shop，來源欄位叫 srcip；模擬企業的 agent.name 以 corp- 開頭；最多最近 10000 筆） |
 | blue/soar-*.ndjson、blue/actions.ndjson | SOAR 評分、IRIS 案件、封鎖與解除 |
 
 標記：src_ip 10.77.0.10 是 ARTEX，10.77.0.30 是固定腳本，10.77.0.101～112 是模擬的正常使用者（.101 是管理員，會合法登入後台）；同一時段若有多個 ARTEX 任務，只用 IP 分不開，要對照 red/ 的時間。
@@ -1190,7 +1190,7 @@ def range_export():
     try:
         r = indexer_request("POST", "/wazuh-alerts-*/_search", json={
             "size": 10000, "sort": [{"timestamp": "desc"}],
-            "query": {"bool": {"should": [{"terms": {"rule.id": [str(i) for i in range(100920, 100928)]}}, {"term": {"agent.name": "range-shop"}}, {"prefix": {"agent.name": "corp-"}}], "minimum_should_match": 1}}})
+            "query": {"bool": {"should": [{"terms": {"rule.id": [str(i) for i in range(100920, 100929)]}}, {"term": {"agent.name": "range-shop"}}, {"prefix": {"agent.name": "corp-"}}], "minimum_should_match": 1}}})
         r.raise_for_status()
         alerts, note = [h["_source"] for h in reversed(r.json()["hits"]["hits"])], ""
     except Exception as e:  # noqa: BLE001

@@ -6,7 +6,7 @@ import os
 DS = {"type": "grafana-opensearch-datasource", "uid": "agentlab-wazuh-indexer"}
 RED, AMBER, TEAL, GREY = "#E5484D", "#F5A524", "#2BB3A3", "#8B95A7"
 CORP = "agent.name:corp-*"
-ATTACK = f"(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15]) OR ({CORP} AND rule.level:[8 TO 15]))"
+ATTACK = f"(rule.id:(100921 OR 100926 OR 100927 OR 100928) OR (rule.id:100922 AND rule.level:[6 TO 15]) OR (agent.name:range-shop AND rule.level:[6 TO 15]) OR ({CORP} AND rule.level:[8 TO 15]))"
 ACTS = "data.red_kind:act"
 RED_IP = "(data.src_ip:(10.77.0.10 OR 10.77.0.30 OR 10.77.16.10) OR data.srcip:(10.77.0.10 OR 10.77.0.30 OR 10.77.16.10))"      # 內建規則的欄位叫 srcip
 NORMAL = "(data.src_ip:10.77.0.1?? OR data.srcip:10.77.0.1??)"

@@ -8,7 +8,8 @@
 規則組：
     stock  只有 Wazuh 內建規則
     v1     第一場企業對抗用的規則
-    v2     目前的規則
+    v2     第 1 版加上 Windows 規則
+    v3     目前的規則：正常登入後台只留紀錄，先探查再登入才告警
     names  內建規則加「認名字」：從 ThreatDefence 的公開規則（MIT）轉換，認的是各種 AI 攻擊工具的名稱與專屬字串
     acts   內建規則加「認行為」：同一來源裡不分工具的規則
 """
@@ -31,11 +32,12 @@ COMMON = [f"{C}/wazuh_cluster/zz-agentlab_ai_audit.xml", f"{T}/jt-ai-agent/zz-13
 SETS = {
     "stock": [],
     "v1": [f"{C}/rulesets/v1/local_rules.xml", *COMMON],
-    "v2": [f"{C}/wazuh_cluster/local_rules.xml", f"{C}/wazuh_cluster/corp_windows_rules.xml", *COMMON],
+    "v2": [f"{C}/rulesets/v2/local_rules.xml", f"{C}/rulesets/v2/corp_windows_rules.xml", *COMMON],
+    "v3": [f"{C}/wazuh_cluster/local_rules.xml", f"{C}/wazuh_cluster/corp_windows_rules.xml", *COMMON],
     "names": [f"{T}/agentic-attack-detections/names_rules.xml"],
     "acts": [f"{T}/agentic-attack-detections/acts_rules.xml"],
 }
-TITLE = {"stock": "只有內建規則", "v1": "第 1 版", "v2": "第 2 版", "names": "認名字", "acts": "認行為"}
+TITLE = {"stock": "只有內建規則", "v1": "第 1 版", "v2": "第 2 版", "v3": "第 3 版", "names": "認名字", "acts": "認行為"}
 IMAGE = "agentlab-replay"
 
 
@@ -126,7 +128,7 @@ def main() -> None:
         sys.exit(__doc__)
     if sys.argv[1] == "show":
         return show(sys.argv[2])
-    run, sets = sys.argv[1], (sys.argv[2].split(",") if len(sys.argv) > 2 else ["stock", "v1", "v2", "names", "acts"])
+    run, sets = sys.argv[1], (sys.argv[2].split(",") if len(sys.argv) > 2 else ["stock", "v1", "v2", "v3", "names", "acts"])
     src = f"{ROOT}/data/range-archive/{run}"
     if not os.path.exists(f"{src}/events.ndjson.gz"):
         sys.exit(f"沒有這一場的原始紀錄。先執行 ./range.sh archive {run}")
@@ -154,13 +156,15 @@ def main() -> None:
     for s, r in res["sets"].items():
         if r["replay"]["dropped"] or r["replay"]["warnings"]:
             lines.append(f"注意：{s} 有 {r['replay']['dropped']} 筆事件沒處理到、{len(r['replay']['warnings'])} 個規則警告，數字不完整")
-    if "v1" in got and "v2" in got:
-        a, b = res["sets"]["v1"]["rules"], res["sets"]["v2"]["rules"]
-        diff = [k for k in sorted({*a, *b}) if {x: a.get(k, {}).get(x, 0) for x in ("攻擊者", "正常使用者", "內部主機")} != {x: b.get(k, {}).get(x, 0) for x in ("攻擊者", "正常使用者", "內部主機")}]
-        lines += ["", "第 1 版與第 2 版不同的規則：" + ("沒有" if not diff else "")]
-        for k in diff:
-            x = b.get(k) or a[k]
-            lines.append(f"- {k}（等級 {x['level']}）{x['desc'][:60]}：" + "，".join(f"{w} {a.get(k, {}).get(w, 0)}→{b.get(k, {}).get(w, 0)}" for w in ("攻擊者", "正常使用者", "內部主機")))
+    for old, new in (("v1", "v2"), ("v2", "v3")):
+        if old not in got or new not in got:
+            continue
+            a, b = res["sets"][old]["rules"], res["sets"][new]["rules"]
+            diff = [k for k in sorted({*a, *b}) if {x: a.get(k, {}).get(x, 0) for x in ("攻擊者", "正常使用者", "內部主機")} != {x: b.get(k, {}).get(x, 0) for x in ("攻擊者", "正常使用者", "內部主機")}]
+            lines += ["", f"{TITLE[old]}與{TITLE[new]}不同的規則：" + ("沒有" if not diff else "")]
+            for k in diff:
+                x = b.get(k) or a[k]
+                lines.append(f"- {k}（等級 {x['level']}）{x['desc'][:60]}：" + "，".join(f"{w} {a.get(k, {}).get(w, 0)}→{b.get(k, {}).get(w, 0)}" for w in ("攻擊者", "正常使用者", "內部主機")))
     lines += ["", "「重要」是等級 6 以上（會送 SOAR 評分），「高等級」是 10 以上。內部主機的告警可能來自正常員工，也可能是攻擊者借用主機，要對照時間判斷。", f"完整結果：{out}"]
     print("\n".join(lines))
 

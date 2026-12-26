@@ -124,7 +124,7 @@
             "type": "grafana-opensearch-datasource",
             "uid": "agentlab-wazuh-indexer"
           },
-          "query": "(rule.id:(100921 OR 100922 OR 100926 OR 100927) OR (agent.name:range-shop AND rule.level:[6 TO 15]) OR (agent.name:corp-* AND rule.level:[8 TO 15]))",
+          "query": "(rule.id:(100921 OR 100926 OR 100927 OR 100928) OR (rule.id:100922 AND rule.level:[6 TO 15]) OR (agent.name:range-shop AND rule.level:[6 TO 15]) OR (agent.name:corp-* AND rule.level:[8 TO 15]))",
           "queryType": "lucene",
           "timeField": "timestamp",
           "metrics": [

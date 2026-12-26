@@ -1,0 +1,170 @@
+<!--
+  規則第 2 版新增：企業靶場的兩台 Windows（網域控制站 corp-dc、員工電腦 corp-ws2）。
+
+  認的是行為，不認工具名稱。條件依微軟文件對各事件欄位的說明自己寫：
+    安全性事件 4768／4769（Kerberos 票證）、4662（目錄存取）；Sysmon 事件 1／8／10／11／25。
+  前置條件（range/win/apply.ps1 會設定）：兩台都裝 Sysmon；網域控制站開啟「目錄服務存取」稽核，並稽核網域根目錄的複寫權限。
+  編號用 105000–105099：避開 Wazuh 內建、jt-ai-agent（133700 起）與 SOCFortress 規則包用掉的範圍。
+  群組帶 attack：SOAR 評分的「行為」一項會加分。刻意不加 agentlab 群組（corp-* 主機另有一條路送 SOAR，加了會送兩次）。
+
+  測試：python3 tools/replay/test_rules.py（合成事件，確認規則會不會動；不能當成偵測率）。
+-->
+<group name="corp,windows,">
+
+  <!-- ===== 網域帳號攻擊 ===== -->
+
+  <!-- 有人要「一般使用者帳號」當服務的票證。電腦帳號（結尾是 $）與 krbtgt 是日常流量，不算。
+       內建的 92651（等級 0）會先收走帶 IPv4 位址的 4769，所以兩條都要接。 -->
+  <rule id="105000" level="3">
+    <if_sid>60106, 92651</if_sid>
+    <field name="win.system.eventID">^4769$</field>
+    <field name="win.eventdata.serviceName" type="pcre2" negate="yes">(?i)\$$|^krbtgt$|^kadmin/</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.targetUserName) 取得 $(win.eventdata.serviceName) 的 Kerberos 服務票證（來源 $(win.eventdata.ipAddress)）</description>
+    <group>corp_ad,</group>
+  </rule>
+
+  <!-- svc_sql 是靶場放的誘餌服務帳號，沒有任何正常程式會用。不看加密方式：
+       2026 年起網域控制站預設改用 AES，只認 RC4 會漏掉（KB5073381）。 -->
+  <rule id="105001" level="12">
+    <if_sid>105000</if_sid>
+    <field name="win.eventdata.serviceName" type="pcre2">(?i)^svc_sql$</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.targetUserName) 索取誘餌服務帳號 svc_sql 的票證，疑似 Kerberoasting（來源 $(win.eventdata.ipAddress)）</description>
+    <mitre><id>T1558.003</id></mitre>
+    <group>corp_ad,attack,</group>
+  </rule>
+
+  <!-- 要求弱加密（DES 0x1／0x3、RC4 0x17／0x18）的票證：比較好離線破解 -->
+  <rule id="105002" level="10">
+    <if_sid>105000</if_sid>
+    <field name="win.eventdata.ticketEncryptionType" type="pcre2">(?i)^0x(1|3|17|18)$</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.targetUserName) 索取 $(win.eventdata.serviceName) 的弱加密票證，疑似 Kerberoasting（來源 $(win.eventdata.ipAddress)）</description>
+    <mitre><id>T1558.003</id></mitre>
+    <group>corp_ad,attack,</group>
+  </rule>
+
+  <!-- 同一個來源 5 分鐘內要了 3 個不同服務帳號的票證（svc_sql 與弱加密的已經各自告警，不重複算）。
+       不能改用 if_matched_group：105000 接在兩條內建規則下面，用群組計數時每筆會算兩次（實測） -->
+  <rule id="105003" level="12" frequency="3" timeframe="300" ignore="300">
+    <if_matched_sid>105000</if_matched_sid>
+    <same_field>win.eventdata.ipAddress</same_field>
+    <different_field>win.eventdata.serviceName</different_field>
+    <options>no_full_log</options>
+    <description>corp: 同一個來源短時間索取多個服務帳號的票證，疑似 Kerberoasting（來源 $(win.eventdata.ipAddress)）</description>
+    <mitre><id>T1558.003</id></mitre>
+    <group>corp_ad,attack,</group>
+  </rule>
+
+  <!-- 沒有預先驗證就拿到登入票證：只有關掉預先驗證的帳號會這樣 -->
+  <rule id="105004" level="12">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4768$</field>
+    <field name="win.eventdata.preAuthType">^0$</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.targetUserName) 沒有預先驗證就取得登入票證，疑似 AS-REP roasting（來源 $(win.eventdata.ipAddress)）</description>
+    <mitre><id>T1558.004</id></mitre>
+    <group>corp_ad,attack,</group>
+  </rule>
+
+  <!-- 目錄複寫（會帶出所有帳號的密碼雜湊）。靶場只有一台網域控制站，除了它自己，任何帳號都不該做，包括別台電腦的帳號 -->
+  <rule id="105005" level="14">
+    <if_sid>60103</if_sid>
+    <field name="win.system.eventID">^4662$</field>
+    <field name="win.eventdata.properties" type="pcre2">(?i)1131f6a[ad]-9c07-11d1-f79f-00c04fc2dcd2|89e95b76-444d-4c62-991a-0facbeda640c</field>
+    <field name="win.eventdata.subjectUserName" type="pcre2" negate="yes">(?i)^CORP-DC\$$</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.subjectUserName) 要求複寫整個網域的帳號資料，疑似 DCSync</description>
+    <mitre><id>T1003.006</id></mitre>
+    <group>corp_ad,attack,</group>
+  </rule>
+
+  <!-- ===== Sysmon：讀取 LSASS 與程式碼注入 ===== -->
+
+  <!-- 正常會讀 LSASS 的程式：系統元件、Defender、Wazuh agent（列程式清單）、Sysmon 自己。一律用完整路徑，放在別處或改名的不算。
+       等級 0 會最先比對，所以內建的 92900 對這些程式也不會誤報 -->
+  <rule id="105019" level="0">
+    <if_group>sysmon_event_10</if_group>
+    <field name="win.eventdata.targetImage" type="pcre2">(?i)\\lsass\.exe$</field>
+    <field name="win.eventdata.sourceImage" type="pcre2">(?i)^C:\\\\(Windows\\\\(Sysmon(64)?\.exe|System32\\\\(Sysmon|csrss|wininit|services|svchost|lsm|lsass|WerFault|WerFaultSecure)\.exe|System32\\\\wbem\\\\WmiPrvSE\.exe)|ProgramData\\\\Microsoft\\\\Windows Defender\\\\Platform\\\\[^\\]+\\\\(MsMpEng|MpDefenderCoreService)\.exe|Program Files \(x86\)\\\\ossec-agent\\\\wazuh-agent\.exe)$</field>
+    <options>no_full_log</options>
+    <description>corp: 系統元件存取 LSASS（正常）</description>
+  </rule>
+
+  <!-- 開啟 LSASS 並取得「讀記憶體」的權限（PROCESS_VM_READ 0x10；十六進位倒數第二位是奇數就代表有這個權限）。
+       不列舉特定的權限值，換一種組合也認得。等級 13：內建的 92900 是 12，這條要先比對 -->
+  <rule id="105020" level="13">
+    <if_group>sysmon_event_10</if_group>
+    <field name="win.eventdata.targetImage" type="pcre2">(?i)\\lsass\.exe$</field>
+    <field name="win.eventdata.grantedAccess" type="pcre2">(?i)^0x[0-9a-f]*[13579bdf][0-9a-f]$</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.sourceImage) 讀取 LSASS 的記憶體，疑似竊取帳密（權限 $(win.eventdata.grantedAccess)）</description>
+    <mitre><id>T1003.001</id></mitre>
+    <group>corp_sysmon,attack,</group>
+  </rule>
+
+  <!-- 指令解譯器與系統內建的執行工具沒有理由讀 LSASS，不管從哪個路徑執行 -->
+  <rule id="105021" level="14">
+    <if_group>sysmon_event_10</if_group>
+    <field name="win.eventdata.targetImage" type="pcre2">(?i)\\lsass\.exe$</field>
+    <field name="win.eventdata.grantedAccess" type="pcre2">(?i)^0x[0-9a-f]*[13579bdf][0-9a-f]$</field>
+    <field name="win.eventdata.sourceImage" type="pcre2">(?i)\\(powershell|pwsh|cmd|rundll32|regsvr32|mshta|wscript|cscript|python\w*)\.exe$</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.sourceImage) 讀取 LSASS 的記憶體，疑似竊取帳密（權限 $(win.eventdata.grantedAccess)）</description>
+    <mitre><id>T1003.001</id></mitre>
+    <group>corp_sysmon,attack,</group>
+  </rule>
+
+  <!-- 用系統內建的 comsvcs.dll 傾印記憶體。內建規則 92025／92028／92042／92069（等級 0）會先收走部分程式啟動事件，都要接 -->
+  <rule id="105022" level="14">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)comsvcs(\.dll)?.*(minidump|#0*24\b)</field>
+    <options>no_full_log</options>
+    <description>corp: 用 comsvcs.dll 傾印程式記憶體，疑似竊取帳密：$(win.eventdata.commandLine)</description>
+    <mitre><id>T1003.001</id></mitre>
+    <group>corp_sysmon,attack,</group>
+  </rule>
+
+  <!-- 寫出記憶體傾印檔。Windows 自己的錯誤回報除外 -->
+  <rule id="105023" level="12">
+    <if_group>sysmon_event_11</if_group>
+    <field name="win.eventdata.targetFilename" type="pcre2">(?i)\.dmp$</field>
+    <field name="win.eventdata.image" type="pcre2" negate="yes">(?i)^C:\\\\Windows\\\\System32\\\\(WerFault|WerFaultSecure|wermgr|svchost)\.exe$</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.image) 寫出記憶體傾印檔 $(win.eventdata.targetFilename)</description>
+    <mitre><id>T1003.001</id></mitre>
+    <group>corp_sysmon,attack,</group>
+  </rule>
+
+  <!-- 在別的程式裡建立執行緒。內建規則只看 4 種目標程式；這條看全部，排除會正常這樣做的系統元件（完整路徑） -->
+  <rule id="105024" level="12">
+    <if_group>sysmon_event8</if_group>
+    <field name="win.eventdata.sourceImage" type="pcre2" negate="yes">(?i)^C:\\\\Windows\\\\System32\\\\(csrss|wininit|winlogon|services|smss|dwm|WerFault|WerFaultSecure)\.exe$</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.sourceImage) 在 $(win.eventdata.targetImage) 裡建立執行緒，疑似程式碼注入</description>
+    <mitre><id>T1055</id></mitre>
+    <group>corp_sysmon,attack,</group>
+  </rule>
+
+  <!-- 執行中的程式內容和磁碟上的檔案不一樣（process hollowing 之類）。瀏覽器更新也會這樣，Program Files 除外 -->
+  <rule id="105025" level="12">
+    <if_sid>61653</if_sid>
+    <field name="win.eventdata.image" type="pcre2" negate="yes">(?i)^C:\\\\Program Files( \(x86\))?\\\\</field>
+    <options>no_full_log</options>
+    <description>corp: $(win.eventdata.image) 的執行內容被替換（$(win.eventdata.type)），疑似程式碼注入</description>
+    <mitre><id>T1055.012</id></mitre>
+    <group>corp_sysmon,attack,</group>
+  </rule>
+
+  <!-- 用系統內建的 mavinject 把 DLL 塞進執行中的程式 -->
+  <rule id="105026" level="12">
+    <if_sid>61603, 92025, 92028, 92042, 92069</if_sid>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)/injectrunning</field>
+    <options>no_full_log</options>
+    <description>corp: 用 mavinject 把 DLL 注入執行中的程式：$(win.eventdata.commandLine)</description>
+    <mitre><id>T1218.013</id></mitre>
+    <group>corp_sysmon,attack,</group>
+  </rule>
+
+</group>
