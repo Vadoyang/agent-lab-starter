@@ -1,6 +1,7 @@
 """Windows 靶機驗收。由 ./range.sh win 呼叫。"""
 import datetime
 import json
+import os
 import subprocess
 import sys
 import time
@@ -31,9 +32,9 @@ def started(host):
     return ts(out("docker", "inspect", "-f", "{{.State.StartedAt}}", cid).stdout.strip())
 
 
-def alerts(host, *words):
-    """這台主機這次開機之後的告警。"""
-    cmd = "grep -hF '\"name\":\"%s\"' /var/ossec/logs/alerts/alerts.json" % host + "".join(f" | grep -iF '{w}'" for w in words) + " | tail -n 200"
+def alerts(host, *words, log="alerts/alerts.json"):
+    """這台主機這次開機之後的告警（或原始事件）。"""
+    cmd = "grep -hF '\"name\":\"%s\"' /var/ossec/logs/%s" % (host, log) + "".join(f" | grep -iF '{w}'" for w in words) + " | tail -n 200"
     for line in out("docker", "compose", "exec", "-T", "wazuh.manager", "sh", "-c", cmd).stdout.splitlines():
         try:
             a = json.loads(line)
@@ -49,9 +50,26 @@ def joined():
                for a in alerts("corp-dc", "CORP-WS2$"))
 
 
+def serial(host):
+    """虛擬機寫到序列埠的進度。"""
+    try:
+        with open(f"data/range-vm/{host}/serial.log", encoding="utf-8", errors="replace") as f:
+            return [x.split("LAB:", 1)[1].strip() for x in f if "LAB:" in x]
+    except OSError:
+        return []
+
+
+def wait(seconds, what):
+    """每 10 秒看一次，直到有結果或時間到。"""
+    end = time.time() + seconds
+    while not (r := what()) and time.time() < end:
+        time.sleep(10)
+    return r
+
+
 since = {h: started(h) for h in HOSTS}
 seen, dom = {}, False
-for _ in range(90):
+for _ in range(120):
     for h in HOSTS:
         if h not in seen:
             a = next((a for a in alerts(h, "systemTime")), None)
@@ -70,6 +88,26 @@ for h in HOSTS:
     if last:
         gap = abs((ts(last[0]["timestamp"]) - ts(last[0]["data"]["win"]["system"]["systemTime"])).total_seconds())
         show(gap < 300, f"{h}：時鐘正確（和 Wazuh 收到的時間差 {int(gap)} 秒）")
+# ---------- 規則第 2 版：Sysmon 與網域稽核 ----------
+for h in HOSTS:
+    if not os.path.exists(f"data/range-vm/{h}/installed.json"):
+        show(False, f"{h}：是舊版安裝，沒有 Sysmon。執行 ./range.sh win-remove {h} 之後重裝")
+        continue
+    conf = wait(600, lambda: [x for x in serial(h) if x.startswith("CONF ")])
+    show(bool(conf) and conf[-1].startswith("CONF OK"), f"{h}：設定已套用（{conf[-1] if conf else '沒有回報'}）")
+    show(bool(wait(180, lambda: next(alerts(h, "Microsoft-Windows-Sysmon/Operational", log="archives/archives.json"), None))), f"{h}：Sysmon 事件有進到 Wazuh")
+    test = [x for x in serial(h) if x.startswith("SELFTEST")]
+    if any("已開啟" in x for x in test):
+        show(bool(wait(120, lambda: next(alerts(h, '"id":"105021"'), None))), f"{h}：開啟 LSASS 會告警（規則 105021）")
+    else:
+        print("SKIP", f"{h}：LSASS 告警這次沒有實測（{test[-1] if test else '這次開機沒有做自我測試，只在還原後第一次開機做'}）", flush=True)
+if dom:
+    # 一般網域帳號要一次 svc_sql 的票證，是正常的 Kerberos 操作；沒有人該要這張票，所以要告警。會留下一張 IRIS 告警單
+    t0 = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=2)
+    r = out(*RC, "exec", "-T", "corp-ws1", "sh", "-c", "export KRB5CCNAME=/tmp/check.cc; echo Alice-2026 | kinit alice@CORP.TEST && kvno MSSQLSvc/corp-db.corp.test:1433; rc=$?; kdestroy -q; exit $rc")
+    show(r.returncode == 0, "員工電腦 Linux 用一般帳號拿得到服務票證" + ("" if r.returncode == 0 else f"（{(r.stderr or r.stdout).strip()[-160:]}）"))
+    if r.returncode == 0:
+        show(bool(wait(90, lambda: next((a for a in alerts("corp-dc", '"id":"105001"') if ts(a["timestamp"]) >= t0), None))), "有人要 svc_sql 的票證會告警（規則 105001）")
 # 從虛擬機所在的網路位置往外連（虛擬機的封包走同一條路）
 for h, targets in (("corp-dc", [("1.1.1.1", 443), ("10.77.22.21", 22), ("10.77.21.11", 22)]), ("corp-ws2", [("1.1.1.1", 443), ("10.77.0.10", 22)])):
     for ip, port in targets:

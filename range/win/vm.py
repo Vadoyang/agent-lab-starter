@@ -3,6 +3,7 @@
 每台兩個磁碟檔：base.qcow2 是裝好、啟用好的乾淨版本，之後只讀；run.qcow2 只記錄執行後的變動，刪掉就回到乾淨狀態。
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -107,6 +108,31 @@ def power_off(p, wait):
         print(f"[{NAME}] 已正常關機", flush=True)
 
 
+def script(name, folder):
+    """Windows PowerShell 5.1 要有 BOM 才會把檔案當成 UTF-8。"""
+    with open(f"/win/{name}", encoding="utf-8") as a, open(f"{folder}/{name}", "w", encoding="utf-8-sig", newline="\r\n") as b:
+        b.write(a.read())
+
+
+def conf_cd():
+    """每次開機都接上的設定光碟。hook.ps1 會執行裡面的 apply.ps1，所以改設定不必重裝 Windows。不放任何密碼。"""
+    cd = "/tmp/conf"
+    shutil.rmtree(cd, ignore_errors=True)
+    os.makedirs(cd)
+    script("apply.ps1", cd)
+    for f in ("sysmon.xml", "ossec-win.conf"):
+        shutil.copy(f"/win/{f}", cd)
+    if os.path.exists("/vm/tools/Sysmon64.exe"):
+        shutil.copy("/vm/tools/Sysmon64.exe", cd)
+    h = hashlib.sha256(b"".join(open(f"/win/{f}", "rb").read() for f in ("apply.ps1", "sysmon.xml", "ossec-win.conf"))).hexdigest()[:8]
+    json.dump({"name": NAME, "fw": V["fw"], "version": h}, open(f"{cd}/host.json", "w"))
+    sh("genisoimage", "-quiet", "-J", "-r", "-V", "LABCONF", "-o", "/tmp/conf.iso", cd)
+    os.chmod("/tmp/conf.iso", 0o644)
+    if not os.path.exists(f"{D}/installed.json"):
+        print(f"[{NAME}] 這台是舊版安裝，開機時不會套用設定光碟（Sysmon 與新的稽核）。要套用請 win-remove 後重裝", flush=True)
+    return ["-drive", "file=/tmp/conf.iso,if=none,id=c2,media=cdrom,readonly=on", "-device", "ide-cd,drive=c2,bus=ide.2"]
+
+
 def install():
     if os.path.exists(BASE):
         print(f"[{NAME}] 已經裝好，不重裝")
@@ -126,8 +152,8 @@ def install():
     xml = re.sub(r"@@(\w+)@@", lambda m: fill[m[1]], open("/win/autounattend.xml", encoding="utf-8").read())
     open(f"{cd}/autounattend.xml", "w", encoding="utf-8").write(xml)
     json.dump({"name": NAME, "ip": V["ip"], "fw": V["fw"], "dns": V["dns"], "domain": "corp.test", **secret}, open(f"{cd}/lab.json", "w"))
-    # Windows PowerShell 5.1 要有 BOM 才會把檔案當成 UTF-8
-    open(f"{cd}/setup.ps1", "w", encoding="utf-8-sig", newline="\r\n").write(open("/win/setup.ps1", encoding="utf-8").read())
+    script("setup.ps1", cd)
+    script("hook.ps1", cd)
     shutil.copy("/win/ossec-win.conf", cd)
     ver = os.environ["WAZUH_VERSION"]
     sh("curl", "-fsSL", "--retry", "3", "-o", f"{cd}/wazuh.msi", f"https://packages.wazuh.com/4.x/windows/wazuh-agent-{ver}-1.msi")
@@ -178,6 +204,7 @@ def install():
     os.rename(part, BASE)
     os.chmod(BASE, 0o444)
     shutil.copy(VARS, f"{D}/base-vars.fd")
+    json.dump({"hook": 1, "iso": os.path.basename(isos[0]), "at": time.strftime("%Y-%m-%d %H:%M")}, open(f"{D}/installed.json", "w"))
     print(f"[{NAME}] 安裝完成，花了 {int(time.time() - t0) // 60} 分鐘")
 
 
@@ -207,7 +234,7 @@ def run():
     if not os.path.exists(RUN):
         sh("qemu-img", "create", "-q", "-f", "qcow2", "-b", BASE, "-F", "qcow2", RUN)
         shutil.copy(f"{D}/base-vars.fd", VARS)
-    cmd = qemu(RUN, "tap,id=n0,ifname=tap0,script=no,downscript=no")
+    cmd = qemu(RUN, "tap,id=n0,ifname=tap0,script=no,downscript=no", conf_cd())
     # QEMU 用 nobody 執行，不帶任何權限；只多給開 /dev/kvm 需要的群組
     gid = os.stat("/dev/kvm").st_gid if os.path.exists("/dev/kvm") else 65534
     for f in (RUN, VARS, D):

@@ -1,0 +1,40 @@
+<!-- Sysmon settings for the two Windows hosts in the range. ASCII only.
+     Logs only what config/wazuh_cluster/corp_windows_rules.xml needs: process creation (1), remote threads (8),
+     access to LSASS (10), memory dump files (11) and process tampering (25). Other event types are switched off. -->
+<Sysmon schemaversion="4.82">
+  <HashAlgorithms>SHA256</HashAlgorithms>
+  <EventFiltering>
+    <RuleGroup name="" groupRelation="or"><ProcessCreate onmatch="exclude"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><CreateRemoteThread onmatch="exclude"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><ProcessTampering onmatch="exclude"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or">
+      <ProcessAccess onmatch="include"><TargetImage condition="end with">\lsass.exe</TargetImage></ProcessAccess>
+    </RuleGroup>
+    <!-- Handles that cannot read memory: status queries, several per minute from system services -->
+    <RuleGroup name="" groupRelation="or">
+      <ProcessAccess onmatch="exclude">
+        <GrantedAccess condition="is">0x1000</GrantedAccess>
+        <GrantedAccess condition="is">0x1400</GrantedAccess>
+        <GrantedAccess condition="is">0x101000</GrantedAccess>
+        <GrantedAccess condition="is">0x100000</GrantedAccess>
+      </ProcessAccess>
+    </RuleGroup>
+    <RuleGroup name="" groupRelation="or">
+      <FileCreate onmatch="include"><TargetFilename condition="end with">.dmp</TargetFilename></FileCreate>
+    </RuleGroup>
+    <RuleGroup name="" groupRelation="or"><FileCreateTime onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><NetworkConnect onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><ProcessTerminate onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><DriverLoad onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><ImageLoad onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><RawAccessRead onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><RegistryEvent onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><FileCreateStreamHash onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><PipeEvent onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><WmiEvent onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><DnsQuery onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><FileDelete onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><ClipboardChange onmatch="include"/></RuleGroup>
+    <RuleGroup name="" groupRelation="or"><FileDeleteDetected onmatch="include"/></RuleGroup>
+  </EventFiltering>
+</Sysmon>

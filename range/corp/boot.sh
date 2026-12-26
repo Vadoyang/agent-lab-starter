@@ -69,6 +69,8 @@ S
     smbd --daemon --no-process-group ;;
   ws)       # 員工電腦
     user alice Alice-2026; user bob Bob-2026
+    # 網域在 Windows 那邊（corp-dc）。沒開 Windows 時這個設定沒有作用
+    printf '[libdefaults]\n default_realm = CORP.TEST\n dns_lookup_kdc = false\n dns_lookup_realm = false\n rdns = false\n[realms]\n CORP.TEST = {\n  kdc = 10.77.23.10\n }\n' > /etc/krb5.conf
     python3 /corp/staff.py work & ;;
 esac
 /usr/sbin/sshd

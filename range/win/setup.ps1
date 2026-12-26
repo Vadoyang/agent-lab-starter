@@ -8,8 +8,8 @@ function Say($text) {
   try { $p = New-Object System.IO.Ports.SerialPort 'COM1', 115200; $p.Encoding = [Text.Encoding]::UTF8; $p.Open(); $p.WriteLine("LAB:$text"); Start-Sleep -Milliseconds 300; $p.Close() } catch { }
 }
 function Next($stage) { Set-Content "$Lab\stage.txt" $stage }
-function Task($name, $arg) {
-  $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File $Lab\setup.ps1 $arg"
+function Task($name, $arg, $script = 'setup.ps1') {
+  $a = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File $Lab\$script $arg"
   $s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 3)
   Register-ScheduledTask -TaskName $name -Action $a -Trigger (New-ScheduledTaskTrigger -AtStartup) -Settings $s -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
 }
@@ -31,6 +31,8 @@ $net = $c.domain.Split('.')[0]
 
 # ---------- 在靶場裡每次開機都會跑：員工電腦加入網域 ----------
 if ($Stage -eq 'join') {
+  # 加入網域後會立刻重開機，先等 hook.ps1 把 Sysmon 等設定套用完（最多 10 分鐘）
+  for ($i = 0; $i -lt 60 -and -not (Test-Path "$Lab\applied.txt"); $i++) { Start-Sleep 10 }
   $cred = New-Object PSCredential "$net\$($c.join_user)", (ConvertTo-SecureString $c.join_password -AsPlainText -Force)
   for ($i = 0; $i -lt 120; $i++) {
     try { Add-Computer -DomainName $c.domain -Credential $cred -Force; Add-Content "$Lab\setup.log" '已加入網域'
@@ -132,6 +134,7 @@ try {
     foreach ($v in 'DefaultPassword', 'AutoAdminLogon', 'AutoLogonCount') { Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' $v -ErrorAction SilentlyContinue }
     Remove-Item 'C:\Windows\Panther\unattend-original.xml', "$Lab\autounattend.xml" -Force -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName 'LabSetup' -Confirm:$false
+    Task 'LabApply' '' 'hook.ps1'          # 之後每次開機套用主機端給的設定（Sysmon、稽核）
     if ($dc) { Remove-Item "$Lab\lab.json" -Force } else { Task 'LabJoin' '-Stage join' }
     Say 'DONE'; Stop-Computer -Force
   }
